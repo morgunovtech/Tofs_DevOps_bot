@@ -6,7 +6,7 @@
 
 Нужны: Docker и токен бота от [@BotFather](https://t.me/BotFather).
 
-Без исходников — готовый образ `ghcr.io/morgunovtech/tofs_devops_bot:latest` (amd64 и arm64), короткий `docker-compose.yml` для него — в [README](../README.ru.md#бесплатно-свой-сервер-через-docker). Ниже — сборка из исходников, для своих правок.
+Без исходников — одна команда `curl -fsSL https://raw.githubusercontent.com/morgunovtech/Tofs_DevOps_bot/main/scripts/install.sh | sh`: спросит токен, положит `.env` и `docker-compose.yml` в `~/tofs-devops` и запустит готовый образ `ghcr.io/morgunovtech/tofs_devops_bot:latest` (amd64 и arm64); повторный запуск обновляет. Тот же короткий `docker-compose.yml` руками — в [README](../README.ru.md#бесплатно-свой-сервер-через-docker). Ниже — сборка из исходников, для своих правок.
 
 ```bash
 git clone https://github.com/morgunovtech/Tofs_DevOps_bot.git
@@ -131,7 +131,8 @@ main.py                 точка входа: БД → сервисы → ве�
 │                       поисковики: GSC, Яндекс, Bing, CrUX (скорость у посетителей);
 │                       GitHub: порядок в репозиториях, updates (обновления и
 │                       зависимости), lag (влито, но не задеплоено); causes (почему
-│                       короткое падение), hosting, index_status, railway, recommend, seo_fixes
+│                       короткое падение), hosting, index_status, railway, recommend, seo_fixes,
+│                       search_closed (сайт, закрытый от поиска нарочно)
 ├── reports/            планировщик (задачи — setup_scheduler), форматтеры, недельный отчёт
 ├── handlers/           по роутеру на экран за одним AdminFilter
 ├── web/                aiohttp: API фидбека (CORS только для сайтов из бота,
@@ -140,7 +141,10 @@ main.py                 точка входа: БД → сервисы → ве�
 │                       + бейджи, виджет; HTML-шаблон в web/templates
 ├── db/                 aiosqlite, WAL, миграции через PRAGMA user_version,
 │                       ретенция, бэкапы
-├── utils/              url/текст/время — общие помощники для всего выше
+├── utils/              url/текст/время, i18n (t(), plural) — общие помощники для всего выше
+├── locales/en/         английские строки: русский текст в коде — ключ; t("…") без
+│                       английской записи роняет tests/test_i18n.py
+├── scripts/            install.sh (свой сервер одной командой), ds_sync.py
 └── tests/              pytest: чистые функции, БД, мониторы против локального
                         HTTP-сервера, правила notifier, веб-эндпоинты, экраны бота
 ```
@@ -180,7 +184,7 @@ pip-audit -r requirements.txt --strict
 
 ### Дизайн-система
 
-Статус-страница оформлена в дизайн-системе morgunov.tech: `web/s.morgunov.tech/ds/v1/{tokens,fonts}.css` — копия с s.morgunov.tech байт в байт, `web/ds.json` держит хеш каждого файла (`sha1[:8]`, он же `?v=` у origin). Копию не правят руками: `python3 scripts/ds_sync.py web/ds.json --check` (его же гоняет `tests/test_status_page.py`) падает на любой правке, `--write` забирает новые байты с origin, и это делает `.github/workflows/ds-sync.yml` по понедельникам PR-ом в ветке `ds-sync`. Цвета статусов (`--ok`, `--warn`, `--bad`) — свои, в самом шаблоне `web/templates/status.html`.
+Статус-страница оформлена в дизайн-системе morgunov.tech: `web/s.morgunov.tech/ds/v1/{tokens,fonts}.css` — копия с s.morgunov.tech байт в байт, `web/ds.json` держит хеш каждого файла (`sha1[:8]`, он же `?v=` у origin). Копию не правят руками: `python3 scripts/ds_sync.py web/ds.json --check` падает на любой правке (ту же сверку хешей делает `tests/test_status_page.py`, сам скрипт проверяет `tests/test_ds_sync.py`), `--write` забирает новые байты с origin, и это делает `.github/workflows/ds-sync.yml` по понедельникам PR-ом в ветке `ds-sync`. Цвета статусов (`--ok`, `--warn`, `--bad`) — свои, в самом шаблоне `web/templates/status.html`.
 
 ### Зависимости
 

@@ -2,7 +2,7 @@
      Railway keeps its own copy: after editing this file, paste the part below
      the line into Workspace → Templates → TofsDevOps → Marketplace → Overview.
      Category: Bots. Description (25–75 characters):
-     Site monitoring in Telegram: speaks only when something breaks.
+     Website monitoring in Telegram that explains what to do in plain words
 
      The template's service settings (set on railway.com, recorded here):
      - Variables: TELEGRAM_BOT_TOKEN (required, empty), DB_PATH=/app/data/bot.db,
@@ -33,12 +33,12 @@ The template deploys one service built from the open-source repository, with a v
 - Get warned before an SSL certificate or a domain expires, when DNS or mail records change, or when a link on your pages dies
 - A morning digest and a weekly report on search and AI-assistant visibility: indexing, sitemap, robots, AI crawler access, visitor speed
 - A public status page and a feedback widget for your visitors, served by the bot itself
-- Self-healing for Cloudflare Pages sites: a redeploy and a cache purge when a site goes down
+- Self-healing for Cloudflare Pages sites: an automatic redeploy through the Pages deploy hook when a site goes down, and a one-tap cache purge
 
 ## Dependencies for TofsDevOps Hosting
 
 - A Telegram bot token from [@BotFather](https://t.me/BotFather) — the only required variable
-- A Railway volume at `/app/data` (already in the template) — the database, its weekly copies and the settings you change in the chat live there
+- A Railway volume at `/app/data` (already in the template) — the database, its nightly copies and the settings you change in the chat live there
 
 ### Deployment Dependencies
 
@@ -48,7 +48,7 @@ The template deploys one service built from the open-source repository, with a v
 
 ### Implementation Details
 
-Updates: when a new version is merged, Railway offers the update inside your project — accept it and the bot redeploys, then tells you in the chat what changed. Removing it: delete the Railway project (the volume goes with it) and the bot at @BotFather.
+Updates: when a new version is merged, Railway offers the update inside your project — accept it and the bot redeploys (it tells you in the chat when Python or a package changed). Removing it: delete the Railway project (the volume goes with it) and the bot at @BotFather.
 
 ## Why Deploy TofsDevOps on Railway?
 
