@@ -1124,7 +1124,7 @@ STRINGS: dict[str, str] = {
         "set up, but the API answers with an error: check that the service account's email is added to the property's users in Search Console",
     "🔎 Google: проверить": "🔎 Google: check",
     "«главная выпала из индекса» тем же днём, клики и показы в недельном отчёте": "«the homepage dropped out of the index» the same day, clicks and impressions in the weekly report",
-    "токен есть, но Яндекс его не принял: токен истёк или без скоупа webmaster:read": "there is a token, but Yandex rejected it: it expired or lacks the webmaster:read scope",
+    "токен есть, но Яндекс его не принял: токен истёк или у приложения нет права webmaster:hostinfo": "there is a token, but Yandex rejected it: it expired or the application lacks the webmaster:hostinfo permission",
     "🔎 Яндекс: проверить": "🔎 Yandex: check",
     "сейчас не ответил — проверю позже, токен не виноват": "did not answer right now — I will check later, the token is not to blame",
     "страницы в поиске, ИКС и фатальные проблемы сайта от Яндекса": "pages in search, the site quality index and fatal site problems from Yandex",
@@ -1243,12 +1243,12 @@ STRINGS: dict[str, str] = {
     "Токен взят из .env.": "The token comes from .env.",
     "Пока не подключён.": "Not connected yet.",
     "Пока не подключено.": "Not connected yet.",
-    "🔎 Яндекс.Вебмастер\n\n{state_line}\n\nДаёт число страниц в поиске, ИКС и тревоги о фатальных проблемах сайта.\n\n1. Открой <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → «Зарегистрировать приложение», права: <b>Яндекс.Вебмастер → чтение</b>.\n2. Получи OAuth-токен для этого приложения (ссылка «Получить токен» на странице приложения).\n3. Нажми «🔑 Ввести токен» и пришли его сюда — я сразу проверю живым запросом.":
-        "🔎 Yandex.Webmaster\n\n{state_line}\n\nGives the number of pages in search, the site quality index and alerts about fatal site problems.\n\n1. Open <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → «Register an application», permissions: <b>Yandex.Webmaster → read</b>.\n2. Get an OAuth token for that application (the «Get token» link on the application's page).\n3. Tap «🔑 Enter the token» and send it here — I check it with a live request at once.",
+    "🔎 Яндекс.Вебмастер\n\n{state_line}\n\nДаёт число страниц в поиске, ИКС и тревоги о фатальных проблемах сайта.\n\n1. Открой <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → «Создать» → «Для авторизации пользователей». Название и иконка — любые, платформа «Веб-сервисы», Redirect URI <code>https://oauth.yandex.ru/verification_code</code>, в дополнительных правах — только <b>webmaster:hostinfo</b>.\n2. Открой <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=</code> и допиши ClientID со страницы приложения — Яндекс покажет токен. Надпись «Сервис не верифицирован» не мешает: приложение твоё.\n3. Нажми «🔑 Ввести токен» и пришли его сюда — я сразу проверю живым запросом.":
+        "🔎 Yandex.Webmaster\n\n{state_line}\n\nGives the number of pages in search, the site quality index and alerts about fatal site problems.\n\n1. Open <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → Create → an application for user authorization. Any name and icon, platform Web services, Redirect URI <code>https://oauth.yandex.ru/verification_code</code>, and among the additional permissions only <b>webmaster:hostinfo</b>.\n2. Open <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=</code> followed by the ClientID from the application's page — Yandex shows the token. The «service not verified» label does no harm: the application is yours.\n3. Tap «🔑 Enter the token» and send it here — I check it with a live request at once.",
     "🔑 Пришли OAuth-токен Яндекса одним сообщением.": "🔑 Send the Yandex OAuth token in one message.",
     "Не похоже на токен. Попробуй ещё раз:": "That does not look like a token. Try again:",
-    "❌ Яндекс не принял токен (401/403): проверь скоуп webmaster:read и что токен не истёк — и пришли другой, или «✖️ Отмена».":
-        "❌ Yandex rejected the token (401/403): check the webmaster:read scope and that the token has not expired — and send another, or «✖️ Cancel».",
+    "❌ Яндекс не принял токен (401/403): проверь, что у приложения есть право webmaster:hostinfo и токен не истёк — и пришли другой, или «✖️ Отмена».":
+        "❌ Yandex rejected the token (401/403): check that the application has the webmaster:hostinfo permission and the token has not expired — and send another, or «✖️ Cancel».",
     ": верифицированных хостов {hosts}": ": verified hosts {hosts}",
     "✅ Яндекс.Вебмастер подключён{counted}.": "✅ Yandex.Webmaster is connected{counted}.",
     "Отключено. ": "Disconnected. ",
@@ -1299,8 +1299,9 @@ STRINGS: dict[str, str] = {
     " Сначала добавь сайт, потом хук.": " Add the site first, then the hook.",
     "Ни один сайт не открывается по {host} — хук не сработал бы.{hint}": "No site opens at {host} — the hook would never fire.{hint}",
     "✅ Deploy hook для {host} сохранён.\n{cf_state_line}": "✅ The deploy hook for {host} is saved.\n{cf_state_line}",
-    "🧹 Пришли API-токен Cloudflare с правами Zone → Zone → Read и Zone → Cache Purge (для журнала и деплоев — ещё Account → Account Settings → Read и Account → Cloudflare Pages → Read).":
-        "🧹 Send a Cloudflare API token with the Zone → Zone → Read and Zone → Cache Purge permissions (for the audit log and deployments, also Account → Account Settings → Read and Account → Cloudflare Pages → Read).",
+    "🧹 Пришли API-токен Cloudflare.\n\n«↗️ Создать токен в Cloudflare» открывает форму, где все права уже отмечены: нажми «Continue to summary» → «Create Token» и скопируй токен — Cloudflare показывает его один раз. Форма даёт доступ ко всем твоим доменам; сузить до одного можно в «Zone policy».\n\nПрава, если создаёшь сам: на зону — Zone → Read, Cache Purge → Purge, DNS → Read, Workers Routes → Read, Bot Management → Read; на аккаунт — Account Settings → Read, Cloudflare Pages → Read, Workers Scripts → Read. Без первых двух токен не подойдёт; остальные дают журнал изменений, причину простоя, опубликованное без присмотра и проверку ИИ-ботов.":
+        "🧹 Send a Cloudflare API token.\n\n«↗️ Create the token in Cloudflare» opens the form with every permission already ticked: press «Continue to summary» → «Create Token» and copy the token — Cloudflare shows it only once. The form covers all your domains; you can narrow it to one under «Zone policy».\n\nThe permissions, if you make it yourself: for the zone — Zone → Read, Cache Purge → Purge, DNS → Read, Workers Routes → Read, Bot Management → Read; for the account — Account Settings → Read, Cloudflare Pages → Read, Workers Scripts → Read. Without the first two the token will not do; the rest give the change log, the cause of an outage, what is published but unwatched and the AI-bot check.",
+    "↗️ Создать токен в Cloudflare": "↗️ Create the token in Cloudflare",
     "Не похоже на API-токен Cloudflare.": "That does not look like a Cloudflare API token.",
     "❌ Cloudflare не принял токен: нужен API-токен с правами Zone → Zone → Read и Zone → Cache Purge на зону сайта, скопированный целиком. Пришли другой, или «✖️ Отмена».":
         "❌ Cloudflare rejected the token: an API token with Zone → Zone → Read and Zone → Cache Purge on the site's zone is needed, copied whole. Send another, or «✖️ Cancel».",
