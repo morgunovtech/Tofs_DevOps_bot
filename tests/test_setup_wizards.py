@@ -3,7 +3,9 @@ for a value from .env; «не достучался» is not «не принял�
 checked before «✅ сохранён»; the screen does not wait for probes in a row."""
 
 import asyncio
+import json
 import time
+from urllib.parse import parse_qs, urlparse
 
 from aiogram import Bot
 from aiogram.methods import EditMessageText
@@ -12,7 +14,7 @@ from test_dispatcher import DP, MockedSession, _callback
 
 from handlers import setup, speed
 from services import github, integrations, secrets, settings, yandex_webmaster
-from services.actions import deploy_hook_for
+from services.actions import CF_TOKEN_RIGHTS, deploy_hook_for
 from services.integrations import Probe
 
 
@@ -231,3 +233,38 @@ async def test_guides_name_buttons_that_exist(bot, db):
     call = FakeCall("setup:docker")
     await setup.cb_guide_docker(call)
     assert "«🔄 Проверить снова»" in call.message.texts[-1] and "🔄 Проверить снова" in buttons(call.message.reply_markup)
+
+
+async def test_the_cloudflare_token_step_opens_the_form_with_every_right(bot, db):
+    """The step asked for two rights and a token made from it left the audit
+    log, outage causes and the unwatched check off; now it names all eight
+    and a button opens Cloudflare's form with them ticked."""
+    call = FakeCall("setup:cf_token")
+    await setup.cb_cf_token(call, FakeState())
+    text, kb = call.message.texts[-1], call.message.markups[-1]
+    urls = [b.url for row in kb.inline_keyboard for b in row if b.url]
+    assert len(urls) == 1 and urls[0].startswith("https://dash.cloudflare.com/profile/api-tokens?")
+    query = parse_qs(urlparse(urls[0]).query)
+    groups = json.loads(query["permissionGroupKeys"][0])
+    assert {(g["key"], g["type"]) for g in groups} == set(CF_TOKEN_RIGHTS) and len(CF_TOKEN_RIGHTS) == 8
+    assert query["accountId"] == ["*"] and query["zoneId"] == ["all"]
+    for right in ("Zone → Read", "Cache Purge → Purge", "DNS → Read", "Workers Routes → Read",
+                  "Bot Management → Read", "Account Settings → Read", "Cloudflare Pages → Read",
+                  "Workers Scripts → Read"):
+        assert right in text
+    assert "fsm_cancel:setup:cf" in [b.callback_data for row in kb.inline_keyboard for b in row]
+
+
+async def test_the_yandex_guide_names_the_permission_yandex_has(bot, db, monkeypatch):
+    """Yandex has no webmaster:read: its app form offers webmaster:hostinfo."""
+    call = FakeCall("setup:yx")
+    await setup.cb_guide_yandex(call)
+    text = call.message.texts[-1]
+    assert "webmaster:hostinfo" in text and "webmaster:read" not in text
+    assert "response_type=token&amp;client_id=" in text          # Telegram's HTML wants & escaped
+    msg = FakeMessage("y" * 30)
+    state = FakeState()
+    await state.set_state(setup.SetupForm.yx_token)
+    monkeypatch.setattr(yandex_webmaster, "check_token", lambda: _const(Probe.REJECTED))
+    await setup.msg_yx_token(msg, state)
+    assert any("webmaster:hostinfo" in m for m in msg.texts) and not any("webmaster:read" in m for m in msg.texts)

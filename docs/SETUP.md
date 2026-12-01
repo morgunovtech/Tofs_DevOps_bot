@@ -182,7 +182,7 @@
 
 **Ключ Bing Webmaster**: [Bing Webmaster Tools](https://www.bing.com/webmasters) → добавь сайт (можно импортом из Search Console) → Settings (шестерёнка справа вверху) → API Access → прими условия → Generate API Key. Один ключ на пользователя, он видит все сайты аккаунта; в боте — «🔌 Подключения» → «🔎 Подключить Bing» или переменная `BING_WEBMASTER_KEY`.
 
-**Токен Cloudflare** (dash.cloudflare.com → My Profile → API Tokens → Create Token → Custom token), права на зону сайта и на аккаунт:
+**Токен Cloudflare**: проще всего кнопкой «↗️ Создать токен в Cloudflare» на шаге «🧹 Токен для сброса кэша» — форма Cloudflare откроется со всеми правами из таблицы, останется «Continue to summary» → «Create Token» (форма даёт доступ ко всем доменам аккаунта; сузить до одного можно в «Zone policy»). Вручную: dash.cloudflare.com → My Profile → API Tokens → Create Token → Custom token, права на зону сайта и на аккаунт:
 
 | Право | Что даёт |
 |---|---|

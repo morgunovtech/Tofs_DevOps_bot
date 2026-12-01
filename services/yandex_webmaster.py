@@ -1,10 +1,12 @@
 """
 Yandex.Webmaster API v4 client — indexing status and site problems.
 
-Setup: create an OAuth token with the `webmaster:read` scope at
-https://oauth.yandex.ru (create an app → get the token) and put it in
-.env as YANDEX_WEBMASTER_TOKEN. The token sees every host verified for
-that Yandex account, so one token covers all sites.
+Setup: create an app at https://oauth.yandex.ru with the `webmaster:hostinfo`
+permission (Yandex has no `webmaster:read`), get its token at
+/authorize?response_type=token&client_id=… and enter it in the chat
+(«🔌 Подключения») or put it in .env as YANDEX_WEBMASTER_TOKEN. The token
+sees every host verified for that Yandex account, so one token covers all
+sites.
 """
 
 import asyncio

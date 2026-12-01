@@ -56,7 +56,7 @@ from services import (
     updates,
     yandex_webmaster,
 )
-from services.actions import cf_token_status
+from services.actions import cf_token_form_url, cf_token_status
 from services.integrations import Probe
 from services.notifier import Priority
 from utils.clock import now_local
@@ -74,6 +74,17 @@ OLD_COPIES_NOTE = ("Если я раньше присылал копии баз�
 # not «не принял», and the owner must not reissue a key the provider shows once.
 UNCHECKED_NOTE = ("⚠️ Сохранил, но проверить не смог: {service} не ответил. Проверю при следующем "
                   "открытии «🔌 Подключения».")
+# All eight rights the bot uses (services.actions.CF_TOKEN_RIGHTS), not only
+# the two the purge needs: a token made from the shorter list left the audit
+# log, the cause of an outage and the unwatched check silently off.
+CF_TOKEN_ASK = ("🧹 Пришли API-токен Cloudflare.\n\n"
+                "«↗️ Создать токен в Cloudflare» открывает форму, где все права уже отмечены: нажми "
+                "«Continue to summary» → «Create Token» и скопируй токен — Cloudflare показывает его один раз. "
+                "Форма даёт доступ ко всем твоим доменам; сузить до одного можно в «Zone policy».\n\n"
+                "Права, если создаёшь сам: на зону — Zone → Read, Cache Purge → Purge, DNS → Read, "
+                "Workers Routes → Read, Bot Management → Read; на аккаунт — Account Settings → Read, "
+                "Cloudflare Pages → Read, Workers Scripts → Read. Без первых двух токен не подойдёт; остальные "
+                "дают журнал изменений, причину простоя, опубликованное без присмотра и проверку ИИ-ботов.")
 
 
 class SetupForm(StatesGroup):
@@ -272,7 +283,7 @@ async def build_items(probe: bool = True) -> list[Item]:
         answer = probed.get("yandex", Probe.OK)
         if answer is Probe.REJECTED:
             items.append(Item("yandex", "warn", t("Яндекс.Вебмастер"),
-                              t("токен есть, но Яндекс его не принял: токен истёк или без скоупа webmaster:read"),
+                              t("токен есть, но Яндекс его не принял: токен истёк или у приложения нет права webmaster:hostinfo"),
                               (t("🔎 Яндекс: проверить"), "setup:yx")))
         elif answer is Probe.OK:
             items.append(Item("yandex", "ok", t("Яндекс.Вебмастер")))
@@ -864,7 +875,7 @@ async def cb_guide_yandex(call: CallbackQuery):
     src = integrations.source("yandex_token")
     state_line = {"bot": t("Токен введён в боте."), "env": t("Токен взят из .env."),
                   "off": t(OFF_LINE)}.get(src, t("Пока не подключено."))
-    await render(call, (t("🔎 Яндекс.Вебмастер\n\n{state_line}\n\nДаёт число страниц в поиске, ИКС и тревоги о фатальных проблемах сайта.\n\n1. Открой <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → «Зарегистрировать приложение», права: <b>Яндекс.Вебмастер → чтение</b>.\n2. Получи OAuth-токен для этого приложения (ссылка «Получить токен» на странице приложения).\n3. Нажми «🔑 Ввести токен» и пришли его сюда — я сразу проверю живым запросом.").format(state_line=state_line)),
+    await render(call, (t("🔎 Яндекс.Вебмастер\n\n{state_line}\n\nДаёт число страниц в поиске, ИКС и тревоги о фатальных проблемах сайта.\n\n1. Открой <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → «Создать» → «Для авторизации пользователей». Название и иконка — любые, платформа «Веб-сервисы», Redirect URI <code>https://oauth.yandex.ru/verification_code</code>, в дополнительных правах — только <b>webmaster:hostinfo</b>.\n2. Открой <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=</code> и допиши ClientID со страницы приложения — Яндекс покажет токен. Надпись «Сервис не верифицирован» не мешает: приложение твоё.\n3. Нажми «🔑 Ввести токен» и пришли его сюда — я сразу проверю живым запросом.").format(state_line=state_line)),
                  _yx_kb())
 
 
@@ -890,7 +901,7 @@ async def msg_yx_token(message: Message, state: FSMContext):
         await integrations.set_value("yandex_token", previous)
         if was_off:
             await integrations.switch_off("yandex_token")
-        await message.answer(t("❌ Яндекс не принял токен (401/403): проверь скоуп webmaster:read и что токен не истёк — и пришли другой, или «✖️ Отмена»."), reply_markup=cancel_kb("setup:yx"))
+        await message.answer(t("❌ Яндекс не принял токен (401/403): проверь, что у приложения есть право webmaster:hostinfo и токен не истёк — и пришли другой, или «✖️ Отмена»."), reply_markup=cancel_kb("setup:yx"))
         return
     await state.clear()
     forget_probes()
@@ -1186,7 +1197,9 @@ async def msg_cf_hook(message: Message, state: FSMContext):
 async def cb_cf_token(call: CallbackQuery, state: FSMContext):
     await ack(call)
     await state.set_state(SetupForm.cf_token)
-    await render(call, t("🧹 Пришли API-токен Cloudflare с правами Zone → Zone → Read и Zone → Cache Purge (для журнала и деплоев — ещё Account → Account Settings → Read и Account → Cloudflare Pages → Read)."), cancel_kb("setup:cf"))
+    kb = cancel_kb("setup:cf")
+    kb.inline_keyboard.insert(0, [InlineKeyboardButton(text=t("↗️ Создать токен в Cloudflare"), url=cf_token_form_url())])
+    await render(call, t(CF_TOKEN_ASK), kb)
 
 
 @router.message(SetupForm.cf_token)

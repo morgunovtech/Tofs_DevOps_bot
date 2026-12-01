@@ -5,8 +5,10 @@ the meaningful actions are: re-run the check, trigger a Pages deploy hook
 (rebuild + redeploy), and purge the Cloudflare cache.
 """
 
+import json
 import logging
 from typing import NamedTuple
+from urllib.parse import quote
 
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -25,6 +27,25 @@ _PROBE_TIMEOUT = aiohttp.ClientTimeout(total=10)
 # The same words as handlers.common.RECHECK (a test keeps them equal): the
 # handlers package cannot be imported from a service without a cycle.
 RECHECK = "🔄 Проверить снова"
+
+# Every right the bot uses, as Cloudflare's «Create token» form takes them
+# from its address (checked in the dashboard on 2026-12-01: the form opens
+# with all eight ticked; Cache Purge is the key "cache" of type "purge").
+# Zone: the purge button and the zone itself; DNS, Workers Routes — what is
+# published but unwatched; Bot Management — whether AI assistants are let in.
+# Account: the audit log; Pages — «деплой Pages … в 14:02» as the cause of
+# an outage; Workers Scripts — unwatched workers.
+CF_TOKEN_RIGHTS = (("zone", "read"), ("cache", "purge"), ("dns", "read"), ("workers_routes", "read"),
+                   ("bot_management", "read"), ("account_settings", "read"), ("page", "read"),
+                   ("workers_scripts", "read"))
+
+
+def cf_token_form_url() -> str:
+    """The «Create token» form with every right of CF_TOKEN_RIGHTS ticked,
+    for all zones and accounts — the owner may narrow it before «Create»."""
+    groups = json.dumps([{"key": k, "type": v} for k, v in CF_TOKEN_RIGHTS], separators=(",", ":"))
+    return ("https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys="
+            f"{quote(groups, safe='')}&name=TofsDevOps&accountId=*&zoneId=all")
 
 
 async def cf_token_status(token: str) -> Probe:
