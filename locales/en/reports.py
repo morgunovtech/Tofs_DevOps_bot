@@ -473,7 +473,7 @@ STRINGS: dict[str, str] = {
     "Страница называет главной {user}. В поиске Google показывает свой выбор — бывает, что технический адрес или старый домен.":
         "The page names {user} as the main one. Google shows its own choice in search — sometimes a technical address or an old domain.",
     "Что делать: закрой копию noindex или переадресацией на основной адрес (для *.pages.dev — «🔎 Поиск и ИИ» подскажет как), проверь, что canonical и sitemap ведут на основной адрес, и запроси индексирование главной в Search Console.":
-        "What to do: close the copy with noindex or a redirect to the main address (for *.pages.dev «🔎 Поиск и ИИ» shows how), check that canonical and the sitemap lead to the main address, and request indexing of the homepage in Search Console.",
+        "What to do: close the copy with noindex or a redirect to the main address (for *.pages.dev «🔎 Search and AI» shows how), check that canonical and the sitemap lead to the main address, and request indexing of the homepage in Search Console.",
     "✅ Google снова считает главной копией {label} адрес, который называет страница.": "✅ Google again takes the address the page names for the main copy of {label}.",
     # ── Bing Webmaster ──────────────────────────────────────────────────────
     "Что делать: Bing Webmaster → сайт → подтвердить (метатег msvalidate.01, файл, DNS или импорт из Search Console).": "What to do: Bing Webmaster → the site → verify (the msvalidate.01 meta tag, a file, DNS, or an import from Search Console).",

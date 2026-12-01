@@ -34,7 +34,7 @@ async def cb_published(call: CallbackQuery, state: FSMContext):
     key = str(item["key"])
     if action == "no":
         await published.ignore(key)
-        await call.message.answer(t("Понял: {key} не предлагаю. Передумаешь — добавь его через «➕ Добавить».").format(
+        await call.message.answer(t("Понял: {key} не предлагаю. Передумаешь — добавь его через «➕ Добавить сайт».").format(
             key=esc(key)))
         return
     if "/" in key:
