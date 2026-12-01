@@ -4,7 +4,7 @@ General rules (branches and PRs, worktrees, no twins, repos in `~`, secrets) liv
 
 ## What it is
 
-A Telegram bot that watches the owner's sites (uptime, SSL, DNS, mail, links, SEO/GEO and AI-crawler visibility), heals what it can on Cloudflare Pages and Docker, and stays silent while everything is fine. The bot speaks Russian (the default) or English to its owner — `BOT_LANG`, `utils/i18n.py`, `locales/en/`; the visitor-facing status page and widget have their own switch (`STATUS_PAGE_LANG`). Python 3.12–3.14, aiogram 3, aiohttp, APScheduler, SQLite.
+A Telegram bot that watches the owner's sites (uptime, SSL, DNS, mail, links, SEO/GEO and AI-crawler visibility), heals what it can on Cloudflare Pages and Docker, and stays silent while everything is fine. The bot speaks Russian or English to its owner — the owner's Telegram language at the first `/start` unless `BOT_LANG` fixes it (`utils/i18n.py`, `locales/en/`); the visitor-facing status page and widget have their own switch (`STATUS_PAGE_LANG`). Python 3.12–3.14, aiogram 3, aiohttp, APScheduler, SQLite.
 
 ## Commands
 
@@ -37,4 +37,4 @@ Changing a pin: edit `requirements.in` (the bot) or `requirements-dev.in` (the d
 
 ## Outside the repo
 
-The README table «What it creates outside the repo» lists the bot at @BotFather, the Railway service and volume with the published template `tofsdevops`, the ghcr.io package, the external watchdog, the integration tokens, the SonarQube Cloud project with its GitHub App and the GitHub Sponsors listing. Keep it current whenever a new bot, key, server or hosted project appears.
+The README table «What it creates outside the repo» lists the bot at @BotFather, the Railway service and volume with the published template `tofsdevops`, the ghcr.io package, the external watchdog, the integration tokens, the SonarQube Cloud project with its GitHub App, the GitHub Sponsors listing and the optional `DS_SYNC_TOKEN` secret of the design-system sync. Keep it current whenever a new bot, key, server or hosted project appears.

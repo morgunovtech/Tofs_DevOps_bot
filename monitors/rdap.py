@@ -158,7 +158,9 @@ async def rdap_lookup(domain: str, session: aiohttp.ClientSession) -> DomainInfo
     if table and not servers:
         # IANA lists every zone that has RDAP, and rdap.org redirects by the
         # same list: nothing to ask — rdap.org would only learn the name
-        # (nas.lan). rdap.org stays for when the bootstrap itself is down.
+        # (nas.lan). rdap.org stays as the last resort: asked when the
+        # bootstrap itself is down, and after the zone's own servers when
+        # they fail or answer 404.
         raise RdapUnsupported(t("зона .{tld} без RDAP").format(tld=tld))
     urls = [f"{base}domain/{domain}" for base in servers] + [RDAP_ORG.format(domain=domain)]
     last_error: Exception | None = None
