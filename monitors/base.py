@@ -173,6 +173,10 @@ class SeoResult(CheckResult):
     # The open 🔴 became a 🟠 in this audit: the ban is lifted, lesser
     # findings remain — the owner hears «запрет снят», not «всё хорошо».
     downgraded: bool = False
+    # The owner had marked the site closed from search on purpose
+    # (services.search_closed), and this full audit found it open: the
+    # choice is gone, said once.
+    reopened: bool = False
 
     @property
     def has_critical(self) -> bool:

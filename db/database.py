@@ -276,11 +276,12 @@ SITE_SETTING_COLS = frozenset({
 # hosting and the «up from outside» episode (monitors/availability.py), the
 # certificate serial (monitors/ssl_checker.py), the phrase suggestion
 # (handlers/sites.py, services/recommend.py), the Cloudflare note
-# (handlers/seo.py), the link-crawl window (monitors/links_checker.py).
+# (handlers/seo.py), the link-crawl window (monitors/links_checker.py), «closed
+# from search on purpose» (services/search_closed.py).
 # Not here: «ack:»/«escalated:» are by incident id (nightly retention), the
 # heartbeat and container keys are by name.
 _SITE_STATE_PREFIXES = ("paused", "status", "hosting", "ext_ok", "ssl_serial", "kw_suggest", "kw_declined",
-                        "ai_cf_seen", "links_offset", "links_broken", "links_clean", "links_suspect")
+                        "ai_cf_seen", "links_offset", "links_broken", "links_clean", "links_suspect", "seo_closed")
 
 
 async def _forget_site_state(db, site_id: int):

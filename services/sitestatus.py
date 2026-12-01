@@ -9,7 +9,9 @@ not, because an observation is an observation.
      "domain": {"days_left", "expiration", "registrar", "unsupported", "error", "at"},
      "links": {"status", "broken", "pending", "total", "at"},
      "seo": {"status", "critical", "improve", "problems": [{"code", "severity", "message"}],
-             "pages", "no_js_chars", "at"},
+             "pages", "no_js_chars", "at",
+             "closed",                 # the day the owner closed the site from search on purpose, or None
+             "hidden": [{"code", "severity", "message"}]},   # findings that choice makes moot (services.search_closed)
      "google": {"verdict", "coverage", "last_crawl", "user_canonical", "google_canonical",
                 "rich_issues": [{"type", "message", "severity"}], "at"},     # Search Console: is the homepage indexed, remarks on its structured data
      "yandex": {"searchable_pages", "sqi", "alert_problems", "at"},
@@ -71,6 +73,17 @@ async def update_with_check(site_id: int, section: str, fields: dict, check: dic
             state[f"hosting:{site_id}"] = hosting
         state[f"status:{site_id}"] = json.dumps(data, ensure_ascii=False)
         await record_check(site_id, **check, state=state)
+
+
+async def patch(site_id: int, section: str, **fields):
+    """Merge fields into an existing section and keep its «at»: a choice of
+    the owner applied to what the last check saw is not a new check."""
+    async with _lock:
+        data = await get(site_id)
+        if not isinstance(data.get(section), dict):
+            return
+        data[section] = {**data[section], **fields}
+        await set_state(f"status:{site_id}", json.dumps(data, ensure_ascii=False))
 
 
 async def set_field(site_id: int, key: str, value):

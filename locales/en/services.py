@@ -670,6 +670,19 @@ STRINGS: dict[str, str] = {
     "Bing не ответил": "Bing did not answer",
     "Bing не ответил ({why})": "Bing did not answer ({why})",
     "проверка индекса Bing, ошибок обхода и sitemap не работает": "the check of Bing's index, crawl issues and sitemaps does not work",
+    # ── services/search_closed.py ───────────────────────────────────────────
+    "🙈 Закрыт от поиска нарочно": "🙈 Closed to search on purpose",
+    "↩︎ Сайт должен быть в поиске": "↩︎ The site must be in search",
+    "ℹ️ {label} снова открыт для поисковиков: noindex и запрета в robots.txt больше нет.\n"
+    "Ты говорил, что сайт закрыт от поиска нарочно; теперь слежу за поиском, как у других сайтов, "
+    "и запрет снова будет 🔴.\n"
+    "Так и задумано — ничего делать не нужно. Запрет пропал случайно (например, с деплоем) — верни его "
+    "и снова нажми «{button}».":
+        "ℹ️ {label} is open to search engines again: there is no noindex and no robots.txt ban any more.\n"
+        "You had said the site was closed to search on purpose; from now on I watch its search like the "
+        "other sites', and a ban will be 🔴 again.\n"
+        "If that was the plan — nothing to do. If the ban went by accident (with a deploy, say) — put it back "
+        "and tap «{button}» again.",
 }
 
 # Russian singular → (English singular, English plural).

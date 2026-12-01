@@ -21,7 +21,9 @@ Every finding is something the owner can act on; there is no «info» level.
 What the bot measured but found in order (pages checked, text without
 JavaScript) is a caption on the screen, not a list entry. Whether the
 site is actually IN an index only Search Console / Webmaster know — that
-lives in services.index_status, never in this monitor's wording.
+lives in services.index_status, never in this monitor's wording. On a
+site the owner closed from search on purpose (services.search_closed) the
+block and the search-only advice are not findings.
 
 Pure analysis helpers (analyze_robots / analyze_page) are separated from
 fetching so they can be unit-tested without a network.
@@ -41,7 +43,7 @@ from monitors import parse_worker
 from monitors.base import SeoProblem, SeoResult, decode_body, gather_checks, read_capped
 from monitors.security_checker import plain_http_opens
 from monitors.sitemap import pick_sample, scan_sitemap
-from services import cloudflare, seo_fixes, settings, sitestatus
+from services import cloudflare, search_closed, seo_fixes, settings, sitestatus
 from utils import text as _text
 from utils.i18n import plural, t
 from utils.net import owner_connector
@@ -500,6 +502,19 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
     # with what takes the site out of search.
     problems.sort(key=lambda p: p.severity != "critical")
     complete = robots_read and home_read
+    # Closed from search on purpose (services.search_closed): the block and
+    # the search-only advice are the owner's choice, not findings. A full
+    # audit that finds the site open ends the choice — said once by whoever
+    # ran it (the daily job, a live audit); an incomplete one cannot tell,
+    # and the choice stays.
+    marked = await search_closed.since(site_id)
+    hidden: list[SeoProblem] = []
+    if marked and complete and not search_closed.is_blocked(problems):
+        await search_closed.unmark(site_id)
+        r.reopened, marked = True, None
+    elif marked:
+        kept, hidden = search_closed.split(problems)
+        problems[:] = kept
     if problems:
         r.status = "critical" if r.has_critical else "warning"
     elif not complete:
@@ -523,7 +538,7 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
                             improve=sum(p.severity != "critical" for p in problems),
                             problems=[p.as_dict() for p in problems[:12]],
                             pages=r.pages_checked, no_js_chars=r.no_js_chars, incomplete=not complete,
-                            cf_ai=cf_ai)
+                            cf_ai=cf_ai, closed=marked, hidden=[p.as_dict() for p in hidden[:12]])
     if not manage:
         return r
     # An incomplete audit may open or raise an incident, never lower it:
@@ -532,10 +547,12 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
     if problems and (complete or opens_or_raises):
         r.error = incident_message(problems)
         r.incident_id, r.incident_new = await save_incident(site_id, "seo", r.error, severity=r.severity)
-        r.downgraded = bool(before and before["severity"] == "critical" and not r.has_critical)
+        # A 🔴 lowered by the owner's choice is not «запрет снят»: it is still there.
+        r.downgraded = bool(before and before["severity"] == "critical" and not r.has_critical and not marked)
     elif complete and not problems:
         closed = await resolve_incident(site_id, "seo")
-        r.recovered, r.resolved_incident = closed is not None, closed
+        # Closed on purpose: nothing was fixed, the question stopped applying — quietly.
+        r.recovered, r.resolved_incident = closed is not None and not marked, closed
     return r
 
 

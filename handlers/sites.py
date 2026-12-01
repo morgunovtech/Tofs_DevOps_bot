@@ -534,12 +534,16 @@ def _seo_lines(st: dict, cf_pending: bool = False) -> list[str]:
         return []
     groups = seo_screen.grouped(seo.get("problems") or [])
     n = len(groups) or seo.get("improve") or 0   # snapshots from before 11.2026 kept a count only
-    verdict = {"ok": t("✅ Поиск и ИИ: помех нет"),
+    # Closed from search on purpose (services.search_closed): a plain note, not a level.
+    closed = bool(seo.get("closed"))
+    verdict = {"ok": t("ℹ️ Поиск и ИИ: закрыт от поисковиков нарочно") if closed else t("✅ Поиск и ИИ: помех нет"),
                "warning": t("🟠 Поиск и ИИ: {n} {words}").format(n=n, words=plural(n, 'помеха', 'помехи', 'помех')),
                "critical": t("🔴 Поиск и ИИ: сайт закрыт от поисковиков")}.get(
         seo.get("status"), t("⚠️ Поиск и ИИ: не смог проверить"))
     lines = [verdict]
-    idx, _ = seo_screen.index_lines(st, gsc.available(), yandex_webmaster.available(), bing.available())
+    if closed and seo.get("status") == "warning":
+        lines.append(t("    От поисковиков закрыт нарочно — ты так решил"))
+    idx, _ = seo_screen.index_lines(st, gsc.available(), yandex_webmaster.available(), bing.available(), closed=closed)
     lines += [f"    {line}" for line in idx]
     if cf_pending:
         lines.append(t("    Пускает ли Cloudflare ИИ-ассистентов, снаружи не видно: настоящих ботов он узнаёт по адресу. Где посмотреть — кнопка ниже."))

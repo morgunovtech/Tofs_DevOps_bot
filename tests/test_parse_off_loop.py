@@ -2,6 +2,9 @@
 the availability tick, polling and /health keep running."""
 
 import asyncio
+import pathlib
+import subprocess
+import sys
 import time
 
 from aiohttp import web
@@ -193,3 +196,15 @@ def test_pick_phrase_is_what_suggest_keyword_used_to_compute():
     assert pagemeta.pick_phrase("<html><head><title>Студия Морг</title></head><body><h1>Студия Морг</h1>"
                                 "</body></html>") == "Студия Морг"
     assert pagemeta.pick_phrase("<title>Untitled</title>") is None
+
+
+def test_the_parser_child_stays_light():
+    """The child starts on the first parse and again after every idle
+    minute, so it imports monitors and never the bot's Telegram side:
+    services.notifier with aiogram in the search audit's imports made
+    every start about two seconds slower."""
+    root = pathlib.Path(__file__).resolve().parent.parent
+    code = ("import sys, monitors.parse_child; "
+            "print(sorted(m for m in ('aiogram', 'services.notifier', 'reports.scheduler') if m in sys.modules))")
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True, timeout=60)
+    assert out.stdout.strip() == "[]"
