@@ -196,7 +196,7 @@ The project cannot be removed completely without this list.
 
 | Resource | Where | How to remove |
 |---|---|---|
-| The bot | [@BotFather](https://t.me/BotFather) | `/deletebot` |
+| The bot; the About and description of the author's own instance, @mrgdvpbot, are in [docs/bot-profile.json](docs/bot-profile.json) (English by default, Russian for a Russian Telegram) | [@BotFather](https://t.me/BotFather) | `/deletebot` |
 | The Railway service with its `/app/data` volume; the template `tofsdevops`, published in Railway's marketplace (the Deploy button carries the referral code) | railway.com | Settings → Delete service; the volume goes with it. The template: Workspace → Templates → TofsDevOps |
 | The image `ghcr.io/morgunovtech/tofs_devops_bot` | GitHub → Packages | delete the package |
 | The external watchdog check (`SELF_HEARTBEAT_URL`) | healthchecks.io, or a heartbeat job of another bot | delete the check or the job |
