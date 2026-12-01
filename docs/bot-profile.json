@@ -1,0 +1,12 @@
+{
+  "_about": "The Telegram profile of the author's own instance. Telegram keeps its own copy: after editing, set it with the Bot API (setMyShortDescription / setMyDescription, once without language_code and once with \"ru\") using that bot's token — BotFather's /setabouttext and /setdescription set the same fields. A bot deployed from the template gets none of this; its owner sets their own in @BotFather.",
+  "bot": "@mrgdvpbot",
+  "about": {
+    "default": "Website monitoring for people who have never heard of DNS or a 502: I'll tell you first and explain what to do.",
+    "ru": "Мониторинг сайтов для тех, кто не знает, что такое DNS и ошибка 502: напишу первым и объясню, что делать."
+  },
+  "description": {
+    "default": "Website monitoring for people who have never heard of DNS or a 502. I watch your sites: uptime, SSL, domain and DNS, mail, broken links, visibility in search and to AI assistants. I fix what I can (Cloudflare Pages, Docker) and stay quiet while all is well: 🔴 act now, 🟠 not today, a short summary in the morning. This is a personal instance; set up your own in one click: github.com/morgunovtech/Tofs_DevOps_bot",
+    "ru": "Мониторинг сайтов для тех, кто не знает, что такое DNS и ошибка 502. Слежу за твоими сайтами: доступность, SSL, домен и DNS, почта, битые ссылки, видимость в поиске и у ИИ-ассистентов. Чиню, что умею (Cloudflare Pages, Docker), и молчу, пока всё в порядке: 🔴 — нужно действие сейчас, 🟠 — не сегодня, утром — короткая сводка. Это личный экземпляр; свой ставится в один клик: github.com/morgunovtech/Tofs_DevOps_bot"
+  }
+}

@@ -196,7 +196,7 @@ CI гоняет то же самое на Python 3.12, 3.13 и 3.14, собир�
 
 | Ресурс | Где | Как удалить |
 |---|---|---|
-| Бот | [@BotFather](https://t.me/BotFather) | `/deletebot` |
+| Бот; About и описание экземпляра автора, @mrgdvpbot, — в [docs/bot-profile.json](docs/bot-profile.json) (по умолчанию английские, для русского Telegram — русские) | [@BotFather](https://t.me/BotFather) | `/deletebot` |
 | Сервис Railway с томом `/app/data`; шаблон `tofsdevops`, опубликованный в маркетплейсе Railway (в кнопке Deploy — реферальный код) | railway.com | Settings → Delete service; том удаляется вместе с ним. Шаблон: Workspace → Templates → TofsDevOps |
 | Образ `ghcr.io/morgunovtech/tofs_devops_bot` | GitHub → Packages | удалить пакет |
 | Внешний сторож (`SELF_HEARTBEAT_URL`) | healthchecks.io или heartbeat-задача другого бота | удалить check или задачу |
