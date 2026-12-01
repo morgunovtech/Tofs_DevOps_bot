@@ -13,7 +13,7 @@ from urllib.parse import quote
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from services import cloudflare, humanize, integrations, maintenance, seo_fixes
+from services import cloudflare, humanize, integrations, maintenance, search_closed, seo_fixes
 from services import hosting as hosting_svc
 from services.integrations import Probe
 from utils.i18n import t
@@ -174,6 +174,14 @@ def seo_fix_keyboard(site_id: int, codes: list[str], *, numbered: bool = False, 
                                           callback_data=f"seo_fix:{site_id}:{code}{tail}")])
     rows += [row for row in extra_rows if row]
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def closed_on_purpose_button(site_id: int, on_alert: bool = False) -> InlineKeyboardButton:
+    """The owner's «this site is closed from search on purpose»
+    (services.search_closed) — under the 🔴 alert («:a»: answered below it)
+    and on the «🔎 Поиск и ИИ» screen."""
+    return InlineKeyboardButton(text=t(search_closed.MARK),
+                                callback_data=f"seo_closed:{site_id}:1{':a' if on_alert else ''}")
 
 
 def heartbeat_keyboard(jobs: list[str], seen: frozenset[str] | set[str] = frozenset()) -> InlineKeyboardMarkup | None:

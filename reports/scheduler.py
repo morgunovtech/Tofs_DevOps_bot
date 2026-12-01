@@ -112,6 +112,7 @@ from services import (
     recommend,
     runtime,
     screenshots,
+    search_closed,
     settings,
     sitestatus,
     updates,
@@ -120,6 +121,7 @@ from services import (
 from services.actions import (
     RECHECK,
     alert_actions_keyboard,
+    closed_on_purpose_button,
     deep_alert_keyboard,
     deploy_hook_for,
     domain_keyboard,
@@ -1308,9 +1310,11 @@ async def run_seo_checks():
     urls = await get_active_page_urls()
     await close_inapplicable(("seo",), urls)
     fresh = await _recently_added()
+    first: list = []
     if fresh:
         # Audited quietly: the next morning digest says it (seo_first_audit:<id>), once.
-        for r in await check_all_seo([u for u in urls if u in fresh], manage=False):
+        first = await check_all_seo([u for u in urls if u in fresh], manage=False)
+        for r in first:
             await set_state(f"seo_first_audit:{r.site_id}", "1")
     results = await check_all_seo([u for u in urls if u not in fresh])
     await _notify_transitions(
@@ -1319,8 +1323,7 @@ async def run_seo_checks():
         # site — the recovery line must be true for both levels.
         lambda r: t("✅ {label}: поисковикам больше ничего не мешает. Ничего делать не нужно.").format(label=esc(site_label(r.url))),
         priority=lambda r: Priority.CRITICAL,
-        keyboard=lambda r: seo_fix_keyboard(
-            r.site_id, list(dict.fromkeys(p.code for p in r.problems if p.severity == "critical")), on_alert=True))
+        keyboard=_seo_alert_keyboard)
     # 🔴 → 🟠: the ban is lifted, lesser findings remain. Not a recovery (the
     # incident is open) and not an alert (nothing new is wrong) — one quiet
     # line to the owner. Like the SEO alert above, not for the helpers.
@@ -1331,6 +1334,27 @@ async def run_seo_checks():
                     t("✅ {label}: запрет для поисковиков снят — сайт снова открыт для поиска. "
                       "Мелкие помехи остались, они в «🔎 Поиск и ИИ».").format(label=esc(site_label(r.url))),
                     Priority.NORMAL, site_id=r.site_id)
+    # Closed from search on purpose, and found open: the choice ended — once.
+    for r in [*first, *results]:
+        if r.reopened:
+            with _isolated(f"Search reopened for {site_label(r.url)}"):
+                await tell_search_reopened(r.site_id, r.url)
+
+
+async def tell_search_reopened(site_id: int, url: str):
+    """A site closed from search on purpose was found open: said once,
+    quietly — by the daily audit or a live one, whichever saw it first."""
+    await notifier.send(search_closed.reopened_text(url), Priority.NORMAL, site_id=site_id,
+                        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                            InlineKeyboardButton(text=t("🔎 Поиск и ИИ"), callback_data=f"seo_site:{site_id}")]]))
+
+
+def _seo_alert_keyboard(r) -> InlineKeyboardMarkup:
+    """«💡 …» per kind of 🔴 finding, and the way out for a site closed on
+    purpose: «🙈 Закрыт от поиска нарочно» (services.search_closed)."""
+    codes = list(dict.fromkeys(p.code for p in r.problems if p.severity == "critical"))
+    choice = [closed_on_purpose_button(r.site_id, on_alert=True)] if set(codes) & search_closed.BLOCKS else []
+    return seo_fix_keyboard(r.site_id, codes, on_alert=True, extra_rows=(choice,))
 
 
 @_once("card_pictures", mark=True)
@@ -1566,8 +1590,11 @@ async def _google_change(site: dict, google: dict):
     overwriting each other's state and rang «убрал / снова показывает»
     every day. The first observation is a quiet baseline, unless it is
     FAIL; «убрал» is a PASS that stopped being one; «снова показывает»
-    only after a 🔴 was said."""
+    only after a 🔴 was said. A site closed from search on purpose
+    (services.search_closed) is out of the index as asked: no 🔴, the
+    state is kept quietly."""
     url, site_id = site["url"], site["id"]
+    closed = bool(await search_closed.since(site_id))
     key = f"gsc_idx:{site_id}"
     raw = await get_state(key)
     if raw is None:
@@ -1583,7 +1610,7 @@ async def _google_change(site: dict, google: dict):
                 "проверь «🔎 Поиск и ИИ» в боте.") + _tech_line(google["coverage"]))
     sent = True
     if prev is None:
-        if verdict == "FAIL":
+        if verdict == "FAIL" and not closed:
             sent = await notifier.send(t("🔴 Google не показывает {label} в поиске").format(label=label) + f"\n{advice}",
                                        Priority.CRITICAL, reply_markup=kb, site_id=site_id)
             state["told"] = True
@@ -1593,7 +1620,7 @@ async def _google_change(site: dict, google: dict):
                 t("✅ Google снова показывает {label} в поиске. Ничего делать не нужно.").format(label=label)
                 + _tech_line(google["coverage"]), site_id=site_id)
             state["told"] = False
-    elif prev.get("verdict") == "PASS":
+    elif prev.get("verdict") == "PASS" and not closed:
         sent = await notifier.send(t("🔴 Google убрал {label} из поиска").format(label=label) + f"\n{advice}", Priority.CRITICAL,
                                    reply_markup=kb, site_id=site_id)
         state["told"] = True
@@ -1717,7 +1744,8 @@ async def _bing_change(site: dict, state: dict):
     """Bing's view of a site against the previous day: lost verification,
     pages gone from the index, crawl issues appearing, a sitemap Bing cannot
     read — each said once, ✅ when it is over. A value Bing did not give
-    (None) changes nothing."""
+    (None) changes nothing. An empty index of a site closed from
+    search on purpose is what was asked for: not said."""
     host = host_of(site["url"])
     key = f"bing:{host}"
     try:
@@ -1740,7 +1768,7 @@ async def _bing_change(site: dict, state: dict):
         now["unverified"] = False
     in_index = state.get("in_index")
     if isinstance(in_index, int):
-        if in_index == 0 and (prev.get("in_index") or 0) > 0:
+        if in_index == 0 and (prev.get("in_index") or 0) > 0 and not await search_closed.since(site["id"]):
             says.append(("index", t("🟠 Bing больше не держит в индексе ни одной страницы {host} (было {was}) — по нему "
                                     "ищут ChatGPT и Copilot.").format(host=esc(host), was=prev["in_index"]) + "\n"
                          + t("Что делать: Bing Webmaster → URL Inspection для главной покажет причину; чаще всего это "
@@ -2586,11 +2614,15 @@ async def _morning_extras(domain_results, incidents: list[dict]) -> list[str]:
         if not last:
             continue
         audited = True
-        if last["status"] == "ok":
+        snap = await sitestatus.get(s["id"])
+        status = last["status"]
+        if (snap.get("seo") or {}).get("closed") and (snap["seo"].get("status") or "error") != "error":
+            status = snap["seo"]["status"]   # closed on purpose after the audit: the snapshot already says so
+        if status == "ok":
             continue
         all_clear = False
         if s["id"] not in listed:
-            seo_chips.append(f"{esc(short_host(s['url']))} {_seo_chip(last['status'], await sitestatus.get(s['id']))}")
+            seo_chips.append(f"{esc(short_host(s['url']))} {_seo_chip(status, snap)}")
     if seo_chips:
         extras.append(t("🔎 Поиск и ИИ: ") + " · ".join(seo_chips))
     elif audited and all_clear:

@@ -6,17 +6,21 @@ connected, with the age of that data), and a numbered list of what gets in
 the way — each with a «💡» button that opens the steps for this site's
 hosting. Every list entry is an action; what is fine is a caption line.
 The screen opens instantly from the snapshot; «🔄 Проверить снова» runs a
-live audit (~30 s) and refreshes the index data too."""
+live audit (~30 s) and refreshes the index data too. A site closed from
+search on purpose (services.search_closed) says so instead of 🔴, and the
+choice is made and undone here or under the 🔴 alert."""
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from db.database import get_state, resolve_incident, set_state
-from handlers.common import ack, render, site_by_cb, with_running_bar
-from monitors.seo_checker import check_all_seo
-from services import bing, gsc, index_status, seo_fixes, sitestatus, yandex_webmaster
+from db.database import get_open_incident, get_state, resolve_incident, save_incident, set_state
+from handlers.common import STALE_TAP, ack, render, site_by_cb, with_running_bar
+from monitors.base import SeoProblem
+from monitors.seo_checker import check_all_seo, incident_message
+from reports.scheduler import tell_search_reopened
+from services import bing, gsc, index_status, notifier, search_closed, seo_fixes, sitestatus, yandex_webmaster
 from services import hosting as hosting_svc
-from services.actions import seo_fix_keyboard
+from services.actions import closed_on_purpose_button, seo_fix_keyboard
 from services.humanize import level_icon
 from utils.i18n import fmt_duration, plural, t
 from utils.text import clip, esc
@@ -53,10 +57,14 @@ def _hindrances(n: int) -> str:
     return f"{n} {plural(n, "помеха", "помехи", "помех")}"
 
 
-def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = False) -> tuple[list[str], list[str]]:
+def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = False,
+                closed: bool = False) -> tuple[list[str], list[str]]:
     """(lines about the index, engines that say the site is NOT there).
-    Says only what a fresh answer says; old data is dated, not asserted."""
+    Says only what a fresh answer says; old data is dated, not asserted.
+    closed: the owner closed the site from search on purpose — «not in the
+    index» is what they asked for, a fact without a level."""
     lines, absent = [], []
+    level = "" if closed else " 🔴"
     g = snap.get("google") if google_on else None
     if google_on:
         if not g:
@@ -67,10 +75,13 @@ def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = Fa
             if index_status.is_stale(g):
                 on = index_status.fmt_day(g.get("at"))
                 lines.append(t("📇 Google: по данным на {on} главная {words} в индексе").format(on=on, words=t("была") if indexed else t("не была"))
-                             + ("" if indexed else f" 🔴 ({esc(index_status.coverage_words(g.get('coverage')))})")
+                             + ("" if indexed else f"{level} ({esc(index_status.coverage_words(g.get('coverage')))})")
                              + t(" — свежих нет"))
             elif indexed:
                 lines.append(t("📇 Google: главная в индексе") + (t(" (обход {crawl})").format(crawl=crawl) if crawl else ""))
+            elif closed:
+                lines.append(t("📇 Google: главной нет в индексе ({v})").format(
+                    v=esc(index_status.coverage_words(g.get('coverage')))))
             else:
                 lines.append(t("📇 Google: главной нет в индексе 🔴 ({v})").format(
                     v=esc(index_status.coverage_words(g.get('coverage')))))
@@ -93,6 +104,8 @@ def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = Fa
             if pages is not None:
                 if pages > 0:
                     chunk.append(t("{pages} стр. в поиске").format(pages=pages))
+                elif closed:
+                    chunk.append(t("в поиске 0 страниц"))
                 else:
                     chunk.append(t("в поиске 0 страниц 🔴"))
                     if not stale:
@@ -114,7 +127,7 @@ def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = Fa
         else:
             chunk = []
             if isinstance(b.get("in_index"), int):
-                chunk.append(t("{n} стр. в индексе").format(n=b["in_index"]) + (" 🟠" if b["in_index"] == 0 else ""))
+                chunk.append(t("{n} стр. в индексе").format(n=b["in_index"]) + (" 🟠" if b["in_index"] == 0 and not closed else ""))
             if b.get("issues"):
                 chunk.append(t("🟠 ошибок обхода: {n}").format(n=b["issues"]))
             if b.get("bad_feeds"):
@@ -131,10 +144,18 @@ def ai_unseen(seo: dict, codes: set[str], hosting: str | None) -> bool:
     since July 2025), which no request from here can show — so the screen
     does not say «open to AI assistants» and offers the check in the panel.
     With the token's Zone → Bot Management → Read the audit reads the zone's
-    «Block AI bots» itself (cf_ai) — then it is seen, not guessed."""
+    «Block AI bots» itself (cf_ai) — then it is seen, not guessed. A
+    robots.txt ban hidden by «closed from search on purpose» still counts:
+    the site is not open to AI either."""
+    codes = codes | hidden_codes(seo)
     return (hosting == "cloudflare" and seo.get("status") not in (None, "error")
             and seo.get("cf_ai") not in ("open", "block")
             and not codes & {"robots_ai", "ai_blocked", "ai_cf_blocked"})
+
+
+def hidden_codes(seo: dict) -> set[str]:
+    """The findings «closed from search on purpose» keeps off the list."""
+    return {p.get("code") for p in seo.get("hidden") or []}
 
 
 async def cloudflare_check_pending(site_id: int, snap: dict) -> bool:
@@ -160,6 +181,15 @@ def headline(seo: dict, groups: list[tuple[str, str, list[str]]], absent: list[s
         return (t("⚠️ Часть проверки не удалась (robots.txt или главная не ответили) — вердикта нет; открытые проблемы остаются в «Что сейчас не так»."))
     if seo.get("status") == "error":
         return t("⚠️ Сайт не открывался, когда я проверял — аудит пропущен. Нажми «🔄 Проверить снова».")
+    if seo.get("closed"):
+        # The owner's choice, not a finding: no level icon, the list below
+        # holds only what still matters on a closed site.
+        tail = (t(" Ещё есть {hindrances} — у каждой кнопка «что делать».").format(hindrances=_hindrances(n))
+                if n else "")
+        day = search_closed.day(seo["closed"])
+        return (t("ℹ️ <b>Сайт закрыт от поисковиков нарочно</b> — ты так решил{when}. Запрет не считаю проблемой "
+                  "и не напоминаю о нём; если сайт снова откроется поиску, скажу один раз.").format(
+                    when=f" {day}" if day else "") + tail)
     if any(g[1] == "critical" for g in groups):
         return t("🔴 <b>Сайт закрыт от поиска</b> — Google и Яндекс уберут его при следующем обходе.")
     if absent:
@@ -181,12 +211,17 @@ def seo_text(url: str, snap: dict, *, google_on: bool = False, yandex_on: bool =
     seo = snap.get("seo") or {}
     problems = seo.get("problems") or []
     groups = grouped(problems)
-    idx_lines, absent = index_lines(snap, google_on, yandex_on, bing.available())
+    closed = bool(seo.get("closed"))
+    idx_lines, absent = index_lines(snap, google_on, yandex_on, bing.available(), closed=closed)
     codes = {g[0] for g in groups}
+    seen = codes | hidden_codes(seo)       # what the audit found, listed or not
     unseen = ai_unseen(seo, codes, snap.get("hosting"))
     lines = [t("🔎 {label} в поиске и у ИИ").format(label=label), "", headline(seo, groups, absent, ai_checked=not unseen)]
+    blocks = [p.get("message", "") for p in seo.get("hidden") or [] if p.get("code") in search_closed.BLOCKS]
+    if closed and blocks:
+        lines.append(t("🙈 Что закрывает: {what}").format(what="; ".join(esc(m) for m in blocks[:3])))
     chars = seo.get("no_js_chars")
-    if "robots_ai" in codes:
+    if "robots_ai" in seen:
         lines.append(t("🤖 ИИ-ассистенты: сайт для них закрыт."))
     elif "ai_cf_blocked" in codes:
         lines.append(t("🤖 ИИ-ассистенты: Cloudflare их не пускает — в зоне включено «Block AI bots»."))
@@ -212,7 +247,7 @@ def seo_text(url: str, snap: dict, *, google_on: bool = False, yandex_on: bool =
     pages = seo.get("pages")
     if pages:
         tail.append(t("проверил {pages} {words}").format(pages=pages, words=plural(pages, 'страницу', 'страницы', 'страниц')))
-    if chars is not None and not (codes & AI_CODES):
+    if chars is not None and not (seen & AI_CODES):
         tail.append(t("без JavaScript видно {chars} {words} текста").format(chars=chars, words=plural(chars, 'символ', 'символа', 'символов')))
     if _ago(seo):
         tail.append(_ago(seo))
@@ -234,6 +269,12 @@ def seo_keyboard(site_id: int, seo: dict, *, google_on: bool = False, yandex_on:
     rows = seo_fix_keyboard(site_id, [g[0] for g in groups[:MAX_ITEMS]], numbered=True).inline_keyboard
     if ai_unseen(seo, {g[0] for g in groups}, hosting):
         rows += seo_fix_keyboard(site_id, ["ai_cloudflare"]).inline_keyboard
+    # The owner's choice: offered while the audit finds the site closed,
+    # undone while it is set. An open site has nothing to mark.
+    if seo.get("closed"):
+        rows.append([InlineKeyboardButton(text=t(search_closed.UNMARK), callback_data=f"seo_closed:{site_id}:0")])
+    elif any(sev == "critical" and code in search_closed.BLOCKS for code, sev, _ in groups):
+        rows.append([closed_on_purpose_button(site_id)])
     if not google_on and not yandex_on:
         rows.append([InlineKeyboardButton(text=t("🔌 Подключить Google или Яндекс"), callback_data="menu_diag")])
     rows.append([InlineKeyboardButton(text=t("🔄 Проверить снова"), callback_data=f"seo_live:{site_id}"),
@@ -285,10 +326,14 @@ async def audit_now(site: dict) -> bool:
     (an error inside the check — the snapshot shows the previous data).
     Read-only, with one exception: a clean audit closes an open search
     finding — the screen says «помех нет», the list must not disagree. A
-    new finding still waits for the daily audit to become an incident."""
+    new finding still waits for the daily audit to become an incident. A
+    site closed from search on purpose that this audit found open is said
+    here once (tell_search_reopened), not left for the morning."""
     results = await check_all_seo([site["url"]], manage=False)
     if results and results[0].status == "ok":
         await resolve_incident(site["id"], "seo")
+    if results and results[0].reopened:
+        await tell_search_reopened(site["id"], site["url"])
     await index_status.refresh(site["id"], site["url"])
     return bool(results)
 
@@ -350,3 +395,77 @@ async def cb_seo_fix(call: CallbackQuery):
         await call.message.answer(clip(text), reply_markup=kb)   # the 🔴 alert stays as it was
     else:
         await render(call, text, kb)
+
+
+async def apply_choice(site_id: int, on_purpose: bool) -> None:
+    """«🙈 Закрыт от поиска нарочно» / «↩︎ Сайт должен быть в поиске»,
+    applied at once to what the last audit saw — no new audit, so the
+    screen, the card, the main screen and the morning report agree right
+    away. Marking closes the open search finding when nothing is left on
+    it (quietly: nothing was fixed, the question stopped applying) or
+    lowers it to what is left, and drops a 🔴 alert a «🔧 Я чиню» pause
+    still holds. Unmarking only puts the hidden findings back on the
+    screen: the 🔴 becomes an incident at the next daily audit, like any
+    finding of a live audit (audit_now)."""
+    if on_purpose:
+        await search_closed.mark(site_id)
+    else:
+        await search_closed.unmark(site_id)
+    seo = (await sitestatus.get(site_id)).get("seo") or {}
+    if "problems" not in seo:
+        return                      # no audit yet: the first one reads the choice
+    found = sorted([*seo["problems"], *(seo.get("hidden") or [])], key=lambda p: p.get("severity") != "critical")
+    kept, hidden = search_closed.split(found) if on_purpose else (found, [])
+    critical = sum(p.get("severity") == "critical" for p in kept)
+    fields = {"problems": kept, "hidden": hidden, "closed": await search_closed.since(site_id),
+              "critical": critical, "improve": len(kept) - critical}
+    if seo.get("status") != "error" or seo.get("incomplete"):     # «the site did not open» stays as it was
+        fields["status"] = ("critical" if critical else "warning" if kept
+                            else "error" if seo.get("incomplete") else "ok")
+    await sitestatus.patch(site_id, "seo", **fields)
+    inc = await get_open_incident(site_id, "seo") if on_purpose else None
+    if not inc:
+        return
+    await set_state(f"{notifier.HELD}{inc['id']}", None)
+    if not kept:
+        await resolve_incident(site_id, "seo")
+    else:
+        problems = [SeoProblem(p.get("code") or "?", p.get("severity") or "warning", p.get("message") or "")
+                    for p in kept]
+        await save_incident(site_id, "seo", incident_message(problems),
+                            severity="critical" if critical else "warning")
+
+
+@router.callback_query(F.data.startswith("seo_closed:"))
+async def cb_seo_closed(call: CallbackQuery):
+    """seo_closed:<site>:<1|0>[:a] — the site is closed from search on
+    purpose (1) or must be in search (0). «:a» — the button sits on the 🔴
+    alert: the answer goes below it, the alert stays as it was."""
+    parts = (call.data or "").split(":")
+    on_alert = parts[3:] == ["a"]
+    if len(parts) not in (3, 4) or parts[2] not in ("0", "1") or (len(parts) == 4 and not on_alert):
+        await ack(call, t("Кнопка устарела — открой «🔎 Поиск и ИИ» заново"), show_alert=True)
+        return
+    site = await site_by_cb(parts[1])
+    if not await _auditable(call, site):
+        return
+    on_purpose = parts[2] == "1"
+    seo = (await sitestatus.get(site["id"])).get("seo") or {}
+    if (on_purpose and not seo.get("closed") and seo.get("status") in ("ok", "warning") and not seo.get("incomplete")
+            and not search_closed.is_blocked(seo.get("problems") or [])):
+        # An old alert after the block went: the next audit would only take the choice back.
+        await ack(call, t("Последняя проверка видит сайт открытым для поиска — запрета нет."), show_alert=True)
+        return
+    if not await ack(call, t("Понял: закрыт нарочно") if on_purpose else t("Снова слежу, чтобы сайт был в поиске")):
+        await call.message.answer(t(STALE_TAP))
+        return
+    await apply_choice(site["id"], on_purpose)
+    if on_alert and call.message is not None:
+        await call.message.answer(
+            t("🙈 Понял: {label} закрыт от поиска нарочно. Больше не напоминаю — ни тревогой, ни в утренней сводке; "
+              "если запрет снимут, скажу один раз. Передумаешь — «🔎 Поиск и ИИ» → «{undo}».").format(
+                label=esc(site_label(site["url"])), undo=t(search_closed.UNMARK)),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text=t("🔎 Поиск и ИИ"), callback_data=f"seo_site:{site['id']}")]]))
+    else:
+        await show_seo(call, site)

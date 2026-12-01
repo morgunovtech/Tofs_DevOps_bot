@@ -85,6 +85,7 @@ from services import (
     railway,
     recommend,
     screenshots,
+    search_closed,
     seo_fixes,
     sitestatus,
     updates,
@@ -950,3 +951,41 @@ async def test_an_english_owner_without_timezone_gets_utc(db, cfg, monkeypatch):
         await settings_service.set_timezone(None)
         await settings_service.set_lang(None)
         i18n.set_language("ru")
+
+
+async def test_closed_from_search_in_english(bot, db):
+    """«🙈 Закрыт от поиска нарочно»: the alert's button, the answer under
+    it, the screen and the card with the choice, its undo, the refusals
+    and the one message when the site is found open again."""
+    sid = await db.activate_or_create_site("https://ex.test")
+    found = [{"code": "noindex_meta", "severity": "critical", "message": "homepage: meta robots noindex in the code"},
+             {"code": "og_image", "severity": "warning", "message": "no picture for messenger previews (og:image)"}]
+    await sitestatus.update(sid, "seo", status="critical", critical=1, improve=1, pages=1, no_js_chars=500, problems=found)
+    await save_incident(sid, "seo", "закрыт от поиска — x", "critical")
+    alert = SeoResult(url="https://ex.test", site_id=sid, status="critical",
+                      problems=[SeoProblem("noindex_meta", "critical", "homepage: noindex")])
+    screen_english("", scheduler._seo_alert_keyboard(alert))
+    call = FakeCall(f"seo_site:{sid}")
+    await seo_screen.cb_seo(call)
+    _calls_english(call)
+    for data in (f"seo_closed:{sid}:1:a", f"seo_site:{sid}", f"seo_closed:{sid}:0", f"seo_closed:{sid}:1"):
+        call = FakeCall(data)
+        await (seo_screen.cb_seo if data.startswith("seo_site") else seo_screen.cb_seo_closed)(call)
+        _calls_english(call)
+        for line in sites._seo_lines(await sitestatus.get(sid)):
+            english_only(line)
+    await sitestatus.update(sid, "seo", status="ok", critical=0, improve=0, pages=1, problems=[],
+                            closed="2026-12-01", hidden=found[:1])
+    for line in sites._seo_lines(await sitestatus.get(sid)):
+        english_only(line)
+    english_only(seo_screen.seo_text("https://ex.test", await sitestatus.get(sid)))
+    snap = {"google": {"verdict": "FAIL", "coverage": "Excluded by ‘noindex’ tag", "at": sitestatus.now_iso()},
+            "yandex": {"searchable_pages": 0, "at": sitestatus.now_iso()}}
+    for line in seo_screen.index_lines(snap, True, True, closed=True)[0]:
+        english_only(line)
+    english_only(search_closed.reopened_text("https://ex.test"))
+    await search_closed.unmark(sid)
+    for data in (f"seo_closed:{sid}:1:a", f"seo_closed:{sid}:7"):           # open already · an outdated button
+        call = FakeCall(data)
+        await seo_screen.cb_seo_closed(call)
+        _calls_english(call)

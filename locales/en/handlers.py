@@ -1556,6 +1556,26 @@ STRINGS: dict[str, str] = {
     "✅ Bing Webmaster подключён: сайтов в аккаунте {sites}.": "✅ Bing Webmaster is connected: {sites} sites in the account.",
     "🔎 Bing: проверить": "🔎 Bing: check",
     "Bing не отвечает на ключ ({v}): индекс и ошибки обхода не проверяются": "Bing does not answer the key ({v}): the index and crawl issues are not checked",
+    # ── handlers/seo.py, handlers/sites.py: closed from search on purpose ───
+    "ℹ️ <b>Сайт закрыт от поисковиков нарочно</b> — ты так решил{when}. Запрет не считаю проблемой "
+    "и не напоминаю о нём; если сайт снова откроется поиску, скажу один раз.":
+        "ℹ️ <b>The site is closed to search engines on purpose</b> — you decided so{when}. I do not count the ban "
+        "as a problem and do not remind you of it; if the site opens to search again, I will say so once.",
+    " Ещё есть {hindrances} — у каждой кнопка «что делать».": " There are {hindrances} more — each has a «what to do» button.",
+    "🙈 Что закрывает: {what}": "🙈 What closes it: {what}",
+    "📇 Google: главной нет в индексе ({v})": "📇 Google: the homepage is not in the index ({v})",
+    "в поиске 0 страниц": "0 pages in search",
+    "Кнопка устарела — открой «🔎 Поиск и ИИ» заново": "The button is outdated — open «🔎 Search and AI» again",
+    "Последняя проверка видит сайт открытым для поиска — запрета нет.":
+        "The last check sees the site open to search — there is no ban.",
+    "Понял: закрыт нарочно": "Got it: closed on purpose",
+    "Снова слежу, чтобы сайт был в поиске": "Watching again that the site is in search",
+    "🙈 Понял: {label} закрыт от поиска нарочно. Больше не напоминаю — ни тревогой, ни в утренней сводке; "
+    "если запрет снимут, скажу один раз. Передумаешь — «🔎 Поиск и ИИ» → «{undo}».":
+        "🙈 Got it: {label} is closed to search on purpose. No more reminders — neither an alert nor a line in the "
+        "morning report; if the ban goes, I will say so once. If you change your mind — «🔎 Search and AI» → «{undo}».",
+    "ℹ️ Поиск и ИИ: закрыт от поисковиков нарочно": "ℹ️ Search and AI: closed to search engines on purpose",
+    "    От поисковиков закрыт нарочно — ты так решил": "    Closed to search engines on purpose — your decision",
 }
 
 # Russian singular → (English singular, English plural).
