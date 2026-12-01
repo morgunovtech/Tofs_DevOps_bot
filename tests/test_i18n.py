@@ -840,6 +840,15 @@ def test_every_key_in_the_code_has_an_entry():
     assert missing == [], "\n".join(missing)
 
 
+def test_no_english_entry_carries_russian_text():
+    """An English entry names the English button — «🔑 Enter the key», not
+    «🔑 Ввести ключ». Three entries quoted the Russian label until 3.14.1,
+    and rendering screens did not catch them: the text sat in a hint."""
+    bad = [f"{k[:50]!r} → {v[:80]!r}" for k, v in STRINGS.items() if CYRILLIC.search(v)]
+    bad += [f"plural {k!r}" for k, v in PLURALS.items() if any(CYRILLIC.search(x) for x in v)]
+    assert bad == [], "\n".join(bad)
+
+
 def test_monitor_findings_are_written_in_the_chat_language():
     """Findings go into the snapshot as the owner will read them; the
     verdicts humanize's rules know stay Russian keys."""
