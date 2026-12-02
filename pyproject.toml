@@ -26,6 +26,11 @@ exclude = [".claude", "data", ".venv", "venv"]
 select = ["E", "F", "W", "I", "B", "UP", "PLC0415"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+# The probe runs on other people's devices, on whatever Python they have
+# (3.8+): no syntax or names newer than that, whatever this repo targets.
+"probe/probe.py" = ["UP"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["config", "db", "handlers", "locales", "monitors", "reports", "services", "utils", "web"]
 
@@ -41,11 +46,11 @@ filterwarnings = ["default::DeprecationWarning", "error::DeprecationWarning:aiog
 # Logical lines of code (python -m botkit.loc): the ceiling per group, checked in CI.
 # It only goes down — a PR that removes code lowers its number here.
 [tool.loc.paths]
-code = ["main.py", "config.py", "db", "handlers", "monitors", "reports", "services", "utils", "web"]
+code = ["main.py", "config.py", "db", "handlers", "monitors", "probe", "reports", "services", "utils", "web"]
 locales = ["locales"]
 tests = ["tests"]
 
 [tool.loc.budget]
-code = 20183
+code = 20382
 locales = 3166
-tests = 14794
+tests = 14896
