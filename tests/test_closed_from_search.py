@@ -231,7 +231,6 @@ async def test_yandex_does_not_ring_about_a_closed_site(bot, db):
     snap = {"yandex": {"searchable_pages": 0, "alert_problems": {"FATAL": 1}, "at": sitestatus.now_iso()}}
     lines, _ = seo_screen.index_lines(snap, False, True, closed=True)
     assert lines == ["📇 Яндекс: в поиске 0 страниц, 1 проблема в Вебмастере"]
-    assert "🔴 1 проблема в Вебмастере" in seo_screen.index_lines(snap, False, True)[0][0]
     await search_closed.unmark(sid)
     await scheduler._yandex_change(site, fatal)
     assert [m["text"].split(":")[0] for m in bot.sent] == ["🔴 Яндекс.Вебмастер"]

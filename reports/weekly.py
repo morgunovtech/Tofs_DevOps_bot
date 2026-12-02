@@ -25,6 +25,7 @@ from services import (
     humanize,
     index_status,
     integrations,
+    search_closed,
     settings,
     sitestatus,
     updates,
@@ -74,18 +75,19 @@ def speed_lines(series: dict[str, list[dict]], slow_ms: dict[str, int]) -> list[
     return moved
 
 
-async def search_metrics_lines(site_urls: list[str]) -> list[str]:
+async def search_metrics_lines(site_urls: list[str], closed: frozenset[str] | set[str] = frozenset()) -> list[str]:
     """Weekly search-visibility lines from GSC + Yandex.Webmaster. Only the
     sites the Search Console property covers are asked about; a service
-    that gave nothing is said so, with its reason — not left out."""
+    that gave nothing is said so, with its reason — not left out.
+    closed: the hosts closed from search on purpose (services.search_closed) —
+    Webmaster's problems there are counted without the level icon, as on the
+    «🔎 Поиск и ИИ» screen (until 3.14.3 the report still showed 🔴)."""
     lines: list[str] = []
     if gsc.available():
         # GSC data lags ~2 days; compare the freshest full week with the
         # week before it.
         end = date.today() - timedelta(days=2)
-        start = end - timedelta(days=6)
-        prev_end = start - timedelta(days=1)
-        prev_start = prev_end - timedelta(days=6)
+        start, prev_end, prev_start = (end - timedelta(days=d) for d in (6, 7, 13))
         prop = integrations.gsc_property()
         covered = [url for url in site_urls if gsc.covers(prop, url)]
         g_lines = []
@@ -117,11 +119,11 @@ async def search_metrics_lines(site_urls: list[str]) -> list[str]:
                 chunks.append(t("{n} стр. в поиске").format(n=s["searchable_pages"]))
             if s.get("sqi") is not None:
                 chunks.append(t("ИКС {sqi}").format(sqi=s["sqi"]))
-            if s["alert_problems"]:
-                icon = humanize.level_icon(index_status.yandex_problem_level(s["alert_problems"]))
-                n = index_status.yandex_problem_count(s["alert_problems"])
+            if problems := s["alert_problems"]:
+                icon = "" if host in closed else humanize.level_icon(index_status.yandex_problem_level(problems))
+                n = index_status.yandex_problem_count(problems)
                 chunks.append(t("{icon} {n} {problems} в Вебмастере").format(
-                    icon=icon, n=n, problems=plural(n, "проблема", "проблемы", "проблем")))
+                    icon=icon, n=n, problems=plural(n, "проблема", "проблемы", "проблем")).lstrip())
             if chunks:
                 y_lines.append(f"  {esc(host)}: " + ", ".join(chunks))
         if y_lines:
@@ -213,7 +215,8 @@ async def build_weekly_report() -> tuple[str, list[str]]:
 
     async def search() -> list[str]:
         pages = [s for s in sites if is_web_page(s["url"], s.get("http_method"))]
-        found = await search_metrics_lines([s["url"] for s in pages]) + await rich_lines(pages)
+        closed = frozenset([short_host(s["url"]) for s in pages if await search_closed.since(s["id"])])
+        found = await search_metrics_lines([s["url"] for s in pages], closed) + await rich_lines(pages)
         return ["", *found] if found else []
 
     async def deps() -> list[str]:
