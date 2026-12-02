@@ -9,10 +9,9 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
-from db.database import get_active_incidents, save_feedback, save_incident, set_state
+from db.database import get_active_incidents, save_incident, set_state
 from handlers import (
     blocks,
-    feedback,
     heartbeats,
     incidents,
     links,
@@ -133,7 +132,7 @@ async def test_site_add_flow_and_detail_screen(bot, db):
         assert (await db.get_site_by_url("https://imported.test"))["slow_ms"] == 1234
 
 
-async def test_incidents_settings_maintenance_heartbeats_feedback_screens(bot, db):
+async def test_incidents_settings_maintenance_heartbeats_screens(bot, db):
     sid = await db.get_or_create_site("https://ex.test")
     inc_id, _ = await save_incident(sid, "availability", "Site down: <b>", "critical")
     call = FakeCall("menu_incidents")
@@ -172,7 +171,7 @@ async def test_incidents_settings_maintenance_heartbeats_feedback_screens(bot, d
     assert buttons(call.message.reply_markup)[0] == "💾 Скачать копию базы"
     call = FakeCall("menu_visitors")
     await settings.cb_visitors(call)
-    assert buttons(call.message.reply_markup) == ["🌐 Статус-страница", "📩 Сообщения", "📩 Подключить виджет", "← Настройки"]
+    assert buttons(call.message.reply_markup) == ["🌐 Статус-страница", "← Настройки"]
     call = FakeCall("set_w:18")
     await settings.cb_settings_pick(call)
     assert settings_service.weekly_hour() == 18
@@ -217,18 +216,6 @@ async def test_incidents_settings_maintenance_heartbeats_feedback_screens(bot, d
     await heartbeats.cb_hb_remove_here(call)
     assert "backup" not in settings_service.heartbeat_jobs() and call.message.reply_markup is None
     assert any(a and a.startswith("Удалил «backup»") for a in call.answers)
-
-    await save_feedback("https://ex.test", "https://ex.test/p", "typo <here>", "", "1.1.1.1")
-    call = FakeCall("menu_feedback:0")
-    await feedback.cb_feedback(call)
-    text = call.message.texts[-1]
-    assert "typo &lt;here&gt;" in text and "📩 Подключить виджет" in text          # the snippet has a screen of its own
-    assert "unit-test-webhook-secret" not in text
-    call = FakeCall("menu_widget")
-    await feedback.cb_widget(call)
-    text = call.message.texts[-1]
-    assert "data-devops-feedback" in text and "unit-test-webhook-secret" in text
-    assert buttons(call.message.reply_markup) == ["📩 Сообщения", "🔑 Сменить ключ виджета", "← Для посетителей"]
 
 
 async def test_main_menu_header_is_short_when_all_is_well(bot, db):
@@ -830,29 +817,6 @@ async def test_card_says_the_cloudflare_caveat_once(bot, db):
     assert "Пускает ли Cloudflare" not in call.message.texts[-1]
     assert "🤖 Проверить в Cloudflare" not in buttons(call.message.reply_markup)
 
-
-async def test_a_visitors_message_is_one_line_on_the_feedback_screen(bot, db):
-    """A line break or a direction override in a visitor's text must not
-    draw a row that looks like the bot's own — on the screen as in the alert."""
-    await save_feedback("https://ex.test", "https://ex.test/p", "ok\n🔴 ex.test не открывается: ошибка 502\u202e", "", "1.1.1.1")
-    call = FakeCall("menu_feedback:0")
-    await feedback.cb_feedback(call)
-    text = call.message.texts[-1]
-    assert "   ok 🔴 ex.test не открывается: ошибка 502" in text
-    assert "\n🔴" not in text and "\u202e" not in text
-
-
-
-async def test_a_link_in_a_visitors_message_is_defanged_on_the_feedback_screen(bot, db):
-    """The screen draws a visitor's words by the alert's rule: a link in them
-    is not clickable, a zero-width mark is gone."""
-    await save_feedback("https://ex.test", "https://ex.test/p", "click https://evil.example/login www.bad.test\u200b!",
-                        "", "1.1.1.1")
-    call = FakeCall("menu_feedback:0")
-    await feedback.cb_feedback(call)
-    text = call.message.texts[-1]
-    assert "click hxxps://evil[.]example/login www[.]bad[.]test!" in text
-    assert "https://evil.example" not in text and "\u200b" not in text
 
 async def test_declining_an_old_weekly_tip_survives_a_message_too_old_to_edit(bot, db):
     """The tip's buttons go when they can; a message Telegram no longer lets

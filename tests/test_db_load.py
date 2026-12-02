@@ -87,7 +87,7 @@ async def test_retention_deletes_what_nothing_reads(db):
                        "(?, 'availability', date('now', '-10 days'), 1, 1, 10)", (sid, sid))
     await conn.commit()
     assert await db.purge_old_rows() == {"feedback": 1, "incidents": 1, "checks_daily": 1}
-    assert [r["message"] for r in await db.list_feedback()] == ["new"]
+    assert [r[0] for r in await (await conn.execute("SELECT message FROM feedback")).fetchall()] == ["new"]
     assert [i["message"] for i in await db.get_active_incidents()] == ["old but open"]
     assert await db.purge_old_rows() == {"feedback": 0, "incidents": 0, "checks_daily": 0}
 

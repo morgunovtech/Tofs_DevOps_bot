@@ -1,6 +1,6 @@
 """⚙️ Settings: the hub for everything that is not «is it OK» — «🔔 Когда
 писать» (digests, the ring, the test alert), «🔕 Тишина», «👥 Помощники»,
-«🔌 Подключения», «🌍 Для посетителей» (status page, feedback widget),
+«🔌 Подключения», «🌍 Для посетителей» (the status page),
 «💾 Копия базы», «🕐 Часовой пояс» and «🛠 Тонкие настройки» (the .env
 dials, handlers.tune). What is watched — sites, tasks and bots — is on the
 main screen, not here."""
@@ -14,7 +14,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from config import config
-from db.database import count_feedback, get_all_sites
+from db.database import get_all_sites
 from handlers.blocks import backup_state
 from handlers.common import STALE_TAP, ack, back_button, cancel_kb, cb_int, mark, render
 from handlers.menu import mute_until_local
@@ -106,8 +106,7 @@ async def hub_text() -> str:
                    + "".join(t(" · {name} ⚠️ не отвечает").format(name=name) for name in broken)
                    + (t(" · можно: {items}").format(items=', '.join(off)) if off else ""))
     sp = t("статус-страница вкл.") if settings.status_page_enabled() else t("статус-страница выкл.")
-    feedback = await count_feedback()
-    visitors = sp + (t(" · сообщений с сайтов: {feedback}").format(feedback=feedback) if feedback else "")
+    visitors = sp
     helpers_now = ", ".join(h["name"] for h in await helpers.helpers()) or t("нет")
     backup = backup_state()[1] + (t(" · по воскресеньям в личку") if settings.weekly_backup() else "")
     return (t("⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}").format(write=esc(write), silence=esc(silence), helpers_now=esc(helpers_now), connections=esc(connections), visitors=esc(visitors), backup=esc(backup), timezone=esc(settings.timezone()), time=now_local().strftime('%H:%M'), tune=esc(hub_summary())))
@@ -468,13 +467,9 @@ async def cb_visitors(call: CallbackQuery):
     await ack(call)
     sp = (t("включена: {status_page_url}").format(status_page_url=public_urls.status_page_url()) if settings.status_page_enabled()
           else t("выключена"))
-    n = await count_feedback()
-    await render(call, t("🌍 Для посетителей\n\n🌐 Статус-страница — {sp}. Публичная страница «всё работает» с историей простоев — её можно дать посетителям.\n📩 Виджет «нашли опечатку?» — сообщения с сайтов приходят сюда").format(sp=esc(sp))
-                       + (t("; получено: {n}.").format(n=n) if n else t("; пока ни одного.")),
+    await render(call, t("🌍 Для посетителей\n\n🌐 Статус-страница — {sp}. Публичная страница «всё работает» с историей простоев — её можно дать посетителям.").format(sp=esc(sp)),
                  InlineKeyboardMarkup(inline_keyboard=[
-                     [InlineKeyboardButton(text=t("🌐 Статус-страница"), callback_data="menu_statuspage"),
-                      InlineKeyboardButton(text=t("📩 Сообщения"), callback_data="menu_feedback:0")],
-                     [InlineKeyboardButton(text=t("📩 Подключить виджет"), callback_data="menu_widget")],
+                     [InlineKeyboardButton(text=t("🌐 Статус-страница"), callback_data="menu_statuspage")],
                      [InlineKeyboardButton(text=t("← Настройки"), callback_data="menu_settings")]]))
 
 

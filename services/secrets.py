@@ -1,9 +1,10 @@
 """Webhook and heartbeat secrets.
 
-They are deliberately DIFFERENT values: the webhook secret ships inside the
-feedback widget to every site visitor (it is a spam filter, not auth), while
-the heartbeat secret guards the dead-man switch. Sharing one value would let
-anyone who views the site source silence heartbeat alerts.
+They are deliberately DIFFERENT values: until 3.15 the webhook secret shipped
+inside the feedback widget to every site visitor, while the heartbeat secret
+guards the dead-man switch. The widget is gone and the webhook secret opens
+nothing now, but a value that was public stays compromised: a heartbeat
+secret equal to it is still refused.
 
 Empty or placeholder env values are replaced by generated secrets stored in
 bot_state, so a bot with only TELEGRAM_BOT_TOKEN set is still safe. A secret
@@ -32,8 +33,8 @@ _webhook: str = ""
 _heartbeat: str = ""
 _shots: str = ""
 _badge: str = ""
-# Env names whose value is set but not used (equal to the public widget
-# secret, or replaced with «🔑» in the bot) — «🔌 Подключения» says so.
+# Env names whose value is set but not used (equal to the former widget's
+# public secret, or replaced with «🔑» in the bot) — «🔌 Подключения» says so.
 _ignored_env: set[str] = set()
 
 
@@ -60,8 +61,7 @@ async def _resolve(name: str, env_value: str) -> str:
     value, generated = await _stored_or_new(key)
     if generated:
         logger.warning("%s secret was empty or a placeholder — generated one and stored it in the DB "
-                       "(the widget snippet in ⚙️ Настройки → 🌍 Для посетителей → 📩 Сообщения carries the "
-                       "webhook one; each job's card carries its heartbeat address).", name)
+                       "(each job's card carries its heartbeat address).", name)
     return value
 
 
@@ -80,7 +80,7 @@ async def load():
     _webhook = await _resolve("webhook", config.webhook_secret_env)
     _heartbeat = await _resolve("heartbeat", config.heartbeat_secret_env)
     if _heartbeat == _webhook:
-        # The webhook secret is public (it is inside the JS widget): a heartbeat
+        # The webhook secret was public (inside the JS widget until 3.15): a heartbeat
         # that accepted it would let any visitor keep a dead job «alive».
         logger.error("HEARTBEAT_SECRET equals the public WEBHOOK_SECRET — ignoring it; the heartbeat "
                      "uses its own generated secret (⚙️ Настройки → 🔌 Подключения)")

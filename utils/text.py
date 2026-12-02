@@ -25,7 +25,7 @@ _INVISIBLE = dict.fromkeys([*range(0x202A, 0x202F), *range(0x2066, 0x206A), *ran
 def clean(value) -> str:
     """Someone else's text as it will be shown: no direction overrides, no
     zero-width marks, no control characters. Every esc() goes through it, so a
-    page title, a widget message or a task name cannot redraw the line around it."""
+    page title or a task name cannot redraw the line around it."""
     if value is None:
         return ""
     return str(value).translate(_INVISIBLE)
@@ -42,20 +42,6 @@ def esc(value) -> str:
 
 _URL_IN_TEXT = re.compile(r"(?i)\b(https?)://([^\s<>\"'()]+)")
 _WWW_IN_TEXT = re.compile(r"(?i)(?<![\w.])www\.((?:[a-z0-9-]+\.)+[a-z]{2,})")
-
-
-def defang(value) -> str:
-    """A link inside quoted text (a widget message, a page title) must not be
-    clickable: https://evil.example/x → hxxps://evil[.]example/x. Only links
-    the bot built itself stay live."""
-    text = clean(value)
-
-    def _url(m: re.Match) -> str:
-        host, slash, rest = m.group(2).partition("/")
-        return f"{m.group(1)[0]}xx{m.group(1)[3:]}://{host.replace('.', '[.]')}{slash}{rest}"
-
-    text = _URL_IN_TEXT.sub(_url, text)
-    return _WWW_IN_TEXT.sub(lambda m: "www[.]" + m.group(1).replace(".", "[.]"), text)
 
 
 def esc_attr(value) -> str:

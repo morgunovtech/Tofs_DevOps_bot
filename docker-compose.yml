@@ -26,12 +26,11 @@ services:
       # Google Search Console service-account key (see .env.example):
       # - ./gsc-key.json:/app/gsc-key.json:ro
     ports:
-      # The bot's web server (feedback widget, heartbeats, status page) speaks
-      # plain HTTP, so only this machine may reach it. Put a reverse proxy with
-      # TLS in front (README → «Public address on your own server») and set
-      # TRUST_PROXY=1 in .env. Do not change this to "8080:8080": a port
-      # published by Docker bypasses ufw, the heartbeat secret then travels in
-      # the clear, and anyone can forge X-Forwarded-For.
+      # The bot's web server (heartbeats, status page) speaks plain HTTP, so
+      # only this machine may reach it. Put a reverse proxy with TLS in front
+      # (README → «Public address on your own server»). Do not change this to
+      # "8080:8080": a port published by Docker bypasses ufw, and the heartbeat
+      # secret then travels in the clear.
       - "127.0.0.1:${WEBHOOK_PORT:-8080}:${WEBHOOK_PORT:-8080}"
     environment:
       - DB_PATH=/app/data/bot.db

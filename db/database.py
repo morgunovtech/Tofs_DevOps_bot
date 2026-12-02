@@ -896,7 +896,7 @@ PENDING_DROPPED = "pending_dropped"   # bot_state: how many old ones did not fit
 async def queue_notification(text: str, reply_markup: str | None = None):
     """reply_markup: the keyboard as JSON, delivered with the text later.
     Only the newest PENDING_MAX wait (CRITICAL is never queued): a week of
-    mute under a stream of widget messages must not fill memory and disk.
+    mute under a stream of 🟠 messages must not fill memory and disk.
     The older ones are dropped and counted — the digest says how many."""
     async with _tx() as db:
         await db.execute("INSERT INTO pending_notifications (text, reply_markup) VALUES (?, ?)",
@@ -956,39 +956,6 @@ async def outbox_delete(row_id: int):
     async with _write_lock:
         await db.execute("DELETE FROM outbox WHERE id = ?", (row_id,))
         await db.commit()
-
-
-# ── Feedback from the site widget ────────────────────────────────────────────
-
-async def save_feedback(site_url: str, page_url: str, message: str,
-                        user_agent: str = "", ip_address: str = "") -> int:
-    db = await get_db()
-    async with _write_lock:
-        cursor = await db.execute(
-            """INSERT INTO feedback (site_url, page_url, message, user_agent, ip_address)
-               VALUES (?, ?, ?, ?, ?)""",
-            (site_url, page_url, message, user_agent, ip_address))
-        await db.commit()
-        return cursor.lastrowid
-
-
-async def list_feedback(limit: int = 10, offset: int = 0) -> list[dict]:
-    return await _all(
-        "SELECT * FROM feedback ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
-
-
-async def count_feedback() -> int:
-    return await _value("SELECT COUNT(*) FROM feedback")
-
-
-async def delete_feedback(max_id: int, min_id: int) -> int:
-    """Remove the visitors' messages with ids in [min_id, max_id] (one page of
-    the chat's list, by the ids it showed); how many went."""
-    db = await get_db()
-    async with _write_lock:
-        cursor = await db.execute("DELETE FROM feedback WHERE id BETWEEN ? AND ?", (min_id, max_id))
-        await db.commit()
-    return cursor.rowcount
 
 
 # ── Retention & backup ───────────────────────────────────────────────────────
@@ -1060,15 +1027,16 @@ async def _rollup(db: aiosqlite.Connection, cutoff: str):
         "DELETE FROM bot_state WHERE key LIKE 'alert_group:%' AND updated_at < datetime('now', '-7 days')")
 
 
-FEEDBACK_KEEP_DAYS = 90      # visitors' text, IP and User-Agent
+FEEDBACK_KEEP_DAYS = 90      # what the feedback widget (gone in 3.15) stored: visitors' text and IP
 INCIDENTS_KEEP_DAYS = 365    # resolved ones; «решено за неделю» and the status page read 7–14 days
 DAILY_KEEP_DAYS = 400        # the longest window read from checks_daily is 90 days
 
 
 async def purge_old_rows() -> dict[str, int]:
     """Nightly, next to the rollup: rows nothing reads any more. Before this
-    only raw checks were ever deleted — widget messages with visitors' IP
-    and User-Agent, resolved incidents and old rollups stayed forever.
+    only raw checks were ever deleted — resolved incidents and old rollups
+    stayed forever. The feedback table is the removed widget's: nothing
+    writes to it or reads it, and its rows age out here.
     Rows deleted per table."""
     steps = (
         ("feedback", "DELETE FROM feedback WHERE created_at < datetime('now', ?)", FEEDBACK_KEEP_DAYS),
@@ -1116,8 +1084,8 @@ async def backup_db(dest_path: str):
 # What a copy that leaves the server must not carry: the tokens typed into
 # the chat wizards (int:*) and the generated secrets (secret:*) — except the
 # values that are public or plain settings by design, which a restored copy
-# on a new server needs as they were (the widget secret ships inside the
-# feedback widget to every visitor; a regenerated one would 403 every site).
+# on a new server needs as they were (the webhook secret was the feedback
+# widget's public key until 3.15; the rule «heartbeat ≠ webhook» still reads it).
 _PRIVATE_STATE = ("""(key LIKE 'int:%' AND key NOT IN ('int:second_opinion', 'int:cf_zone_id',
                                                     'int:gsc_property', 'int:github_owner'))
                      OR (key LIKE 'secret:%' AND key <> 'secret:webhook')

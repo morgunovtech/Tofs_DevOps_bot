@@ -6,8 +6,8 @@
 
      The template's service settings (set on railway.com, recorded here):
      - Variables: TELEGRAM_BOT_TOKEN (required, empty), DB_PATH=/app/data/bot.db,
-       TRUST_PROXY=1, PORT=8080. PORT is pre-configured on purpose: the bot
-       listens on WEBHOOK_PORT, else PORT, else 8080; Railway sends its deploy
+       PORT=8080. PORT is pre-configured on purpose: the bot listens on
+       WEBHOOK_PORT, else PORT, else 8080; Railway sends its deploy
        healthcheck to PORT, and the public domain targets 8080 — one number
        for all three.
      - Volume: /app/data. Public domain: HTTP, target port 8080.
@@ -25,14 +25,14 @@ TofsDevOps is a self-hosted Telegram bot that watches your websites: uptime, SSL
 
 ## About Hosting TofsDevOps
 
-The template deploys one service built from the open-source repository, with a volume at `/app/data` for its SQLite database and a public domain for the status page, heartbeats and the feedback widget. You fill in one field: the bot token from @BotFather. Then you send the bot `/start` in Telegram — the first person to do so becomes its owner — and add your first site right in the chat. Every other connection (Cloudflare, GitHub, Search Console, Bing, Yandex, an external watchdog) is optional and is set up in the chat, not in Railway variables. The bot speaks English or Russian and picks the language from your Telegram at the first `/start`. It uses about $2 of resources a month, which the Hobby plan covers.
+The template deploys one service built from the open-source repository, with a volume at `/app/data` for its SQLite database and a public domain for the status page and heartbeats. You fill in one field: the bot token from @BotFather. Then you send the bot `/start` in Telegram — the first person to do so becomes its owner — and add your first site right in the chat. Every other connection (Cloudflare, GitHub, Search Console, Bing, Yandex, an external watchdog) is optional and is set up in the chat, not in Railway variables. The bot speaks English or Russian and picks the language from your Telegram at the first `/start`. It uses about $2 of resources a month, which the Hobby plan covers.
 
 ## Common Use Cases
 
 - Know within minutes that a site, an API endpoint or a TCP port is down — and get one alert, not a flood, with the likely cause and a recovery note with the downtime
 - Get warned before an SSL certificate or a domain expires, when DNS or mail records change, or when a link on your pages dies
 - A morning digest and a weekly report on search and AI-assistant visibility: indexing, sitemap, robots, AI crawler access, visitor speed
-- A public status page and a feedback widget for your visitors, served by the bot itself
+- A public status page for your visitors, served by the bot itself
 - Self-healing for Cloudflare Pages sites: an automatic redeploy through the Pages deploy hook when a site goes down, and a one-tap cache purge
 
 ## Dependencies for TofsDevOps Hosting

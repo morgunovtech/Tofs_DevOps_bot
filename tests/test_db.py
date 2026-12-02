@@ -75,7 +75,7 @@ async def test_rollup_moves_rows_into_daily(db):
     assert (await db.get_uptime_stats(sid, hours=24))["total_checks"] == 1
 
 
-async def test_incident_lifecycle_and_feedback(db):
+async def test_incident_lifecycle(db):
     sid = await db.get_or_create_site("https://example.com")
     inc_id, new = await db.save_incident(sid, "availability", "Site down: HTTP 502", "critical")
     assert new
@@ -84,10 +84,6 @@ async def test_incident_lifecycle_and_feedback(db):
     resolved = await db.resolve_incident(sid, "availability")
     assert resolved and resolved["id"] == inc_id
     assert await db.resolve_incident(sid, "availability") is None
-
-    fid = await db.save_feedback("https://example.com", "https://example.com/p", "typo", "UA", "1.2.3.4")
-    assert await db.count_feedback() == 1
-    assert (await db.list_feedback())[0]["id"] == fid
 
     await db.update_site_settings(sid, slow_ms=1500, http_method="POST")
     site = await db.get_site(sid)

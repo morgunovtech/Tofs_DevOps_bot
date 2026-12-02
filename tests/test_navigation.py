@@ -12,8 +12,7 @@ from aiogram.types import Chat, InaccessibleMessage
 from conftest import FakeCall, buttons
 from test_dispatcher import DP, GROUP, MockedSession, _callback, _message, _raw
 
-from db.database import count_feedback, save_feedback
-from handlers import about, alerts, common, feedback, heartbeats, mute, settings, site_settings, sites, start
+from handlers import about, alerts, common, heartbeats, mute, settings, site_settings, sites, start
 from handlers.common import LeanMemoryStorage, with_running_bar
 from monitors.base import AvailabilityResult
 from services import actions, maintenance, runtime, sitestatus
@@ -283,23 +282,6 @@ async def test_leaving_a_task_removes_the_question_buttons(bot, db):
     call.message.reply_markup = common.back_button()
     await heartbeats.cb_noop(call)
     assert call.answers == ["Ок, оставил"] and call.message.reply_markup is None
-
-
-async def test_visitor_messages_can_be_deleted(bot, db):
-    for i in range(7):
-        await save_feedback("https://ex.test", "https://ex.test/p", f"spam {i}", "", "1.1.1.1")
-    call = FakeCall("menu_feedback:0")
-    await feedback.cb_feedback(call)
-    delete = next(b for row in call.message.reply_markup.inline_keyboard for b in row if b.text.startswith("🗑"))
-    assert delete.text == "🗑 Удалить эти 5"
-    ask = FakeCall(delete.callback_data)
-    await feedback.cb_feedback_delete(ask)
-    assert await count_feedback() == 7                                       # asked, not deleted
-    yes = next(b for row in ask.message.reply_markup.inline_keyboard for b in row if b.text.startswith("🗑"))
-    done = FakeCall(yes.callback_data)
-    await feedback.cb_feedback_delete(done)
-    assert await count_feedback() == 2
-    assert done.message.texts[-1].startswith("🗑 Удалил: 5\n\n📩 Сообщения с сайтов (2)")
 
 
 async def test_a_stranger_gets_one_denial_per_ten_minutes(bot, db):

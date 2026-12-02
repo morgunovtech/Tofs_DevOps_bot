@@ -6,7 +6,6 @@ from urllib.parse import quote
 
 from config import config
 from services import integrations, secrets
-from web import widget
 
 PLACEHOLDER_HOST = "YOUR_SERVER"
 NOT_PUBLIC = ("⚠️ У бота нет публичного адреса, поэтому ссылка ниже не заработает: вместо YOUR_SERVER "
@@ -59,13 +58,3 @@ def badge_url(site_id: int) -> str:
 def heartbeat_url(job: str) -> str:
     """The job's own address: its token, not the shared secret (services.secrets)."""
     return f"{base_url()}/api/heartbeat/{secrets.heartbeat_token(job)}/{_seg(job)}"
-
-
-def widget_url() -> str:
-    """The widget file under its version: the snippet pins the exact bytes
-    (SRI), and a changed file gets a new address, so caches never mix them."""
-    return f"{base_url()}/feedback-widget.{widget.VERSION}.js"
-
-
-def feedback_url() -> str:
-    return f"{base_url()}/api/feedback"

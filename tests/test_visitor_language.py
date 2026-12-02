@@ -5,7 +5,6 @@ like a message from a private chat (in_admin_chat reads is_bot, sender_chat
 and chat.type) — the access check is never weakened for a test."""
 
 import re
-from pathlib import Path
 from types import SimpleNamespace
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -58,21 +57,6 @@ async def test_status_page_stays_russian_by_default(bot, db, monkeypatch):
         await settings.set_status_page(False)
     assert '<html lang="ru" data-theme="auto">' in page and "<title>Статус сервисов</title>" in page
     assert '<p class="page-title">' not in page and "MSK" in page   # no STATUS_PAGE_TITLE — no heading
-
-
-def test_widget_texts_live_only_in_its_dictionary():
-    """Every visible string of the widget is in I18N; ru and en have the
-    same keys, so a new text cannot be added in one language only."""
-    js = Path("web/feedback-widget.js").read_text("utf-8")
-    code = re.sub(r"/\*.*?\*/", "", js, flags=re.S)          # the header comment may stay Russian
-    blocks = dict(re.findall(r"\n    (ru|en): \{(.*?)\n    \},", code, flags=re.S))
-    assert set(blocks) == {"ru", "en"}
-    keys = {lang: set(re.findall(r"(?:^\s+|',\s*)([A-Za-z]+): '", body, flags=re.M))
-            for lang, body in blocks.items()}
-    assert keys["ru"] == keys["en"] and {"button", "title", "send", "cancel"} <= keys["en"]
-    rest = code.replace(blocks["ru"], "")
-    assert CYRILLIC.search(rest) is None, CYRILLIC.findall(rest)
-    assert "aria-label=" not in code                          # the button's name is its visible text
 
 
 async def test_first_start_names_the_clock_and_offers_to_change_it(bot, db, monkeypatch):

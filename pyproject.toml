@@ -1,6 +1,6 @@
 [project]
 name = "tofsdevops"
-version = "3.14.3"
+version = "3.15.0"
 description = "Website monitoring in Telegram for people who have never heard of DNS or a 502 (Russian or English UI): uptime, SEO/GEO visibility, self-healing"
 # <3.15: aiogram 3.32 allows Python 3.15 and pydantic 2.14, but the lock still
 # holds pydantic 2.13, whose pydantic-core 2.46 has no 3.15 wheels — lift once
@@ -12,7 +12,7 @@ dynamic = ["dependencies"]
 [tool.setuptools]
 py-modules = ["main", "config"]
 packages = ["db", "handlers", "locales", "locales.en", "monitors", "reports", "services", "utils", "web"]
-package-data = { web = ["templates/*.html", "feedback-widget.js"] }
+package-data = { web = ["templates/*.html"] }
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.in"] }
@@ -46,6 +46,6 @@ locales = ["locales"]
 tests = ["tests"]
 
 [tool.loc.budget]
-code = 20466
-locales = 3208
-tests = 15124
+code = 20096
+locales = 3172
+tests = 14720

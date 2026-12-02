@@ -16,7 +16,7 @@ label=…) — the placeholders are part of the key; for counts,
 plural(n, "сайт", "сайта", "сайтов") — the English forms are looked up by
 the Russian singular; fmt_duration() picks the unit words by language.
 
-What visitors see — the status page, its badges and the widget — has its
+What visitors see — the status page and its badges — has its
 own STATUS_PAGE_LANG and never goes through here.
 """
 

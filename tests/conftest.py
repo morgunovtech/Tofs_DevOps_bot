@@ -22,7 +22,6 @@ os.environ.update({
     "STATUS_PAGE_TITLE": "",
     "SITES": "",
     "HEARTBEAT_JOBS": "",
-    "TRUST_PROXY": "0",
     # The screenshot service is a closed port on loopback: nothing leaves the
     # machine and the client gets a refusal at once. A test that needs the
     # real client against a mock sets cfg(screenshot_template=<TestServer>).
@@ -70,7 +69,7 @@ from services import (  # noqa: E402
     sitestatus,
     updates,
 )
-from web import status_page, webhook  # noqa: E402
+from web import status_page  # noqa: E402
 
 # ── No network in tests ──────────────────────────────────────────────────────
 # Tests talk only to aiohttp TestServer on 127.0.0.1. Any other address or a
@@ -349,11 +348,6 @@ def _fresh_module_state(monkeypatch):
     monkeypatch.setattr(status_page, "_cache", None)
     monkeypatch.setattr(status_page, "_lock", asyncio.Lock())
     status_page._badge_cache.clear()
-    for window in (webhook._ip_hits, webhook._site_hits, webhook._bad_hits, webhook._notified,
-                   webhook._held, webhook._warned):
-        window.clear()
-    monkeypatch.setattr(webhook, "_origins", None)
-    webhook._widget_noted.clear()
     monkeypatch.setattr(runtime, "_bot_username", "")
     scheduler._next_avail_check.clear()
     scheduler._failed_jobs.clear()
