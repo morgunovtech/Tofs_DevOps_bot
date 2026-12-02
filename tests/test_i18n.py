@@ -7,7 +7,7 @@ its argument."""
 import ast
 import glob
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -92,7 +92,7 @@ from services import (
 from services import settings as settings_service
 from utils import i18n
 from utils.i18n import fmt_duration, plural, t
-from utils.text import clip
+from utils.text import clip, day_words, fmt_date
 
 CYRILLIC = re.compile("[А-Яа-яЁё]")
 
@@ -122,11 +122,11 @@ def test_layer():
     assert plural(1, "проблема", "проблемы", "проблем") == "problem"
     assert plural(21, "проблема", "проблемы", "проблем") == "problems"
     assert plural(2, "нет такого ключа", "x", "no key: the Russian many form") == "no key: the Russian many form"
-    assert fmt_duration(185) == "3 h 5 min" and fmt_duration(2 * 1440 + 180) == "2 d 3 h"
+    assert fmt_duration(185) == "3 h 5 min" and fmt_duration(2 * 1440 + 180) == "2 d 3 h" and day_words(date(2026, 12, 5)) == "Dec 5" and fmt_date("2026-10-15") == "Oct 15, 2026"
     i18n.set_language("ru")
     assert t("🏠 Главная") == "🏠 Главная"
     assert plural(22, "проблема", "проблемы", "проблем") == "проблемы"
-    assert fmt_duration(185) == "3 ч 5 мин"
+    assert fmt_duration(185) == "3 ч 5 мин" and day_words(date(2026, 12, 5)) == "5 дек" and fmt_date("2026-10-15") == "15 окт 2026"
     with pytest.raises(ValueError):
         i18n.set_language("de")
 
@@ -189,7 +189,7 @@ async def test_main_screen(bot, db):
     await maintenance.pause_site(sid, 30)
     await notifier.set_mute(timedelta(hours=1))
     text, kb = await menu.build_main_menu()
-    assert "🔧 ex.test · being fixed, 0.09 s" in text and "Silence until " in text
+    assert "🔧 ex.test · being fixed, 0.09 s" in text and "🔕 Quiet until " in text
     screen_english(text, kb)
     await maintenance.pause_site(sid, None)
     await notifier.set_mute(None)

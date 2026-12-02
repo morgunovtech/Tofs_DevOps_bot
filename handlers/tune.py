@@ -134,7 +134,7 @@ def hub_summary() -> str:
     return (t("проверка раз в {m} мин · «медленно» от {s} · напоминание {r}").format(
         m=settings.check_interval_minutes(), s=_seconds_of_ms(settings.slow_response_ms()),
         r=_off_or(lambda v: t("через {v}").format(v=fmt_duration(v)))(settings.escalation_repeat_min()))
-        + (t(" · задано здесь: {n}").format(n=changed) if changed else t(" · всё из .env")))
+        + (t(" · задано здесь: {n}").format(n=changed) if changed else ""))
 
 
 def tune_text() -> str:
@@ -147,7 +147,7 @@ def tune_text() -> str:
         else t("задано здесь")))
     lines.append(t("🗣 Язык бота: {lang} — {where}").format(
         lang=t(_LANG_WORDS[settings.lang()]), where=t("из .env") if settings.text_from_env("lang") else t("задано здесь")))
-    lines += ["", t("Только на сервере (.env):"), *_server_only(), "", t("Тапни, чтобы изменить:")]
+    lines += ["", t("Только на сервере (.env):"), *_server_only()]
     return "\n".join(lines)
 
 
@@ -172,7 +172,7 @@ def dial_screen(row: Row) -> tuple[str, InlineKeyboardMarkup]:
     d, value = settings.DIALS[row.key], settings.dial(row.key)
     text = "\n".join([
         f"{row.icon} {t(row.title)}: <b>{row.words(value)}</b> — {_source(settings.dial_from_env(row.key), d.env, settings.dial_default(row.key))}.",
-        "", t(row.why), "", t("Тапни, чтобы изменить:")])
+        "", t(row.why)])
     buttons = [InlineKeyboardButton(text=mark(v == value, row.words(v)), callback_data=f"tune:{row.key}:{v}")
                for v in row.presets]
     rows = [buttons[i:i + 4] for i in range(0, len(buttons), 4)]
@@ -213,8 +213,7 @@ def status_page_screen() -> tuple[str, InlineKeyboardMarkup]:
         t("Язык — {src}; название — {src2}.").format(
             src=_source(settings.text_from_env("status_page_lang"), "STATUS_PAGE_LANG", config.status_page_lang),
             src2=_source(settings.text_from_env("status_page_title"), "STATUS_PAGE_TITLE", config.status_page_title)),
-        "", t("Язык страницы, её JSON-текстов и бейджей — для посетителей; язык самого бота — «🗣 Язык бота». Название показывается над баннером и во вкладке браузера."),
-        "", t("Тапни, чтобы изменить:")])
+        "", t("Язык страницы, её JSON-текстов и бейджей — для посетителей; язык самого бота — «🗣 Язык бота». Название показывается над баннером и во вкладке браузера.")])
     rows = [[InlineKeyboardButton(text=mark(lang == "ru", t("🌐 По-русски")), callback_data="tune:sp_lang:ru"),
              InlineKeyboardButton(text=mark(lang == "en", t("🌐 По-английски")), callback_data="tune:sp_lang:en")],
             [InlineKeyboardButton(text=t("✏️ Название: «{title}»").format(title=title)[:60] if title else t("✏️ Задать название"),
@@ -265,8 +264,7 @@ def lang_screen() -> tuple[str, InlineKeyboardMarkup]:
     text = "\n".join([
         t("🗣 Язык бота: <b>{lang}</b> — {src}.").format(
             lang=t(_LANG_WORDS[lang]), src=_source(settings.text_from_env("lang"), "BOT_LANG", config.lang)),
-        "", t("Каждый экран, тревога и отчёт. Язык статус-страницы для посетителей — отдельно, «🌐 Статус-страница»."),
-        "", t("Тапни, чтобы изменить:")])
+        "", t("Каждый экран, тревога и отчёт. Язык статус-страницы для посетителей — отдельно, «🌐 Статус-страница».")])
     rows = [[InlineKeyboardButton(text=mark(lang == "ru", t("🗣 Русский")), callback_data="tune:lang:ru"),
              InlineKeyboardButton(text=mark(lang == "en", "🗣 English"), callback_data="tune:lang:en")],
             [InlineKeyboardButton(text=t("↩︎ Как в .env ({v})").format(v=config.lang), callback_data="tune:lang:env")],

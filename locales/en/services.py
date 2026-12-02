@@ -394,8 +394,8 @@ STRINGS: dict[str, str] = {
     "не на связи {duration} ({why})": "out of touch for {duration} ({why})",
     "на связи": "in touch",
     "пока не на связи": "not in touch yet",
-    "🛡 Внешнего сторожа нет — если я упаду, никто не напишет. Подключить: ⚙️ Настройки → 🔌 Подключения":
-        "🛡 No external watchdog — if I go down, nobody will write. Connect one: ⚙️ Settings → 🔌 Connections",
+    "🛡 Внешнего сторожа нет — если я упаду, никто не напишет.":
+        "🛡 No external watchdog — if I go down, nobody will write.",
     "{icon} Сторож {name} — {state}": "{icon} Watchdog {name} — {state}",
     "{head}: если я упаду, он сообщит": "{head}: if I go down, it will tell you",
     "{head}: если я упаду, никто не узнает": "{head}: if I go down, nobody will know",

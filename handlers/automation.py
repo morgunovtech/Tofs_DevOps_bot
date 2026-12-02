@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from config import config
 from handlers.common import STALE_BUTTON, STALE_TAP, ack, cb_int, render
 from services import automation, docker_api, integrations
-from utils.clock import to_local
+from utils.clock import stamp
 from utils.i18n import t
 from utils.text import esc, parse_iso_utc
 
@@ -32,7 +32,7 @@ def kinds() -> list[str]:
 
 def _when(entry: dict) -> str:
     dt = parse_iso_utc(entry.get("at"))
-    return to_local(dt).strftime("%d.%m %H:%M") if dt else "?"
+    return stamp(dt) if dt else "?"
 
 
 async def auto_screen() -> tuple[str, InlineKeyboardMarkup]:
@@ -48,7 +48,7 @@ async def auto_screen() -> tuple[str, InlineKeyboardMarkup]:
         lines.append(t("Сейчас ничего: нет deploy hook и нет доступа к Docker."))
     until = await automation.paused_until()
     if until:
-        when = t("до включения") if until == automation.FOREVER else t("до {time}").format(time=to_local(until).strftime('%H:%M'))
+        when = t("до включения") if until == automation.FOREVER else t("до {time}").format(time=stamp(until, day=False))
         lines.append("\n" + t("⏸ Сейчас всё остановлено {when}.").format(when=when))
         rows.insert(0, [InlineKeyboardButton(text=t("▶️ Включить снова"), callback_data="auto:resume")])
     elif rows:

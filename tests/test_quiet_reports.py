@@ -95,7 +95,7 @@ async def test_a_quiet_morning_is_a_few_lines_unless_asked_for_more(bot, db, mon
     await _quiet_morning(db, monkeypatch, 20)
     await scheduler.send_morning_report()
     text = bot.sent[-1]["text"]
-    assert "✅ Сайты в порядке: 20" in text and "s05.test" not in text
+    assert "✅ Сайты в порядке: 20" in text and "s05.test" not in text and "\n✅ Диск сервера: занято " in text
     assert len(text.split("\n")) <= 12
     await settings_service.set_digest_full(True)
     await scheduler.send_morning_report()
@@ -173,7 +173,7 @@ async def test_card_does_not_say_all_is_well_before_the_first_check_or_under_dow
     sid = await db.activate_or_create_site("https://fresh.test")
     call = FakeCall(f"check_site:{sid}")
     await sites.render_card(call, await db.get_site(sid))
-    assert "✅ Всё в порядке" not in call.message.texts[-1] and "⏳ Ещё не проверял" in call.message.texts[-1]
+    assert ("✅ Всё в порядке" not in call.message.texts[-1] and "⏳ Жду первой проверки\n" in call.message.texts[-1] and call.message.texts[-1].count("⏳ Ещё не проверял — первая") == 1)
     conn = await db.get_db()
     for minutes in range(0, 60, 5):
         await conn.execute("INSERT INTO checks (site_id, check_type, status, checked_at) "

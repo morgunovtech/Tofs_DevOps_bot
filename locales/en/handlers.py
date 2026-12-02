@@ -74,6 +74,7 @@ STRINGS: dict[str, str] = {
     "✅ — всё в порядке или снова работает.\n"
     "⚠️ — не смог проверить: сам попробую ещё раз.\n"
     "⏳ — жду первой проверки или первой связи.\n"
+    "ℹ️ — к сведению: не проблема, делать ничего не нужно.\n"
     "🔧 — ты чинишь сайт («🔧 Я чиню»): проверяю, но не пишу о нём.\n\n"
     "Где что:\n"
     "🏠 Главная (кнопка под полем ввода) — всё на одном экране, по блокам: сайты, почта, боты и "
@@ -100,6 +101,7 @@ STRINGS: dict[str, str] = {
         "✅ — all is well or working again.\n"
         "⚠️ — I could not check: I will try again myself.\n"
         "⏳ — waiting for the first check or the first check-in.\n"
+        "ℹ️ — for your information: not a problem, nothing to do.\n"
         "🔧 — you are fixing the site («🔧 I'm fixing it»): I check it but stay quiet about it.\n\n"
         "Where things are:\n"
         "🏠 Home (the button under the input field) — everything on one screen, in blocks: sites, mail, bots and "
@@ -197,7 +199,9 @@ STRINGS: dict[str, str] = {
     "<b>Боты и системы</b>": "<b>Bots and systems</b>",
     "⏳ Первая проверка через минуту": "⏳ First check in a minute",
     "⏳ Жду первой связи": "⏳ Waiting for the first check-in",
-    "Тишина до {time}": "Silence until {time}",
+    "⏳ Жду первой проверки": "⏳ Waiting for the first check",
+    "⚙️ Настройки сайта: {label}": "⚙️ Site settings: {label}",
+    "🔕 Молчу до {time}": "🔕 Quiet until {time}",
     "плановые работы": "planned maintenance",
     "тихие часы": "quiet hours",
     "Что не так": "What's wrong",
@@ -469,7 +473,7 @@ STRINGS: dict[str, str] = {
     "🔗 Открыть панель {registrar}": "🔗 Open the {registrar} panel",
     "🌍 К сайту": "🌍 To the site",
     "✓ Закрыть": "✓ Close",
-    "← Проблемы": "← Problems",
+    "← Что не так": "← What's wrong",
     "Этой проблемы уже нет в списке": "This problem is no longer in the list",
     "🗑 Да, закрыть все": "🗑 Yes, close all",
     "← Отмена": "← Cancel",
@@ -494,8 +498,8 @@ STRINGS: dict[str, str] = {
     "← К сайту": "← To the site",
     "Проверяю ссылки на {label}…\n(обычно до 30 секунд)": "Checking the links on {label}…\n(usually up to 30 seconds)",
     "❌ Не смог проверить {label}: {why}": "❌ Could not check {label}: {why}",
-    "🟡 На {label} {n} {words} из {checked} не {words2} с первого раза — похоже на временный сбой, перепроверю при следующем обходе.":
-        "🟡 On {label} {n} of {checked} {words} did not open at the first try — looks like a temporary failure, I will re-check on the next crawl.",
+    "⚠️ На {label} {n} {words} из {checked} не {words2} с первого раза — похоже на временный сбой, перепроверю при следующем обходе.":
+        "⚠️ On {label} {n} of {checked} {words} did not open at the first try — looks like a temporary failure, I will re-check on the next crawl.",
     "✅ На {label} все проверенные ссылки открываются ({checked})": "✅ On {label} every checked link opens ({checked})",
     "На странице {total_links} ссылок — за раз проверяю {checked}, остальные — в следующие обходы.":
         "The page has {total_links} links — I check {checked} at a time, the rest on the next crawls.",
@@ -577,14 +581,13 @@ STRINGS: dict[str, str] = {
     "Использование: /mute &lt;время&gt;\nПримеры: /mute 1h, /mute 8h, /mute 30m, /mute 1d\nПо умолчанию: 8h":
         "Usage: /mute &lt;time&gt;\nExamples: /mute 1h, /mute 8h, /mute 30m, /mute 1d\nDefault: 8h",
     "Максимум — 7 дней: дольше тишина уже не пауза, а выключенный мониторинг.": "7 days at most: a longer silence is not a pause but monitoring switched off.",
-    "🔕 Молчу до {time}.\n{what_rings_through_mute}\nСнова писать обо всём: /unmute": "🔕 Quiet until {time}.\n{what_rings_through_mute}\nTo write about everything again: /unmute",
+    "🔕 Молчу до {time}.\n{what_rings_through_mute}": "🔕 Quiet until {time}.\n{what_rings_through_mute}",
     "🔔 Снова пишу обо всём.": "🔔 Writing about everything again.",
     "1 час": "1 hour",
     "4 часа": "4 hours",
     "8 часов": "8 hours",
     "1 день": "1 day",
-    "🔔 Снять тишину": "🔔 Lift the silence",
-    "🔕 Сейчас приглушено до {time}": "🔕 Muted until {time}",
+    "🔔 Снова писать": "🔔 Write again",
     "{status}На сколько замолчать?\n{what_rings_through_mute}": "{status}How long should I be quiet?\n{what_rings_through_mute}",
     "Не понял длительность.": "I did not get the duration.",
     # ── handlers/security.py ────────────────────────────────────────────────
@@ -660,8 +663,8 @@ STRINGS: dict[str, str] = {
     "без JavaScript видно {chars} {words} текста": "{chars} {words} of text visible without JavaScript",
     ". ИИ-ассистентов robots.txt пускает, и запрос с их подписью проходит, но настоящих ботов Cloudflare узнаёт по адресу — пускает ли он их, видно только в его панели (кнопка ниже)":
         ". robots.txt lets AI assistants in and a request with their signature passes, but Cloudflare recognises real bots by address — whether it lets them in shows only in its panel (the button below)",
-    ". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь, в «Проблемах» и в сводках":
-        ". Critical (🔴) I send as soon as I notice; the rest (🟠) I don't send — it is here, in «Problems» and in the digests",
+    ". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь, в «Что не так» и в сводках":
+        ". Critical (🔴) I send as soon as I notice; the rest (🟠) I don't send — it is here, in «What's wrong» and in the digests",
     ". В индексе ли сайт, знают только Google и Яндекс": ". Whether the site is in the index, only Google and Yandex know",
     "🔌 Подключить Google или Яндекс": "🔌 Connect Google or Yandex",
     "Что я увидел:": "What I saw:",
@@ -673,7 +676,7 @@ STRINGS: dict[str, str] = {
     "Сайт не найден": "The site is not found",
     "Это API-проверка или порт: поиск и ИИ к ним не относятся": "It is an API check or a port: search and AI do not apply to them",
     # ── handlers/site_settings.py ───────────────────────────────────────────
-    "⚙️ Настройки: {label}": "⚙️ Settings: {label}",
+    "🛠 Для продвинутых: {label}": "🛠 Advanced: {label}",
     "⏱ Интервал проверки: {v} мин": "⏱ Check interval: {v} min",
     " (по умолчанию)": " (default)",
     "🔁 Неудачных проверок подряд до тревоги: {v}": "🔁 Failed checks in a row before an alert: {v}",
@@ -684,7 +687,7 @@ STRINGS: dict[str, str] = {
     "не должна появляться (стоп-фраза)": "must not appear (a stop phrase)",
     "должна быть {where}": "must be {where}",
     "🔍 Фраза: «{kw}» — {mode}": "🔍 Phrase: «{kw}» — {mode}",
-    "🔍 Ключевая фраза: не задана": "🔍 Key phrase: not set",
+    "🔍 Фраза: не задана": "🔍 Phrase: not set",
     "📡 Запрос: {method}": "📡 Request: {method}",
     ", заголовков: {n_headers}": ", headers: {n_headers}",
     ", заголовки не распознаны — задай заново": ", the headers could not be read — set them again",
@@ -699,7 +702,7 @@ STRINGS: dict[str, str] = {
     "📡 Метод": "📡 Method",
     "📡 Заголовки": "📡 Headers",
     "📡 Тело": "📡 Body",
-    "← Простые настройки": "← Simple settings",
+    "← Настройки сайта": "← Site settings",
     "чаще (раз в минуту)": "more often (once a minute)",
     "обычно (раз в 5 минут)": "normally (once in 5 minutes)",
     "реже (раз в 15 минут)": "less often (once in 15 minutes)",
@@ -759,7 +762,7 @@ STRINGS: dict[str, str] = {
     "Нужна фраза от 2 до 100 символов. Попробуй ещё раз:": "The phrase must be 2 to 100 characters. Try again:",
     "📡 Этот сайт проверяется методом HEAD: страница не скачивается, и фразу проверить нельзя. Переключи метод на GET («🛠 Для продвинутых» → «📡 Метод») и задай фразу снова.":
         "📡 This site is checked with HEAD: the page is not downloaded, so a phrase cannot be checked. Switch the method to GET («🛠 Advanced» → «📡 Method») and set the phrase again.",
-    "← К настройкам": "← Settings",
+    "← Для продвинутых": "← Settings",
     "⏳ Проверяю страницу — это до 15 секунд…": "⏳ Checking the page — up to 15 seconds…",
     "✅ Проверил: сейчас всё так, как ты описал.": "✅ Checked: right now it is as you described.",
     "⚠️ Сейчас проверить не удалось — сохранил, проверю при следующей проверке.": "⚠️ Could not check right now — saved, I will check it on the next check.",
@@ -853,7 +856,7 @@ STRINGS: dict[str, str] = {
     "👥 Почему медленно": "👥 Why slow",
     "🤖 Проверить в Cloudflare": "🤖 Check in Cloudflare",
     "⚙️ Настройки сайта": "⚙️ Site settings",
-    "📋 Все сайты · {n}/{n2}": "📋 All sites · {n}/{n2}",
+    "🌐 Сайты · {n}/{n2}": "🌐 Sites · {n}/{n2}",
     "➕ Добавить сайт": "➕ Add a site",
     "Сайтов пока нет": "No sites yet",
     "🌐 Сайты ({n})": "🌐 Sites ({n})",
@@ -962,7 +965,7 @@ STRINGS: dict[str, str] = {
     "Восстанавливаю…": "Restoring…",
     # ── handlers/speed.py ───────────────────────────────────────────────────
     "    сервер начинает отвечать за {seconds}": "    the server starts answering in {seconds}",
-    "👥 Скорость у посетителей — {label}": "👥 Speed for visitors — {label}",
+    "⚡ Скорость у посетителей — {label}": "⚡ Speed for visitors — {label}",
     "<i>Посетители Chrome за {WINDOW_DAYS} дней, данные Google</i>": "<i>Chrome visitors over {WINDOW_DAYS} days, Google's data</i>",
     "Не подключено: 🔌 Подключения → ⚡ Скорость у посетителей Chrome. Бесплатно, нужен ключ Google; на сайт ничего ставить не нужно.":
         "Not connected: 🔌 Connections → ⚡ Speed for Chrome visitors. Free, needs a Google key; nothing to install on the site.",
@@ -1328,15 +1331,14 @@ STRINGS: dict[str, str] = {
         "⚙️ Settings\n\n🔔 When to write — {write}\n🔕 Silence — {silence}\n👥 Helpers — {helpers_now}\n🔌 Connections — {connections}\n🌍 For visitors — {visitors}\n💾 Database copy — {backup}\n🕐 Time zone — {timezone}, now {time}\n🛠 Fine settings — {tune}",
     "🔕 Тишина": "🔕 Silence",
     "💾 Копия базы": "💾 Database copy",
-    "🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась, одна идея.\n🔔 Будить: {words5}.\n\nТихие часы, «помолчать» и плановые работы — на экране «🔕 Тишина»; копия базы — «💾 Копия базы».\n\nТапни, чтобы изменить:":
-        "🔔 When to write\n\n🌅 Morning digest: {morning_hour}:00 — {words}.\n🌙 Evening: {words2}.\n📊 Weekly: Sunday {weekly_hour}:00 — downtime over the week and the month, speed lines only for the sites where it moved, one idea.\n🔔 Ring: {words5}.\n\nQuiet hours, «mute» and maintenance windows are on the «🔕 Silence» screen; the database copy on «💾 Database copy».\n\nTap to change:",
+    "🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась, одна идея.\n🔔 Будить: {words5}.":
+        "🔔 When to write\n\n🌅 Morning digest: {morning_hour}:00 — {words}.\n🌙 Evening: {words2}.\n📊 Weekly: Sunday {weekly_hour}:00 — downtime over the week and the month, speed lines only for the sites where it moved, one idea.\n🔔 Ring: {words5}.",
     "🔕 Помолчать: {state} — всё, кроме звонящего, ждёт; снять можно в любой момент.": "🔕 Mute: {state} — everything but what rings waits; lift it at any time.",
     "не молчу": "not muted",
     "🌙 Тихие часы: {state} — некритичное ждёт до утра, «сайт лежит» приходит всегда.": "🌙 Quiet hours: {state} — the non-critical waits for the morning, «site down» always comes through.",
     "🗓 Плановые работы: {state} — в это время не пишу о падениях и не напоминаю.": "🗓 Maintenance windows: {state} — no down alerts and no reminders during them.",
     "{n} {windows}": "{n} {windows}",
     "нет окон": "no windows",
-    "Тапни, чтобы изменить:": "Tap to change:",
     "🔧 Я чиню: {state} — про такой сайт не пишу, проверки идут; ставится на карточке сайта и в тревоге.": "🔧 I'm fixing: {state} — nothing about such a site, the checks go on; set on the site card and in an alert.",
     "сейчас никто": "nobody right now",
     "⏸ Автодействия остановлены: не пересобираю и не перезапускаю сам.": "⏸ Auto-actions are stopped: no rebuilds or restarts by myself.",
@@ -1382,7 +1384,6 @@ STRINGS: dict[str, str] = {
         "ℹ️ I did not keep the path «{path}»: a site is checked by its home page, its pages through the sitemap and the links from the home page. A separate page as the site's main function can be added as an API check: an address under /api/ or on an api. domain («🛠 API, port or ping»).",
     "секрета ссылок задач в этой копии нет (в присланную в Telegram копию он не кладётся) — ссылки задач станут новыми, они будут в карточках задач; оставить прежние можно, задав HEARTBEAT_SECRET в .env до восстановления.":
         "this copy holds no task-link secret (a copy sent through Telegram never does) — the task links will be new, each in its task card; to keep the old ones, set HEARTBEAT_SECRET in .env before restoring.",
-    "📋 Все сайты": "📋 All sites",
     # ── handlers/about.py: where things are ────────────────────────────────
     "<b>Где что</b>": "<b>Where things are</b>",
     "🏠 Главная → 🌐 Сайты → карточка: проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность, ⚙️ Настройки сайта.": "🏠 Home → 🌐 Sites → a card: check again, «🔧 I'm fixing it», 🔎 Search & AI, ✉️ Mail, 🛡 Security, ⚙️ Site settings.",
@@ -1429,7 +1430,6 @@ STRINGS: dict[str, str] = {
     "• сервер Bot API: {v} вместо api.telegram.org — TELEGRAM_API_URL": "• Bot API server: {v} instead of api.telegram.org — TELEGRAM_API_URL",
     "проверка раз в {m} мин · «медленно» от {s} · напоминание {r}": "checks every {m} min · «slow» from {s} · reminder {r}",
     " · задано здесь: {n}": " · set here: {n}",
-    " · всё из .env": " · all from .env",
     "🌐 Статус-страница: {words} — {where}": "🌐 Status page: {words} — {where}",
     "🌐 Статус-страница: {words}.": "🌐 Status page: {words}.",
     ", название «{title}»": ", titled «{title}»",

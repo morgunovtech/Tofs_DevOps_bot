@@ -9,7 +9,7 @@ also keeps Google's remarks on the page's structured data (rich results)."""
 from datetime import datetime
 
 from services import gsc, sitestatus, yandex_webmaster
-from utils.clock import to_local
+from utils.clock import day_words, to_local
 from utils.i18n import plural, t
 from utils.urls import short_host
 
@@ -113,11 +113,11 @@ def is_stale(section: dict | None) -> bool:
 
 
 def fmt_day(iso: str | None) -> str:
-    """'2026-09-20T10:11:12Z' → '20.09'; '' when unparseable."""
+    """'2026-09-20T10:11:12Z' → «20 сен»; '' when unparseable."""
     if not iso:
         return ""
     try:
-        return to_local(datetime.fromisoformat(iso.replace("Z", "+00:00"))).strftime("%d.%m")
+        return day_words(to_local(datetime.fromisoformat(iso.replace("Z", "+00:00"))))
     except ValueError:
         return ""
 

@@ -31,7 +31,7 @@ from services import (
     updates,
     yandex_webmaster,
 )
-from utils.clock import to_local
+from utils.clock import day_words, to_local
 from utils.i18n import plural, t
 from utils.text import esc, parse_iso_utc, parse_sqlite_utc, sparkline
 from utils.urls import host_of, is_http_url, is_web_page, short_host, site_label
@@ -244,10 +244,10 @@ async def _section(name: str, make) -> list[str]:
 
 
 def _day(sqlite_dt: str | None) -> str:
-    """'03.11' in the owner's timezone (SQLite stores UTC: an evening in
+    """«3 ноя» in the owner's timezone (SQLite stores UTC: an evening in
     Moscow is still «yesterday» there)."""
     dt = parse_sqlite_utc(sqlite_dt)
-    return to_local(dt).strftime("%d.%m") if dt else ""
+    return day_words(to_local(dt)) if dt else ""
 
 
 def _headline(inc: dict) -> str:
@@ -289,5 +289,5 @@ async def renewals_block(sites: list[dict]) -> list[str]:
         ssl = (await sitestatus.get(s["id"])).get("ssl") or {}
         at = parse_iso_utc(ssl.get("renewed_at"))
         if at and at >= since:
-            chips.setdefault(short_host(s["url"]), f"{esc(short_host(s['url']))} ({to_local(at).strftime('%d.%m')})")
+            chips.setdefault(short_host(s["url"]), f"{esc(short_host(s['url']))} ({day_words(to_local(at))})")
     return ["\n" + t("🔒 Сертификаты продлились сами: {chips}").format(chips=", ".join(chips.values()))] if chips else []

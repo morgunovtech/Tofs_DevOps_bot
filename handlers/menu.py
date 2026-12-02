@@ -25,7 +25,7 @@ from monitors import domain_checker, ssl_checker
 from monitors.mail_checker import MAIL_CHECKS, carriers
 from services import heartbeats, humanize, maintenance, notifier, settings, sitestatus, updates
 from services.heartbeats import Job, Watchdog, job_states
-from utils.clock import to_local, utcnow
+from utils.clock import stamp, to_local, utcnow
 from utils.i18n import plural, t
 from utils.text import esc
 from utils.urls import is_api_check, is_web_page, site_label, ssl_applies
@@ -46,8 +46,7 @@ async def mute_until_local() -> str | None:
     deadline = await notifier.mute_until()
     if not deadline:
         return None
-    fmt = "%H:%M" if deadline - utcnow() < timedelta(hours=20) else "%d.%m %H:%M"
-    return to_local(deadline).strftime(fmt)
+    return stamp(deadline, day=deadline - utcnow() >= timedelta(hours=20))
 
 
 def best_ms(status: dict) -> tuple[int | None, str | None]:
@@ -176,8 +175,7 @@ def checked_at(section: dict | None) -> str:
         when = datetime.fromisoformat((section or {}).get("at") or "")
     except ValueError:
         return ""
-    local, now = to_local(when), to_local(utcnow())
-    return t(" · проверено в {time}").format(time=local.strftime("%H:%M" if local.date() == now.date() else "%d.%m %H:%M"))
+    return t(" · проверено в {time}").format(time=stamp(when, day=to_local(when).date() != to_local(utcnow()).date()))
 
 
 def headline(problem_icons: list[str], checked: str) -> str:
@@ -275,7 +273,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     chips = []
     mute_until = await mute_until_local()
     if mute_until:
-        chips.append(t("Тишина до {time}").format(time=mute_until))
+        chips.append(t("🔕 Молчу до {time}").format(time=mute_until))
     if maintenance.maintenance_now(None):
         chips.append(t("плановые работы"))
     if notifier.in_quiet_hours():
@@ -300,7 +298,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     # Silence is one tap from the main screen: a pause when the owner is
     # about to work on something, and the way out of it while it lasts.
     rows.append([InlineKeyboardButton(text=t("⚙️ Настройки"), callback_data="menu_settings"),
-                 InlineKeyboardButton(text=t("🔔 Снять тишину"), callback_data="mute:off") if mute_until
+                 InlineKeyboardButton(text=t("🔔 Снова писать"), callback_data="mute:off") if mute_until
                  else InlineKeyboardButton(text=t("🔕 Помолчать…"), callback_data="menu_mute")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 

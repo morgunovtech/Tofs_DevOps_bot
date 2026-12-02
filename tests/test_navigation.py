@@ -81,7 +81,7 @@ async def test_pickers_opened_from_the_advanced_screen_come_back_to_it(bot, db):
     assert f"ssetx:{sid}" in datas and f"sset:{sid}" not in datas
     call = FakeCall(f"ssv:i:{sid}:3:x")                                     # a value picked there: back there
     await site_settings.cb_site_setting_value(call)
-    assert call.message.texts[-1].startswith("⚙️ Настройки:") and "3 мин" in call.message.texts[-1]
+    assert call.message.texts[-1].startswith("🛠 Для продвинутых: ex.test") and "3 мин" in call.message.texts[-1]
     call = FakeCall(f"ssv:i:{sid}:15")                                      # the simple screen's own button
     await site_settings.cb_site_setting_value(call)
     assert "Проверяю реже" in call.message.texts[-1]
@@ -170,7 +170,8 @@ async def test_cancel_returns_to_the_screen_the_step_was_opened_from(bot, db):
 async def test_after_mute_the_way_back_and_unmute_are_buttons(bot, db):
     call = FakeCall("mute:8h")
     await mute.cb_mute_pick(call)
-    assert buttons(call.message.reply_markup) == ["🔔 Снять тишину", "← Тишина", "🏠 Главная"]
+    # The button under the text lifts the mute: the text does not name /unmute as well.
+    assert buttons(call.message.reply_markup) == ["🔔 Снова писать", "← Тишина", "🏠 Главная"] and "/unmute" not in call.message.texts[-1]
     call = FakeCall("mute:off")
     await mute.cb_mute_pick(call)
     assert buttons(call.message.reply_markup) == ["← Тишина", "🏠 Главная"]
@@ -178,8 +179,8 @@ async def test_after_mute_the_way_back_and_unmute_are_buttons(bot, db):
 
 def test_when_to_write_marks_the_current_values():
     labels = buttons(settings._reports_kb())
-    assert f"✅ 🌅 {settings_service.morning_hour()}:00" in labels
-    assert "✅ 🔔 Будить: всё критичное" in labels and "🔔 Только «сайт лёг»" in labels
+    assert (f"✅ 🌅 {settings_service.morning_hour()}:00" in labels and "✅ 🔔 Будить: всё критичное" in labels and "🔔 Только «сайт лёг»" in labels
+            and "Тапни" not in settings._reports_text() and "«💾 Копия базы»" not in settings._reports_text())
 
 
 async def test_a_check_from_an_alert_shows_progress_and_does_not_run_twice(bot, db, monkeypatch):

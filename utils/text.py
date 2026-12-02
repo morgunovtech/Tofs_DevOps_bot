@@ -3,7 +3,9 @@ durations, sparklines. Pure functions, no project imports."""
 
 import html
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+
+from botkit.i18n import language
 
 TG_MESSAGE_LIMIT = 4096
 SAFE_LIMIT = TG_MESSAGE_LIMIT - 100
@@ -124,10 +126,22 @@ def plural(n: int, one: str, few: str, many: str) -> str:
     return many
 
 
+_MONTHS = (("янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"),
+           ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"))
+
+
+def day_words(day: date, year: bool = False) -> str:
+    """«5 дек» / "Dec 5", with the year «5 дек 2026» / "Dec 5, 2026": a date
+    in words — "05.12" is the 12th of May to half of the readers."""
+    en = language() == "en"
+    out = f"{_MONTHS[1][day.month - 1]} {day.day}" if en else f"{day.day} {_MONTHS[0][day.month - 1]}"
+    return out + (f"{',' if en else ''} {day.year}" if year else "")
+
+
 def fmt_date(iso: str | None) -> str:
-    """'2026-10-15…' → '15.10.2026'."""
+    """'2026-10-15…' → «15 окт 2026»."""
     try:
-        return datetime.strptime((iso or "")[:10], "%Y-%m-%d").strftime("%d.%m.%Y")
+        return day_words(date.fromisoformat((iso or "")[:10]), year=True)
     except ValueError:
         return iso or "N/A"
 

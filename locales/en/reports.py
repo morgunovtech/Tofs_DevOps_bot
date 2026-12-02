@@ -268,7 +268,7 @@ STRINGS: dict[str, str] = {
     "↗️ Статус {provider}": "↗️ {provider} status",
     "✉️ Почта": "✉️ Mail",
     "🛡 Безопасность": "🛡 Security",
-    "👥 Скорость у посетителей": "👥 Speed for visitors",
+    "⚡ Скорость у посетителей": "⚡ Speed for visitors",
     "🔎 Поиск и ИИ": "🔎 Search and AI",
     # ── index watch ─────────────────────────────────────────────────────────
     "Люди больше не найдут сайт через Google.\n\nЧто делать:\n• Открыть Google Search Console → Проверка URL для главной: "
@@ -430,7 +430,7 @@ STRINGS: dict[str, str] = {
     "⚠️ не смог проверить": "⚠️ could not check",
     "🔎 Первый аудит {label} для поиска и ИИ: {verdict} — подробности в «🔎 Поиск и ИИ»":
         "🔎 The first search and AI audit of {label}: {verdict} — details in «🔎 Search and AI»",
-    "💾 Диск сервера: {icon} занято {pct}%": "💾 Server disk: {icon} {pct}% used",
+    "{icon} Диск сервера: занято {pct}%": "{icon} Server disk: {pct}% used",
     "⏱ Скорость за неделю — где она менялась:": "⏱ Speed this week — where it moved:",
     # ── the scheduler's own account ─────────────────────────────────────────
     "проверка сайтов": "the site checks", "утренняя сводка": "the morning digest", "недельный отчёт": "the weekly report",

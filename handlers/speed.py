@@ -36,7 +36,7 @@ def _metric_lines(values: dict) -> list[str]:
 
 
 async def speed_page(site: dict) -> tuple[str, InlineKeyboardMarkup]:
-    lines = [t("👥 Скорость у посетителей — {label}").format(label=esc(site_label(site['url']))),
+    lines = [t("⚡ Скорость у посетителей — {label}").format(label=esc(site_label(site['url']))),
              t("<i>Посетители Chrome за {WINDOW_DAYS} дней, данные Google</i>").format(WINDOW_DAYS=crux.WINDOW_DAYS), ""]
     chrome = (await sitestatus.get(site["id"])).get("crux")
     if not crux.available():

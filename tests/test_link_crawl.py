@@ -319,7 +319,7 @@ async def test_links_screen_does_not_say_all_open_when_some_wait(bot, db, monkey
     monkeypatch.setattr(links, "check_links", crawl)
     call = FakeCall(f"check_links:{sid}")
     await links.cb_check_links(call)
-    assert call.message.texts[-1].startswith("🟡") and "все" not in call.message.texts[-1]
+    assert call.message.texts[-1].startswith("⚠️") and "все" not in call.message.texts[-1]
 
 
 async def test_links_screen_says_how_many_of_the_page_it_checked(bot, db, monkeypatch):

@@ -34,7 +34,7 @@ from services import (
     settings,
     yandex_webmaster,
 )
-from utils.clock import now_local, to_local
+from utils.clock import now_local, stamp
 from utils.i18n import plural, t
 from utils.text import esc
 from utils.urls import site_label
@@ -164,7 +164,7 @@ async def _show_invite(call: CallbackQuery, token: str, until: datetime):
     payload = helpers.PAYLOAD_PREFIX + token
     me = runtime.bot_username()
     link = f"https://t.me/{me}?start={payload}" if me else f"/start {payload}"
-    await render(call, t("🔗 Перешли эту ссылку тому, кто подстрахует тебя:\n\n{link}\n\nОн откроет её и нажмёт «Start» — и будет получать «сайт лёг» и «снова работает». Ссылка сработает один раз и живёт сутки — до {time}.").format(link=esc(link), time=to_local(until).strftime('%d.%m %H:%M')),
+    await render(call, t("🔗 Перешли эту ссылку тому, кто подстрахует тебя:\n\n{link}\n\nОн откроет её и нажмёт «Start» — и будет получать «сайт лёг» и «снова работает». Ссылка сработает один раз и живёт сутки — до {time}.").format(link=esc(link), time=stamp(until)),
                  InlineKeyboardMarkup(inline_keyboard=[
                      [InlineKeyboardButton(text=t("🔄 Новая ссылка (прежняя перестанет работать)"),
                                            callback_data="helper_invite_new")],
@@ -247,7 +247,7 @@ def _reports_kb() -> InlineKeyboardMarkup:
 
 def _reports_text() -> str:
     evening = settings.evening_hour()
-    return (t("🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась, одна идея.\n🔔 Будить: {words5}.\n\nТихие часы, «помолчать» и плановые работы — на экране «🔕 Тишина»; копия базы — «💾 Копия базы».\n\nТапни, чтобы изменить:").format(morning_hour=settings.morning_hour(), words=t("строка на каждый сайт") if settings.digest_full() else t("только то, что не так, и число сайтов в порядке"), words2=t("выключена") if evening is None else t("{evening}:00, только если появилось новое после утренней сводки или что-то лежит (🔴)").format(evening=evening), weekly_hour=settings.weekly_hour(), words5=t("только когда сайт лёг — остальное, даже критичное, ждёт тихие часы") if settings.ring_only_down() else t("всё критичное: сайт лёг, смена NS-серверов, сайт закрыт от поиска")))
+    return (t("🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась, одна идея.\n🔔 Будить: {words5}.").format(morning_hour=settings.morning_hour(), words=t("строка на каждый сайт") if settings.digest_full() else t("только то, что не так, и число сайтов в порядке"), words2=t("выключена") if evening is None else t("{evening}:00, только если появилось новое после утренней сводки или что-то лежит (🔴)").format(evening=evening), weekly_hour=settings.weekly_hour(), words5=t("только когда сайт лёг — остальное, даже критичное, ждёт тихие часы") if settings.ring_only_down() else t("всё критичное: сайт лёг, смена NS-серверов, сайт закрыт от поиска")))
 
 
 # ── Silence: the five ways the bot keeps quiet, on one screen ────────────────
@@ -267,14 +267,13 @@ async def quiet_text() -> str:
         state=", ".join(label for _, label in paused) if paused else t("сейчас никто")))
     if await automation.paused_until():
         lines.append(t("⏸ Автодействия остановлены: не пересобираю и не перезапускаю сам."))
-    lines += ["", t("Тапни, чтобы изменить:")]
     return "\n".join(lines)
 
 
 async def quiet_kb() -> InlineKeyboardMarkup:
     quiet, mute = settings.quiet_hours(), await mute_until_local()
     quiet_now = f"{quiet[0]}-{quiet[1]}" if quiet else None
-    rows = [[InlineKeyboardButton(text=t("🔔 Снять тишину") if mute else t("🔕 Помолчать…"),
+    rows = [[InlineKeyboardButton(text=t("🔔 Снова писать") if mute else t("🔕 Помолчать…"),
                                   callback_data="mute:off" if mute else "menu_mute")],
             [InlineKeyboardButton(text=mark(q == quiet_now, f"🌙 {q.replace('-', '–')}"), callback_data=f"set_q:{q}")
              for q in QUIET_CHOICES]

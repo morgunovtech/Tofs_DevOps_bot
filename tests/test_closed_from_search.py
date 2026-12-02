@@ -62,7 +62,7 @@ def test_what_the_choice_hides_and_what_it_keeps():
     assert search_closed.is_blocked(found) and search_closed.is_blocked([p.as_dict() for p in found])
     # noindex on an inner page is 🟠 and does not close the site.
     assert not search_closed.is_blocked([SeoProblem("noindex_meta", "warning", "/privacy: noindex")])
-    assert search_closed.day("2026-12-01") == "01.12" and search_closed.day("x") == ""
+    assert search_closed.day("2026-12-01") == "1 дек" and search_closed.day("x") == ""
 
 
 async def test_closed_from_the_alert_then_quiet_then_open_again(bot, db, cfg, monkeypatch):

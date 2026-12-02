@@ -30,7 +30,7 @@ from services.humanize import (
     steps_block,
     worst_severity,
 )
-from utils.clock import now_local, to_local
+from utils.clock import now_local, stamp, to_local
 from utils.i18n import fmt_duration, plural, t
 from utils.text import esc, incident_start, parse_sqlite_utc
 from utils.urls import host_of, is_http_url, is_web_page, owned_domain, registrable_domain, site_label
@@ -114,13 +114,13 @@ def incident_duration_line(incident: dict | None) -> str | None:
         return None
     ended = parse_sqlite_utc(incident.get("resolved_at")) or datetime.now(UTC)
     minutes = max(1, round((ended - started).total_seconds() / 60))
-    fmt = "%H:%M" if minutes < 24 * 60 else "%d.%m %H:%M"
-    span = f"{to_local(started).strftime(fmt)}–{to_local(ended).strftime(fmt)}"
+    day = minutes >= 24 * 60
+    span = f"{stamp(started, day)}–{stamp(ended, day)}"
     unseen = parse_sqlite_utc(incident.get("unseen_until"))
     if unseen:
         return t("не меньше {duration} ({span}); когда именно поднялся — не знаю: "
                  "с {start} до {end} я его не проверял").format(
-            duration=fmt_duration(minutes), span=span, start=to_local(ended).strftime(fmt), end=to_local(unseen).strftime(fmt))
+            duration=fmt_duration(minutes), span=span, start=stamp(ended, day), end=stamp(unseen, day))
     return f"{fmt_duration(minutes)} ({span})"
 
 
@@ -477,7 +477,7 @@ def format_compact_status_report(availability: list[AvailabilityResult],
     «Всё спокойно» like a site. short: only the lines that say something is
     wrong, and the sites in order as one count — the daily screen of the
     same «всё хорошо» teaches to scroll past the day with a 🔴 in it."""
-    now = now_local().strftime("%d.%m %H:%M")
+    now = stamp(now_local())
     header = {"morning": t("🌅 Доброе утро · {now}"),
               "morning_late": t("🌅 Утренняя сводка, с опозданием: утром меня не было · {now}"),
               "evening": t("🌙 Вечер · {now}")}.get(report_type, t("🔎 Проверка · {now}")).format(now=now)

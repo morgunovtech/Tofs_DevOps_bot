@@ -26,7 +26,7 @@ from monitors import links_checker
 from monitors.base import LinkCheck, SeoResult
 from reports import scheduler
 from services import heartbeats as heartbeats_service
-from services import integrations, notifier, recommend, screenshots, secrets, sitestatus
+from services import integrations, notifier, recommend, screenshots, search_closed, secrets, sitestatus
 from services import maintenance as maint_service
 from services import settings as settings_service
 from services.actions import heartbeat_keyboard
@@ -155,7 +155,7 @@ async def test_incidents_settings_maintenance_heartbeats_screens(bot, db):
     labels = [b.text for row in call.message.reply_markup.inline_keyboard for b in row]
     assert labels == ["🔔 Когда писать", "🔕 Тишина", "👥 Помощники", "🔌 Подключения", "🌍 Для посетителей",
                       "💾 Копия базы", "🕐 Часовой пояс", "🛠 Тонкие настройки", "🏠 Главная"]
-    assert "🛠 Тонкие настройки — проверка раз в 5 мин · «медленно» от 3 с · напоминание через 30 мин · всё из .env" in text
+    assert "🛠 Тонкие настройки — проверка раз в 5 мин · «медленно» от 3 с · напоминание через 30 мин" in text and ".env" not in text
     assert "🔕 Тишина — тихих часов нет" in text and "💾 Копия базы — " in text
     call = FakeCall("menu_reports")                                   # the digests, the ring and the test alert
     await settings.cb_reports(call)
@@ -403,7 +403,7 @@ def test_seo_headline_asserts_only_what_was_measured():
 
     fresh = {"verdict": "PASS", "coverage": "Submitted and indexed", "last_crawl": "2026-09-20T10:00:00Z", "at": NOW}
     text = seo.seo_text(url, _snap(google=fresh), google_on=True)
-    assert "📇 Google: главная в индексе (обход 20.09)" in text and "знают только" not in text
+    assert "📇 Google: главная в индексе (обход 20 сен)" in text and "знают только" not in text
     assert "✅ Сайт открыт для поисковиков" in text
 
     gone = dict(fresh, verdict="FAIL", coverage="Crawled - currently not indexed")
@@ -414,7 +414,7 @@ def test_seo_headline_asserts_only_what_was_measured():
     old = dict(gone, at=(datetime.now(UTC) - timedelta(days=4)).isoformat(timespec="seconds"))
     text = seo.seo_text(url, _snap(google=old), google_on=True)
     assert "✅ Сайт открыт" in text                                  # old data is dated, not asserted
-    assert f"📇 Google: по данным на {(datetime.now(UTC) - timedelta(days=4)).strftime('%d.%m')} главная не была в индексе 🔴" in text
+    assert f"📇 Google: по данным на {search_closed.day((datetime.now(UTC) - timedelta(days=4)).date().isoformat())} главная не была в индексе 🔴" in text
     assert "свежих нет" in text
 
     text = seo.seo_text(url, _snap(), google_on=True, yandex_on=True)
@@ -435,7 +435,7 @@ def test_seo_headline_asserts_only_what_was_measured():
 
     closed = [{"code": "noindex_meta", "severity": "critical", "message": "главная: в коде стоит meta robots noindex"}]
     text = seo.seo_text(url, _snap("critical", closed, google=fresh), google_on=True)
-    assert "🔴 <b>Сайт закрыт от поиска</b>" in text and "📇 Google: главная в индексе (обход 20.09)" in text
+    assert "🔴 <b>Сайт закрыт от поиска</b>" in text and "📇 Google: главная в индексе (обход 20 сен)" in text
 
     text = seo.seo_text(url, {"seo": {"status": "error", "problems": [], "at": NOW}})
     assert "⚠️ Сайт не открывался, когда я проверял" in text
@@ -640,7 +640,7 @@ async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
 
 async def test_sites_block_is_a_list_with_problems_first(bot, db):
     """«🌐 Сайты» is a list, the site that needs a look first; the card has
-    ◀ ▶ and «📋 Все сайты» back to the list."""
+    ◀ ▶ and «🌐 Сайты» back to the list."""
     ids = []
     for name in ("a", "b", "c"):
         sid = await db.activate_or_create_site(f"https://{name}.test")
@@ -655,7 +655,7 @@ async def test_sites_block_is_a_list_with_problems_first(bot, db):
     await sites.cb_check_single_site(call)
     nav = call.message.reply_markup.inline_keyboard[-2]
     assert [(b.text, b.callback_data) for b in nav] == [("◀", f"check_site:{ids[0]}"),
-                                                         ("📋 Все сайты · 2/3", "blk:sites"),
+                                                         ("🌐 Сайты · 2/3", "blk:sites"),
                                                          ("▶", f"check_site:{ids[2]}")]
     assert buttons(call.message.reply_markup)[-2:] == ["➕ Добавить сайт", "🏠 Главная"]
 
@@ -666,7 +666,7 @@ async def test_bots_page_says_everything_and_hands_out_a_backup(bot, db, cfg, tm
     await db.heartbeat_ping("socialbot")
     text, kb = await blocks.bots_page()
     assert text.startswith("🤖 Боты и системы\n\n✅ socialbot — на связи, только что (выходит на связь раз в сутки)")
-    assert "🛡 Внешнего сторожа нет" in text and "⏳ Резервная копия базы — первую сделаю сегодня ночью." in text
+    assert "🛡 Внешнего сторожа нет — если я упаду, никто не напишет.\n" in text and "⏳ Резервная копия базы — первую сделаю сегодня ночью." in text
     assert buttons(kb) == ["⚙️ socialbot", "🛡 Подключить сторожа", "💾 Скачать копию базы",
                            "➕ Бот или задача", "🏠 Главная"]
     call = FakeCall("sys:backup")
@@ -869,6 +869,6 @@ async def test_the_silence_screen_names_what_is_quiet_and_lifts_it(bot, db):
     await settings.cb_quiet(call)
     text, labels = call.message.texts[-1], buttons(call.message.reply_markup)
     assert "🔕 Помолчать: молчу до " in text and "🔧 Я чиню: fix.test" in text
-    assert labels[0] == "🔔 Снять тишину" and "✅ Починил fix.test, пиши снова" in labels
+    assert labels[0] == "🔔 Снова писать" and "✅ Починил fix.test, пиши снова" in labels
     header, kb = await menu.build_main_menu()
-    assert buttons(kb)[-1] == "🔔 Снять тишину"                          # the main screen too, while it lasts
+    assert buttons(kb)[-1] == "🔔 Снова писать"                          # the main screen too, while it lasts

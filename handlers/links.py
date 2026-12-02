@@ -40,7 +40,7 @@ async def cb_check_links(call: CallbackQuery):
     elif r.pending:
         # Not «все открываются» while some wait for a recheck: one verdict.
         n = len(r.pending)
-        text = (t("🟡 На {label} {n} {words} из {checked} не {words2} с первого раза — похоже на временный сбой, перепроверю при следующем обходе.").format(label=label, n=n, words=plural(n, 'ссылка', 'ссылки', 'ссылок'), checked=r.checked, words2=plural(n, 'открылась', 'открылись', 'открылись')))
+        text = (t("⚠️ На {label} {n} {words} из {checked} не {words2} с первого раза — похоже на временный сбой, перепроверю при следующем обходе.").format(label=label, n=n, words=plural(n, 'ссылка', 'ссылки', 'ссылок'), checked=r.checked, words2=plural(n, 'открылась', 'открылись', 'открылись')))
     else:
         text = t("✅ На {label} все проверенные ссылки открываются ({checked})").format(label=label, checked=r.checked)
     if r.status != "error" and r.checked < r.total_links:

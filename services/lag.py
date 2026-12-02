@@ -33,7 +33,7 @@ from services import cloudflare, github, notifier
 from services.cloudflare import CloudflareError
 from services.github import GitHubError
 from services.notifier import Priority
-from utils.clock import to_local
+from utils.clock import day_words, to_local
 from utils.i18n import t
 from utils.text import esc
 from utils.urls import host_of, is_api_check, site_label
@@ -70,7 +70,7 @@ def _days(since: datetime) -> int:
 
 
 def _when(dt: datetime) -> str:
-    return to_local(dt).strftime("%d.%m")
+    return day_words(to_local(dt))
 
 
 def _repo_by_host(repos: list[dict]) -> dict[str, dict]:

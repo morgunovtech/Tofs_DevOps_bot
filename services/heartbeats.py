@@ -343,8 +343,7 @@ async def watchdog() -> Watchdog | None:
 def watchdog_digest_line(w: Watchdog | None) -> tuple[str, bool]:
     """(line, fine): what happens if the bot itself goes down."""
     if w is None:
-        return t("🛡 Внешнего сторожа нет — если я упаду, никто не напишет. Подключить: "
-                 "⚙️ Настройки → 🔌 Подключения"), True
+        return t("🛡 Внешнего сторожа нет — если я упаду, никто не напишет."), True
     head = t("{icon} Сторож {name} — {state}").format(icon=w.icon, name=esc(w.name), state=esc(w.state))
     if w.icon == "✅":
         return t("{head}: если я упаду, он сообщит").format(head=head), True

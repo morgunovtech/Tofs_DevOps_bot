@@ -92,7 +92,7 @@ async def test_renewal_date_is_the_owners_date(bot, db):
         lines = await renewals_block([await db.get_site(sid)])
     finally:
         clock.set_timezone(None)
-    assert f"far.test ({(at + timedelta(hours=10)).strftime('%d.%m')})" in lines[0]
+    assert f"far.test ({clock.day_words(at + timedelta(hours=10))})" in lines[0]
 
 
 async def test_screen_buttons_on_alerts_answer_below(bot, db):

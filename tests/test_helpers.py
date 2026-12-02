@@ -242,7 +242,7 @@ async def test_owner_manages_helpers_and_a_helper_can_leave(bot, db):
 
 def test_help_promises_what_the_code_does(cfg):
     assert "только о том, что сайт лёг" not in start.HELP
-    assert "приходят только звонящие" in start.HELP
+    assert "приходят только звонящие" in start.HELP and "ℹ️ — к сведению" in start.HELP
     cfg(escalation_repeat_min=0)
     assert "напомню" not in start.rules_of_the_game()
     cfg(escalation_repeat_min=30)

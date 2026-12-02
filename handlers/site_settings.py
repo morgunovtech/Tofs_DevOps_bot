@@ -47,7 +47,7 @@ async def advanced_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
     """Every dial. Reached from the simple screen via «🛠 Для продвинутых»."""
     sid, http = site["id"], is_http_url(site["url"])
     interval, thr, slow = site.get("check_interval_min"), site.get("fail_threshold"), site.get("slow_ms")
-    lines = [t("⚙️ Настройки: {label}").format(label=esc(site_label(site['url']))) + "\n",
+    lines = [t("🛠 Для продвинутых: {label}").format(label=esc(site_label(site['url']))) + "\n",
              t("⏱ Интервал проверки: {v} мин").format(v=interval or settings.check_interval_minutes())
              + ("" if interval else t(" (по умолчанию)")),
              t("🔁 Неудачных проверок подряд до тревоги: {v}").format(v=thr or CONSECUTIVE_FAILURE_THRESHOLD)
@@ -66,7 +66,7 @@ async def advanced_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
                     else t("должна быть {where}").format(where=_where(site)))
             lines.append(t("🔍 Фраза: «{kw}» — {mode}").format(kw=esc(kw), mode=mode))
         else:
-            lines.append(t("🔍 Ключевая фраза: не задана"))
+            lines.append(t("🔍 Фраза: не задана"))
         method = site.get("http_method") or "GET"
         # Only a JSON object counts — that is what request_options() sends;
         # anything else is named in words instead of a wrong number.
@@ -93,7 +93,7 @@ async def advanced_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
         dials += [(t("🔢 Коды ответа"), "c"), (t("🔍 Фраза"), "k"), (t("📡 Метод"), "m"), (t("📡 Заголовки"), "h"), (t("📡 Тело"), "b")]
     buttons = [InlineKeyboardButton(text=text, callback_data=f"ssp:{k}:{sid}:x") for text, k in dials]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
-    rows.append([InlineKeyboardButton(text=t("← Простые настройки"), callback_data=f"sset:{sid}")])
+    rows.append([InlineKeyboardButton(text=t("← Настройки сайта"), callback_data=f"sset:{sid}")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -116,7 +116,7 @@ async def sset_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
     api = is_api_check(site["url"], site.get("http_method"))
     interval = site.get("check_interval_min") or settings.check_interval_minutes()
     how_often = t(_SIMPLE_INTERVALS.get(interval, "раз в {interval} мин")).format(interval=interval)
-    lines = [f"⚙️ {esc(site_label(site['url']))}\n",
+    lines = [t("⚙️ Настройки сайта: {label}").format(label=esc(site_label(site['url']))) + "\n",
              t("⏱ Проверяю {how_often}.").format(how_often=how_often)]
     if http:
         kw = (site.get("keyword") or "").strip()
@@ -138,7 +138,7 @@ async def sset_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
         rows.append([InlineKeyboardButton(text=t("🔍 Следить за фразой"), callback_data=f"ssp:k:{sid}")])
     # «📸 Как выглядит сайт» is gone: the card shows the page itself.
     if is_web_page(site["url"], site.get("http_method")):
-        rows.append([InlineKeyboardButton(text=t("👥 Скорость у посетителей"), callback_data=f"spd:{sid}")])
+        rows.append([InlineKeyboardButton(text=t("⚡ Скорость у посетителей"), callback_data=f"spd:{sid}")])
     rows.append([InlineKeyboardButton(text=t("🛠 Для продвинутых"), callback_data=f"ssetx:{sid}")])
     rows.append([InlineKeyboardButton(text=t("🗑 Убрать из мониторинга"), callback_data=f"delsite:{sid}")])
     rows.append([InlineKeyboardButton(text=t("← К сайту"), callback_data=f"check_site:{sid}")])
@@ -376,7 +376,7 @@ async def msg_site_keyword(message: Message, state: FSMContext):
     if _is_head(site):
         await state.clear()
         await message.answer(t("📡 Этот сайт проверяется методом HEAD: страница не скачивается, и фразу проверить нельзя. Переключи метод на GET («🛠 Для продвинутых» → «📡 Метод») и задай фразу снова."),
-                             reply_markup=back_button(t("← К настройкам"), f"ssetx:{site['id']}"))
+                             reply_markup=back_button(t("← Для продвинутых"), f"ssetx:{site['id']}"))
         return
     mode = (await state.get_data()).get("kw_mode", "present")
     status = await message.answer(t("⏳ Проверяю страницу — это до 15 секунд…"))

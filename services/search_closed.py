@@ -24,7 +24,7 @@ aiogram here (the scheduler sends the one message, tell_search_reopened)."""
 from datetime import date
 
 from db.database import get_state, set_state
-from utils.clock import now_local
+from utils.clock import day_words, now_local
 from utils.i18n import t
 from utils.text import esc
 from utils.urls import site_label
@@ -82,9 +82,9 @@ async def unmark(site_id: int) -> None:
 
 
 def day(value: str | None) -> str:
-    """'2026-12-01' → '01.12'; '' when unknown."""
+    """'2026-12-01' → «1 дек»; '' when unknown."""
     try:
-        return date.fromisoformat(value or "").strftime("%d.%m")
+        return day_words(date.fromisoformat(value or ""))
     except ValueError:
         return ""
 

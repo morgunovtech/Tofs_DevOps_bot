@@ -77,7 +77,7 @@ async def test_slow_for_visitors_is_said_quietly_and_its_end_too(bot, db, monkey
     assert msg["text"].startswith("🟠 ex.test: медленно у настоящих посетителей") and msg["silent"] is True
     assert "страница появляется за 5.2 с — медленно" in msg["text"]
     assert "посетители Chrome за 28 дней, данные Google" in msg["text"]
-    assert {"↗️ PageSpeed Insights", "👥 Скорость у посетителей"} <= set(buttons(msg["reply_markup"]))
+    assert {"↗️ PageSpeed Insights", "⚡ Скорость у посетителей"} <= set(buttons(msg["reply_markup"]))
     [inc] = await get_active_incidents()
     assert inc["message"] == "у посетителей страница появляется за 5.2 с"
     n = len(bot.sent)
@@ -114,7 +114,7 @@ async def test_speed_screen(bot, db, monkeypatch):
     call = FakeCall(f"spd:{sid}")
     await speed_screen.cb_speed(call)
     text = call.message.texts[-1]
-    assert text.startswith("👥 Скорость у посетителей — ex.test")
+    assert text.startswith("⚡ Скорость у посетителей — ex.test")
     assert "Не подключено" in text and "на сайт ничего ставить не нужно" in text and "<script" not in text
     assert "↗️ PageSpeed Insights" in buttons(call.message.reply_markup)
 

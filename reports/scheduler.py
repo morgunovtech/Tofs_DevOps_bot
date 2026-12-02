@@ -132,7 +132,7 @@ from services.actions import (
 )
 from services.notifier import Priority
 from utils import validate
-from utils.clock import local_tz, now_local, to_local
+from utils.clock import day_words, local_tz, now_local, stamp, to_local
 from utils.i18n import fmt_duration, plural, t
 from utils.net import is_private_target
 from utils.text import (
@@ -351,9 +351,8 @@ async def _remind_long_outage(now: datetime):
 async def _report_own_outage(since: datetime, until: datetime, results: list):
     """ONE message for the whole episode instead of an alert per site."""
     minutes = (until - since).total_seconds() / 60
-    fmt = "%H:%M" if minutes < 20 * 60 else "%d.%m %H:%M"
     lines = [t("⚠️ С {start} до {end} у сервера бота не было сети или не работал DNS: проверить сайты было нельзя, "
-               "тревоги о них я не поднимал.").format(start=to_local(since).strftime(fmt), end=to_local(until).strftime(fmt))]
+               "тревоги о них я не поднимал.").format(start=stamp(since, minutes >= 20 * 60), end=stamp(until, minutes >= 20 * 60))]
     down = [esc(site_label(r.url)) for r in results if not r.ok and not r.transient]
     if down:
         lines.append(t("Сейчас не открываются: {sites}. Если не поднимутся — пришлю обычную тревогу.").format(sites=", ".join(down)))
@@ -558,7 +557,7 @@ async def _record_alert(incident_id: int, alerted: bool):
 
 def _missed_alert_text(inc: dict, label: str | None = None) -> str:
     since = parse_sqlite_utc(inc.get("created_at"))
-    when = t(" с {time}").format(time=to_local(since).strftime("%d.%m %H:%M")) if since else ""
+    when = t(" с {time}").format(time=stamp(since)) if since else ""
     return (f"{humanize.level_icon(inc['severity'])} {esc(incident_line(inc, label))}\n"
             + t("⏳ Тревога об этом не ушла вовремя — проблема открыта{when}. Проверки продолжаются.").format(when=when))
 
@@ -1399,7 +1398,7 @@ def next_run_words(job_id: str) -> str | None:
         return None
     local, today = to_local(when), now_local().date()
     day = (t("сегодня") if local.date() == today else t("завтра") if local.date() == today + timedelta(days=1)
-           else local.strftime("%d.%m"))
+           else day_words(local))
     return t("{day} в {time}").format(day=day, time=f"{local:%H:%M}")
 
 
@@ -1522,7 +1521,7 @@ async def run_visitor_checks():
 def _visitors_keyboard(r):
     return explain_keyboard(r.incident_id,
                             [InlineKeyboardButton(text="↗️ PageSpeed Insights", url=crux.pagespeed_url(r.url))],
-                            [InlineKeyboardButton(text=t("👥 Скорость у посетителей"), callback_data=f"spd:{r.site_id}:a")])
+                            [InlineKeyboardButton(text=t("⚡ Скорость у посетителей"), callback_data=f"spd:{r.site_id}:a")])
 
 
 @_once("index_checks", mark=True)
@@ -2419,10 +2418,9 @@ async def catch_up_after_restart():
 
 async def _report_downtime(start: datetime, end: datetime):
     minutes = (end - start).total_seconds() / 60
-    fmt = "%H:%M" if minutes < 20 * 60 else "%d.%m %H:%M"
     lines = [t("⏸ Меня не было {duration} ({start}–{end}): всё это время я не следил за сайтами и не смог бы "
                "ничего сообщить. Сейчас снова на посту.").format(
-        duration=fmt_duration(minutes), start=to_local(start).strftime(fmt), end=to_local(end).strftime(fmt))]
+        duration=fmt_duration(minutes), start=stamp(start, minutes >= 20 * 60), end=stamp(end, minutes >= 20 * 60))]
     sites = await get_all_sites()
     if sites:
         # The monitor's own verdict (threshold, second opinion), not one more
@@ -2663,7 +2661,7 @@ async def _morning_extras(domain_results, incidents: list[dict]) -> list[str]:
     try:
         disk = await check_disk(auto_cleanup=False)
         icon = "✅" if not disk["over_threshold"] else humanize.level_icon("critical" if disk["pct"] >= DISK_CRITICAL_PCT else "warning")
-        extras.append(t("💾 Диск сервера: {icon} занято {pct}%").format(icon=icon, pct=disk["pct"]))
+        extras.append(t("{icon} Диск сервера: занято {pct}%").format(icon=icon, pct=disk["pct"]))
     except Exception as e:
         logger.warning("Disk stat for morning report failed: %s", e)
     return extras
