@@ -1,16 +1,18 @@
-# Dependabot opens one grouped PR per week with every Python update — both
-# pip-compile pairs in the root: requirements.in → requirements.txt (the bot)
-# and requirements-dev.in → requirements-dev.txt (the CI tools); it finds
-# them by itself and recompiles each lock with its hashes — a weekly PR for
-# the base image and a monthly one for the Actions. CI tests them; the
+# Dependabot opens one grouped PR per week with every patch and minor Python
+# update — both pip-compile pairs in the root: requirements.in →
+# requirements.txt (the bot) and requirements-dev.in → requirements-dev.txt
+# (the CI tools); it finds them by itself and recompiles each lock with its
+# hashes — a weekly PR for the base image and one grouped PR a month for the
+# Actions. A major Python bump comes as a PR of its own. CI tests them; the
 # auto-merge workflow merges patch/minor bumps of the Python libraries and a
 # new build of the same base image (only the digest in FROM changes) once CI
 # is green, and the hosting platform redeploys from main; the CI run on main
 # publishes the new :latest. The bot then reports «🔄 Бот обновился» on its
-# next start when Python or a package changed. A new Python (the image tag
-# changes), the Actions and major bumps wait for a human. A version reaches
-# a PR no sooner than 7 days after its release, a base image build 3 days
-# (cooldown; security updates are not delayed).
+# next start when Python or a package changed (with DEPENDENCY_WATCH on, the
+# default). A new Python (the image tag changes), the Actions and major bumps
+# wait for a human. A version reaches a PR no sooner than 7 days after its
+# release, a base image build 3 days (cooldown; security updates are not
+# delayed).
 version: 2
 updates:
   - package-ecosystem: pip
@@ -25,9 +27,14 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 30
+    # Patch and minor only: the auto-merge workflow merges a PR whose highest
+    # bump is patch or minor, so one major inside the weekly group would hold
+    # every patch and fix next to it until a human comes. A major arrives as
+    # a PR of its own and waits there alone.
     groups:
       python-deps:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
     labels: ["dependencies"]
   # The base image: python:3.14-slim-trixie is rebuilt every few days (Debian
   # security fixes, a Python patch release). The digest in FROM pins one
@@ -45,7 +52,7 @@ updates:
     cooldown:
       default-days: 3
     # 3.14, not 3.15: the lock holds pydantic 2.13, whose pydantic-core has
-    # no 3.15 wheels (the 3.15 bump of 01.11.2026 did not build); aiogram 3.32
+    # no 3.15 wheels (the 3.15 bump of 01.11.2026 did not build); aiogram
     # already allows both Python 3.15 and pydantic 2.14 — drop this once the
     # lock moves to pydantic >= 2.14 and CI tests on 3.15. A PR that moves
     # only the digest (same tag) merges itself after CI — the image is built,
@@ -58,3 +65,9 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # One PR a month for all of them: the Actions wait for a human, and
+    # ungrouped they would fill Dependabot's limit of 5 open PRs and stop
+    # coming while nobody merges.
+    groups:
+      actions:
+        patterns: ["*"]
