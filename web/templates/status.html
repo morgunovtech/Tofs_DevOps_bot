@@ -24,20 +24,23 @@ $ds_css
   *, *::before, *::after { box-sizing: border-box; }
   body {
     margin: 0; background: var(--v4-bg); color: var(--v4-fg);
-    font-family: var(--v4-sans); font-size: 14px; line-height: 1.55; letter-spacing: -0.005em;
+    font-family: var(--v4-sans); font-size: 16px; line-height: 1.6; letter-spacing: -0.005em;
   }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 36px 24px 56px; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 32px 24px 48px; }
   :focus-visible { outline: 2px solid var(--v4-orange); outline-offset: 2px; }
-  /* Uppercase tracked labels: the DS micro-label scale (mono = numbers and meta). */
-  .page-title, .uptime, .incidents th, footer {
-    font-family: var(--v4-mono); font-weight: var(--v4-label-weight); text-transform: uppercase;
-    color: var(--v4-muted);
+  /* One voice (ds/v1/USAGE.md, «Type, space and button states»): 16px text, 14px
+     for a secondary line, ONE caption — sans caps on the --v4-label-* tokens (the
+     page's name, the table head) — and mono only for the uptime figures, 13px,
+     never caps. Gaps are steps of 4 · 8 · 12 · 16 · 24 · 32 · 48. */
+  .page-title, .incidents th {
+    font-size: var(--v4-label-size); line-height: 1.4; letter-spacing: var(--v4-label-tracking);
+    font-weight: var(--v4-label-weight); text-transform: uppercase; color: var(--v4-muted);
   }
-  .page-title { font-size: var(--v4-label-size); letter-spacing: var(--v4-label-tracking); margin: 0 0 12px; }
+  .page-title { margin: 0 0 12px; }
   /* The verdict: a paper block under the page rule, a square status mark before the words.
      No coloured fills — the DS keeps colour for text, lines and marks. */
   .banner {
-    display: flex; align-items: center; gap: 14px; margin: 0 0 24px; padding: 16px 18px;
+    display: flex; align-items: center; gap: 16px; margin: 0 0 24px; padding: 16px;
     border: 1px solid var(--v4-fg); background: var(--v4-paper);
     font-size: 18px; font-weight: 600; letter-spacing: -0.01em;
   }
@@ -48,39 +51,40 @@ $ds_css
   .banner-down { border-color: var(--bad); }
   .banner-warn { border-color: var(--warn); }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
-  .site { background: var(--v4-paper); border: 1px solid var(--v4-line); padding: 14px 16px; margin-bottom: 8px; }
-  .site-head { display: flex; align-items: center; gap: 10px; }
+  .site { background: var(--v4-paper); border: 1px solid var(--v4-line); padding: 16px; margin-bottom: 8px; }
+  .site-head { display: flex; align-items: center; gap: 8px; }
   .dot { width: 8px; height: 8px; flex: none; background: var(--v4-dim); }
   .dot-up { background: var(--ok); }
   .dot-down { background: var(--bad); }
   .dot-warn { background: var(--warn); }
-  .problems { margin-top: 4px; color: var(--warn); font-size: 13px; }
+  .problems { margin-top: 4px; color: var(--warn); font-size: 14px; }
   .site-name { font-weight: 600; overflow-wrap: anywhere; }
-  .site-state { margin-left: auto; color: var(--v4-muted); font-family: var(--v4-mono); font-size: 12px; white-space: nowrap; }
-  .uptime { margin-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--v4-label-size); letter-spacing: 0.04em; }
+  .site-state { margin-left: auto; color: var(--v4-muted); font-size: 14px; white-space: nowrap; }
+  .uptime { margin-top: 8px; display: flex; gap: 4px 16px; flex-wrap: wrap; color: var(--v4-muted); font-family: var(--v4-mono); font-size: 13px; letter-spacing: 0; }
   .good { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   .na { color: var(--v4-dim); }
-  h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; margin: 32px 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--v4-fg); }
-  .incidents { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--v4-paper); border: 1px solid var(--v4-line); }
+  h2 { font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -0.015em; margin: 48px 0 24px; padding-bottom: 12px; border-bottom: 1px solid var(--v4-fg); }
+  .incidents { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--v4-paper); border: 1px solid var(--v4-line); }
   .incidents th, .incidents td { text-align: left; padding: 8px 12px; vertical-align: top; border-bottom: 1px solid var(--v4-line-soft); }
   .incidents tr:last-child td { border-bottom: none; }
-  .incidents th { font-size: var(--v4-label-xs-size); letter-spacing: var(--v4-label-xs-tracking); border-bottom-color: var(--v4-line); }
+  .incidents th { border-bottom-color: var(--v4-line); }
+  .incidents td:nth-child(-n+2) { white-space: nowrap; }   /* a duration and a date stay on one line */
   .inc-open { color: var(--bad); font-weight: 600; }
   footer {
-    margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--v4-line);
-    display: flex; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap;
-    font-size: var(--v4-label-xs-size); letter-spacing: var(--v4-label-xs-tracking);
+    margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--v4-line);
+    display: flex; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap;
+    color: var(--v4-muted); font-size: 14px;
   }
   /* A phone: incidents as a list, the duration column first — no sideways scroll;
      a long state (degraded · 120 ms) goes under the name, not beside it. */
   @media (max-width: 560px) {
-    .wrap { padding: 20px 16px 32px; }
-    .banner { font-size: 16px; padding: 14px; }
+    .wrap { padding: 16px 16px 32px; }
+    h2 { font-size: 20px; }
     .site-head { flex-wrap: wrap; }
-    .site-state { margin-left: 18px; white-space: normal; width: 100%; }
+    .site-state { margin-left: 16px; white-space: normal; width: 100%; }
     .incidents, .incidents tbody, .incidents tr, .incidents td { display: block; width: auto; }
     .incidents thead { display: none; }
-    .incidents td { border: none; padding: 2px 12px; overflow-wrap: anywhere; }
+    .incidents td { border: none; padding: 0 12px; overflow-wrap: anywhere; }
     .incidents tr { padding: 8px 0; border-bottom: 1px solid var(--v4-line-soft); }
     .incidents tr:last-child { border-bottom: none; }
   }
