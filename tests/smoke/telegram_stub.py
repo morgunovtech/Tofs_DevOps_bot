@@ -15,8 +15,15 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# getMe as Telegram answers it since Bot API 10.5 (BotFullInfo): every Boolean is
+# always there, none is optional — aiogram 3.34 refuses an answer without one.
+# A bot with everything switched off.
 ME = {"id": 123456, "is_bot": True, "first_name": "CI", "username": "ci_smoke_bot",
-      "can_join_groups": False, "can_read_all_group_messages": False, "supports_inline_queries": False}
+      "can_join_groups": False, "can_read_all_group_messages": False, "supports_guest_queries": False,
+      "supports_inline_queries": False, "needs_inline_query_location": False,
+      "can_connect_to_business": False, "has_main_web_app": False, "has_topics_enabled": False,
+      "allows_users_to_create_topics": False, "has_topic_sidebar": False, "can_manage_bots": False,
+      "supports_join_request_queries": False}
 LONG_POLL_SEC = 5          # shorter than the bot's own getUpdates timeout: a stop never waits for it
 
 
@@ -41,13 +48,9 @@ def make_handler(token: str) -> type[BaseHTTPRequestHandler]:
                 return
             method = self.path[len(prefix):].split("?")[0]
             print(f"stub: {method}", flush=True)                 # the token never reaches the log
-            if method == "getMe":
-                self._answer(200, {"ok": True, "result": ME})
-            elif method == "getUpdates":
+            if method == "getUpdates":
                 time.sleep(LONG_POLL_SEC)
-                self._answer(200, {"ok": True, "result": []})
-            else:
-                self._answer(200, {"ok": True, "result": True})
+            self._answer(200, {"ok": True, "result": {"getMe": ME, "getUpdates": []}.get(method, True)})
 
         do_GET = do_POST
 
