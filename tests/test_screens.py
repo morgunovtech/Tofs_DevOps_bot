@@ -398,8 +398,8 @@ def test_seo_headline_asserts_only_what_was_measured():
     assert "✅ Сайт открыт для поисковиков и ИИ-ассистентов, помех нет." in clean
     assert "без JavaScript видно 500 символов" in clean and "🤖" not in clean   # a fact → caption, no icon
     assert "знают только Google и Яндекс" in clean and "📇" not in clean
-    assert "остальное (🟠) не шлю" not in clean                         # nothing 🟠 here: nothing to promise
-    assert "подключи Search Console" not in clean                      # the button below says it
+    # nothing 🟠 here: nothing to promise; the button below says «подключи»
+    assert "остальное (🟠) не шлю" not in clean and "подключи Search Console" not in clean
 
     fresh = {"verdict": "PASS", "coverage": "Submitted and indexed", "last_crawl": "2026-09-20T10:00:00Z", "at": NOW}
     text = seo.seo_text(url, _snap(google=fresh), google_on=True)
@@ -413,13 +413,13 @@ def test_seo_headline_asserts_only_what_was_measured():
 
     old = dict(gone, at=(datetime.now(UTC) - timedelta(days=4)).isoformat(timespec="seconds"))
     text = seo.seo_text(url, _snap(google=old), google_on=True)
-    assert "✅ Сайт открыт" in text                                  # old data is dated, not asserted
+    assert "✅ Сайт открыт" in text and "свежих нет" in text         # old data is dated, not asserted
     assert f"📇 Google: по данным на {search_closed.day((datetime.now(UTC) - timedelta(days=4)).date().isoformat())} главная не была в индексе 🔴" in text
-    assert "свежих нет" in text
 
     text = seo.seo_text(url, _snap(), google_on=True, yandex_on=True)
-    assert "📇 Google: подключён, данные появятся после утренней проверки" in text
-    assert "📇 Яндекс: подключён, данные появятся" in text
+    assert "📇 Google: подключён, данные появятся после утренней проверки" in text and "📇 Яндекс: подключён, данные появятся" in text
+    # a refused token gives no data «after the morning check»: the reason is said instead (until 3.17.1 the promise stood)
+    assert "⚠️ Яндекс.Вебмастер: не смог получить данные — токен не принят (HTTP 403)" in seo.seo_text(url, _snap(), yandex_on="токен не принят (HTTP 403)")
 
     yx = {"searchable_pages": 0, "sqi": 0, "alert_problems": {"FATAL": 1}, "at": NOW}
     text = seo.seo_text(url, _snap(yandex=yx), yandex_on=True)

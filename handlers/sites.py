@@ -326,7 +326,7 @@ async def card_parts(site: dict) -> tuple[list[list[str]], list[tuple[str, list[
         if page:
             access += _pages_lines(st.get("deep"))
             access += _links_lines(st.get("links"))
-            search += _seo_lines(st, cf_pending=await seo_screen.cloudflare_check_pending(site["id"], st))
+            search += _seo_lines(st, cf_pending=await seo_screen.cloudflare_check_pending(site["id"], st), on=await seo_screen.index_status.engines())
     access += await speed_lines(site)
 
     problems: list[list[str]] = []
@@ -524,10 +524,11 @@ def _links_lines(links: dict | None) -> list[str]:
     return lines
 
 
-def _seo_lines(st: dict, cf_pending: bool = False) -> list[str]:
+def _seo_lines(st: dict, cf_pending: bool = False, on: tuple = ()) -> list[str]:
     """Search and AI in full: the verdict, the index when Google or Yandex
     is connected, and each kind of finding by name. cf_pending: a Cloudflare
-    site whose access for AI the audit cannot see (said until opened once)."""
+    site whose access for AI the audit cannot see (said until opened once). on: index_status.engines()
+    — Google and Yandex, connected or the reason a refused token gives nothing."""
     seo = st.get("seo")
     if not seo:
         return []
@@ -542,7 +543,7 @@ def _seo_lines(st: dict, cf_pending: bool = False) -> list[str]:
     lines = [verdict]
     if closed and seo.get("status") == "warning":
         lines.append(t("    От поисковиков закрыт нарочно — ты так решил"))
-    idx, _ = seo_screen.index_lines(st, gsc.available(), yandex_webmaster.available(), bing.available(), closed=closed)
+    idx, _ = seo_screen.index_lines(st, *(on or (gsc.available(), yandex_webmaster.available())), bing.available(), closed=closed)
     lines += [f"    {line}" for line in idx]
     if cf_pending:
         lines.append(t("    Пускает ли Cloudflare ИИ-ассистентов, снаружи не видно: настоящих ботов он узнаёт по адресу. Где посмотреть — кнопка ниже."))

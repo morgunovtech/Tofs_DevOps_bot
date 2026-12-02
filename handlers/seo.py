@@ -18,7 +18,7 @@ from handlers.common import STALE_TAP, ack, render, site_by_cb, with_running_bar
 from monitors.base import SeoProblem
 from monitors.seo_checker import check_all_seo, incident_message
 from reports.scheduler import tell_search_reopened
-from services import bing, gsc, index_status, notifier, search_closed, seo_fixes, sitestatus, yandex_webmaster
+from services import bing, index_status, notifier, search_closed, seo_fixes, sitestatus
 from services import hosting as hosting_svc
 from services.actions import closed_on_purpose_button, seo_fix_keyboard
 from services.humanize import level_icon
@@ -57,10 +57,12 @@ def _hindrances(n: int) -> str:
     return f"{n} {plural(n, "помеха", "помехи", "помех")}"
 
 
-def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = False,
+def index_lines(snap: dict, google_on: bool | str, yandex_on: bool | str, bing_on: bool = False,
                 closed: bool = False) -> tuple[list[str], list[str]]:
     """(lines about the index, engines that say the site is NOT there).
     Says only what a fresh answer says; old data is dated, not asserted.
+    google_on, yandex_on: index_status.engines() — connected, or the reason
+    the service gives nothing (a refused token).
     closed: the owner closed the site from search on purpose — «not in the
     index» is what they asked for, a fact without a level."""
     lines, absent = [], []
@@ -68,7 +70,7 @@ def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = Fa
     g = snap.get("google") if google_on else None
     if google_on:
         if not g:
-            lines.append(t("📇 Google: подключён, данные появятся после утренней проверки"))
+            lines.append(t("⚠️ Google Search Console: не смог получить данные — {why}").format(why=esc(google_on)) if isinstance(google_on, str) else t("📇 Google: подключён, данные появятся после утренней проверки"))
         else:
             indexed = g.get("verdict") == "PASS"
             crawl = index_status.fmt_day(g.get("last_crawl"))
@@ -89,18 +91,15 @@ def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = Fa
             if not index_status.is_stale(g) and index_status.canonical_differs(g):
                 lines.append(t("📇 Google: главной копией считает {google}, а страница называет {user} 🟠").format(
                     google=esc(g["google_canonical"]), user=esc(g["user_canonical"])))
-            rich = g.get("rich_issues") or []
-            if rich and not index_status.is_stale(g):
+            if (rich := g.get("rich_issues") or []) and not index_status.is_stale(g):
                 lines.append(t("📇 Google: в разметке страницы {words} ({types}) 🟠").format(
                     words=index_status.rich_count_words(rich), types=esc(index_status.rich_types(rich))))
     y = snap.get("yandex") if yandex_on else None
     if yandex_on:
         if not y:
-            lines.append(t("📇 Яндекс: подключён, данные появятся после утренней проверки"))
+            lines.append(t("⚠️ Яндекс.Вебмастер: не смог получить данные — {why}").format(why=esc(yandex_on)) if isinstance(yandex_on, str) else t("📇 Яндекс: подключён, данные появятся после утренней проверки"))
         else:
-            chunk = []
-            pages = y.get("searchable_pages")
-            stale = index_status.is_stale(y)
+            chunk, pages, stale = [], y.get("searchable_pages"), index_status.is_stale(y)
             if pages is not None:
                 if pages > 0:
                     chunk.append(t("{pages} стр. в поиске").format(pages=pages))
@@ -112,8 +111,7 @@ def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = Fa
                         absent.append(t("Яндекс"))
             if y.get("sqi") is not None:
                 chunk.append(t("ИКС {sqi}").format(sqi=y['sqi']))
-            problems = y.get("alert_problems") or {}
-            if problems:
+            if problems := y.get("alert_problems") or {}:
                 n = index_status.yandex_problem_count(problems)
                 words = plural(n, 'проблема', 'проблемы', 'проблем')
                 if closed:      # «closed to the robot» is one of them, and the summary does not say which
@@ -208,7 +206,7 @@ def headline(seo: dict, groups: list[tuple[str, str, list[str]]], absent: list[s
     return t("✅ Сайт открыт для поисковиков и ИИ-ассистентов, помех нет.")
 
 
-def seo_text(url: str, snap: dict, *, google_on: bool = False, yandex_on: bool = False) -> str:
+def seo_text(url: str, snap: dict, *, google_on: bool | str = False, yandex_on: bool | str = False) -> str:
     """Pure: the audit screen from the site snapshot. Messages may contain
     raw tags («нет <title>») and are escaped here."""
     label = esc(site_label(url))
@@ -310,7 +308,7 @@ def fix_keyboard(site_id: int, url: str, code: str, hosting: str | None) -> Inli
 
 async def show_seo(call: CallbackQuery, site: dict):
     snap = await sitestatus.get(site["id"])
-    google_on, yandex_on = gsc.available(), yandex_webmaster.available()
+    google_on, yandex_on = await index_status.engines()
     await render(call, seo_text(site["url"], snap, google_on=google_on, yandex_on=yandex_on),
                  seo_keyboard(site["id"], snap.get("seo") or {}, google_on=google_on, yandex_on=yandex_on,
                               hosting=snap.get("hosting")))

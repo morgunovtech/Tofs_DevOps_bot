@@ -8,7 +8,7 @@ also keeps Google's remarks on the page's structured data (rich results)."""
 
 from datetime import datetime
 
-from services import gsc, sitestatus, yandex_webmaster
+from services import gsc, integrations, sitestatus, yandex_webmaster
 from utils.clock import day_words, to_local
 from utils.i18n import plural, t
 from utils.urls import short_host
@@ -44,6 +44,16 @@ async def refresh(site_id: int, url: str, yx_summaries=_UNSET) -> tuple[dict | N
                       "alert_problems": s.get("alert_problems") or {}}
             await sitestatus.update(site_id, "yandex", **yandex)
     return google, yandex
+
+
+async def engines() -> list[bool | str]:
+    """[Google, Yandex] for a screen: False — not connected, True — connected,
+    text — connected and gives nothing: the reason of its health record once
+    it is worth saying (integrations.is_broken — a refused token, a day of
+    failures). Until 3.16.1 a screen promised such a service's data «after
+    the morning check»."""
+    return [on and (t(h.get("reason") or "не ответил") if integrations.is_broken(h := await integrations.health(name)) else True)
+            for name, on in (("gsc", gsc.available()), ("yandex", yandex_webmaster.available()))]
 
 
 # Search Console's coverage states (URL Inspection «coverageState»), in the
