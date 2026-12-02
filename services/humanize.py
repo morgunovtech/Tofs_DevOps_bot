@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from utils.geo import region_words
 from utils.i18n import fmt_duration, language, plural, t
 
 # ── Levels: the one dictionary behind every icon the bot draws ──────────────
@@ -123,7 +124,18 @@ def _seo_summary_phrase(m: re.Match) -> Phrase:
             {"n": n, "obstacles": plural(n, "помеха", "помехи", "помех"), "example": t(m.group(2))})
 
 
+def _reach_phrase(m: re.Match) -> Phrase:
+    """«не открывается из: ru 0/3, kz 0/1» (monitors.reach) → «не открывается
+    из России (0 из 3 точек) и из Казахстана (0 из 1)»."""
+    parts = [t("{where} ({opened} из {asked} {points})").format(
+        where=region_words(country), opened=opened, asked=asked,
+        points=plural(int(asked), "точки", "точек", "точек"))
+        for country, opened, asked in re.findall(r"([a-z]{2}) (\d+)/(\d+)", m.group(1))]
+    return "не открывается {where}", {"where": t(" и ").join(parts)}
+
+
 _RULES: list[tuple[re.Pattern, Callable[[re.Match], Phrase]]] = [
+    (re.compile(r"^не открывается из: (.+)$"), _reach_phrase),
     # A keyword verdict carries the site's own text («Connection refused» on a
     # PHP error page): with or without «Bad content: » it is never re-read.
     (re.compile(r"^(?:Bad content: )?(на странице|в ответе) (стоп-фраза|нет фразы) «(.*)»$", re.S),
@@ -354,6 +366,17 @@ EXPLANATIONS: dict[str, Explanation] = {
                ("Открыть перечисленные страницы в браузере.",
                 "Посмотреть логи хостинга за последний час.",
                 "Откатить последний деплой, если ошибки появились после него.")),
+    "reach": _E("reach",
+                "У меня сайт открывается, а с серверов в этой стране — нет: посетители оттуда, скорее всего, "
+                "видят ошибку или бесконечную загрузку.",
+                "адрес сайта, его хостинга или CDN в этой стране недоступен — блокировка, сбой маршрута у "
+                "хостинга или защита, которая не пускает запросы оттуда",
+                ("Попросить кого-нибудь в этой стране открыть сайт с домашнего и с мобильного интернета: мои "
+                 "точки проверки стоят в дата-центрах.",
+                 "Проверить, нет ли домена или IP-адреса хостинга в реестре блокировок этой страны.",
+                 "Если закрыт адрес хостинга или CDN, а не сам сайт, — сменить IP-адрес, хостинг или CDN.",
+                 "Если на сайте стоит защита от ботов или фильтр по странам — посмотреть в её журнале, не она "
+                 "ли отказывает.")),
     "seo_critical": _E("seo_critical",
                        "Сайт исчезает из Google и Яндекса: страницы перестанут находиться в поиске.",
                        "в код попал запрет индексации (noindex) или robots.txt закрыл сайт от поисковиков — "
@@ -491,7 +514,7 @@ def classify(check_type: str, message: str | None) -> str:
         # for noindex/robots, «N помех в поиске, напр.: …» for the rest.
         return "seo_critical" if "закрыт от поиска" in msg else "seo_warning"
     return {"performance": "slow", "links": "links", "deep": "deep", "mail": "mail_down",
-            "mail_auth": "mail_auth", "exposed": "exposed", "security": "security",
+            "mail_auth": "mail_auth", "exposed": "exposed", "security": "security", "reach": "reach",
             "visitors": "visitors"}.get(check_type, "unknown")
 
 
@@ -539,6 +562,8 @@ def incident_headline(check_type: str, message: str | None, label: str, page: bo
         return f"{label} {what}" if key.startswith("открывается") else t("{label} медленно отвечает").format(label=label)
     if check_type in ("ssl", "domain", "links", "deep"):
         return f"{label}: {what}"
+    if check_type == "reach":
+        return f"{label} {what}"
     if check_type == "seo":
         # «2 помехи в поиске, напр.: Нет карты сайта» → «нет карты сайта и ещё
         # 1 помеха»: what is wrong first, the count after, no «напр.».

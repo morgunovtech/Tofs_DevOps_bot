@@ -69,7 +69,7 @@ _TEXTS = {
             "ssl": "Проблема с SSL-сертификатом", "domain": "Проблема с доменом",
             "links": "Битые ссылки", "deep": "Ошибки на части страниц",
             "seo": "Проблема с индексацией", "mail": "Почта не принимала письма",
-            "visitors": "Медленно у посетителей",
+            "visitors": "Медленно у посетителей", "reach": "Не открывается в части стран",
         },
         "state": {
             "down": "недоступен", "checking": "перепроверяю", "degraded": "работает с проблемами",
@@ -97,7 +97,7 @@ _TEXTS = {
             "ssl": "SSL certificate problem", "domain": "Domain problem",
             "links": "Broken links", "deep": "Errors on some pages",
             "seo": "Search indexing problem", "mail": "Mail was not accepted",
-            "visitors": "Slow for visitors",
+            "visitors": "Slow for visitors", "reach": "Unreachable in some countries",
         },
         "state": {
             "down": "down", "checking": "re-checking", "degraded": "degraded",

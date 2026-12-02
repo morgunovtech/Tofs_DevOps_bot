@@ -111,6 +111,8 @@ ITEMS: tuple[Item, ...] = (
          ("SECOND_OPINION",), integrations.second_opinion_enabled, _on_off),
     Item("region_speed", "скорость из региона", VANTAGE, ("int:region_speed",), ("REGION_SPEED",),
          integrations.region_speed_enabled, _on_off),
+    Item("audience", "страны аудитории", VANTAGE, ("int:audience",), ("AUDIENCE_COUNTRIES",),
+         lambda: list(integrations.audience_countries()), lambda codes: ", ".join(codes).upper() or t("не выбраны")),
     Item("weekly_backup", "копия базы по воскресеньям", BACKUP, ("cfg:weekly_backup",), (),
          settings.weekly_backup, _on_off),
     Item("status_page", "статус-страница", STATUS, ("cfg:status_page",), ("STATUS_PAGE",),

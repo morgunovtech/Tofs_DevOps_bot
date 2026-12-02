@@ -279,6 +279,9 @@ class Config:
     # Every 6 hours the address of each site goes to check-host.net for the
     # «из России, 0.8 с» line of the card. Its own opt-in, off by default.
     region_speed: bool = _bool("REGION_SPEED", "0")
+    # «Доступность из стран аудитории» (monitors/reach.py): check-host country
+    # codes, e.g. ru,kz. Empty — the check is off and nothing is sent.
+    audience_countries: tuple[str, ...] = field(default_factory=lambda: tuple(_csv("AUDIENCE_COUNTRIES")))
 
     # ── Deep 5xx probe (sitemap sampling) ────────────────────────────────────
     deep_check_sample: int = _int("DEEP_CHECK_SAMPLE", 10, *validate.DEEP_SAMPLE)
