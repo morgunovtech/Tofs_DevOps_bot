@@ -115,7 +115,11 @@ def index_lines(snap: dict, google_on: bool, yandex_on: bool, bing_on: bool = Fa
             problems = y.get("alert_problems") or {}
             if problems:
                 n = index_status.yandex_problem_count(problems)
-                chunk.append(t("{icon} {n} {words} в Вебмастере").format(icon=level_icon(index_status.yandex_problem_level(problems)), n=n, words=plural(n, 'проблема', 'проблемы', 'проблем')))
+                words = plural(n, 'проблема', 'проблемы', 'проблем')
+                if closed:      # «closed to the robot» is one of them, and the summary does not say which
+                    chunk.append(t("{n} {words} в Вебмастере").format(n=n, words=words))
+                else:
+                    chunk.append(t("{icon} {n} {words} в Вебмастере").format(icon=level_icon(index_status.yandex_problem_level(problems)), n=n, words=words))
             if chunk:
                 prefix = t("по данным на {fmt_day}: ").format(fmt_day=index_status.fmt_day(y.get('at'))) if stale else ""
                 lines.append(t("📇 Яндекс: ") + prefix + ", ".join(chunk))
@@ -451,11 +455,22 @@ async def cb_seo_closed(call: CallbackQuery):
         return
     on_purpose = parts[2] == "1"
     seo = (await sitestatus.get(site["id"])).get("seo") or {}
-    if (on_purpose and not seo.get("closed") and seo.get("status") in ("ok", "warning") and not seo.get("incomplete")
-            and not search_closed.is_blocked(seo.get("problems") or [])):
-        # An old alert after the block went: the next audit would only take the choice back.
-        await ack(call, t("Последняя проверка видит сайт открытым для поиска — запрета нет."), show_alert=True)
-        return
+    if on_purpose and not seo.get("closed") and not search_closed.is_blocked(seo.get("problems") or []):
+        # An old alert. The last audit saw the site open: the next one would
+        # only take the choice back. Or it did not reach the site (down, no
+        # audit yet): then the ban counts while its 🔴 finding is still
+        # open — without one nothing says the site is closed, and the next
+        # full audit would answer «снова открыт» about a choice that never
+        # applied (3.14.2).
+        seen_open = seo.get("status") in ("ok", "warning") and not seo.get("incomplete")
+        inc = None if seen_open else await get_open_incident(site["id"], "seo")
+        if seen_open:
+            await ack(call, t("Последняя проверка видит сайт открытым для поиска — запрета нет."), show_alert=True)
+            return
+        if not inc or inc.get("severity") != "critical":
+            await ack(call, t("Последняя проверка не дошла до сайта, запрета я не видел. Открой «🔎 Поиск и ИИ» и "
+                              "нажми «🔄 Проверить снова»."), show_alert=True)
+            return
     if not await ack(call, t("Понял: закрыт нарочно") if on_purpose else t("Снова слежу, чтобы сайт был в поиске")):
         await call.message.answer(t(STALE_TAP))
         return

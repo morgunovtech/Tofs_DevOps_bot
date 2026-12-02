@@ -646,6 +646,7 @@ STRINGS: dict[str, str] = {
     "в поиске 0 страниц 🔴": "0 pages in search 🔴",
     "Яндекс": "Yandex",
     "{icon} {n} {words} в Вебмастере": "{icon} {n} {words} in Webmaster",
+    "{n} {words} в Вебмастере": "{n} {words} in Webmaster",
     "по данным на {fmt_day}: ": "as of {fmt_day}: ",
     "📇 Яндекс: ": "📇 Yandex: ",
     "⏳ Аудита ещё не было — нажми «🔄 Проверить снова».": "⏳ No audit yet — tap «🔄 Check again».",
@@ -1568,6 +1569,8 @@ STRINGS: dict[str, str] = {
     "Кнопка устарела — открой «🔎 Поиск и ИИ» заново": "The button is outdated — open «🔎 Search and AI» again",
     "Последняя проверка видит сайт открытым для поиска — запрета нет.":
         "The last check sees the site open to search — there is no ban.",
+    "Последняя проверка не дошла до сайта, запрета я не видел. Открой «🔎 Поиск и ИИ» и нажми «🔄 Проверить снова».":
+        "The last check did not reach the site, and I saw no ban. Open «🔎 Search and AI» and press «🔄 Check again».",
     "Понял: закрыт нарочно": "Got it: closed on purpose",
     "Снова слежу, чтобы сайт был в поиске": "Watching again that the site is in search",
     "🙈 Понял: {label} закрыт от поиска нарочно. Больше не напоминаю — ни тревогой, ни в утренней сводке; "
