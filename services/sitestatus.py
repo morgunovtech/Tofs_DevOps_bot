@@ -16,6 +16,7 @@ not, because an observation is an observation.
                 "rich_issues": [{"type", "message", "severity"}], "at"},     # Search Console: is the homepage indexed, remarks on its structured data
      "yandex": {"searchable_pages", "sqi", "alert_problems", "at"},
      "region": {"ms", "name", "at"},          # response time from the audience's region
+     "reach": {"seen": {"ru": [opened, answered]}, "at"},   # does it open in the audience's countries
      "hosting": "cloudflare"}
 """
 

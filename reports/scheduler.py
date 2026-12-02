@@ -48,7 +48,7 @@ from db.database import (
     set_state,
     shareable_copy,
 )
-from monitors import netcheck, region
+from monitors import netcheck, reach, region
 from monitors.availability import CONSECUTIVE_FAILURE_THRESHOLD, check_all, check_availability
 from monitors.base import CheckResult
 from monitors.deep_checker import check_all_deep
@@ -78,6 +78,7 @@ from reports.formatter import (
     format_links_report,
     format_mail_alert,
     format_mail_recovery,
+    format_reach_alert,
     format_recovery_alert,
     format_security_alert,
     format_security_recovery,
@@ -133,6 +134,7 @@ from services.actions import (
 from services.notifier import Priority
 from utils import validate
 from utils.clock import local_tz, now_local, to_local
+from utils.geo import region_words
 from utils.i18n import fmt_duration, plural, t
 from utils.net import is_private_target
 from utils.text import (
@@ -1426,6 +1428,26 @@ async def run_region_checks():
             if measured:
                 await sitestatus.update(site["id"], "region", ms=measured[0], name=measured[1])
             await asyncio.sleep(REGION_PAUSE)
+
+
+@_alerts_on("reach")
+async def run_reach_checks():
+    """Every 30 minutes: does each site open in the countries the owner's
+    visitors live in (monitors/reach.py). Off until a country is picked —
+    «🌍 Страны аудитории» or AUDIENCE_COUNTRIES; with none, findings left
+    from when it was on are closed quietly. 🔴: it rings."""
+    countries = integrations.audience_countries()
+    urls = await get_active_page_urls() if countries else []
+    await close_inapplicable(("reach",), urls)
+    if not urls:
+        return
+    await _notify_transitions(
+        await reach.check_all_reach(urls, countries), format_reach_alert,
+        lambda r: t("✅ {label} снова открывается {where}.").format(
+            label=esc(site_label(r.url)),
+            where=t(" и ").join(region_words(c) for c, _, _ in reach.countries_in(
+                (r.resolved_incident or {}).get("message")))),
+        priority=_by_level)
 
 
 async def _registrar_of(host: str) -> str | None:
@@ -3058,6 +3080,7 @@ def setup_scheduler() -> AsyncIOScheduler:
     # Watchers.
     job(run_heartbeat_watch, lambda: IntervalTrigger(minutes=10, timezone=UTC), "heartbeat_watch")
     job(run_host_checks, lambda: IntervalTrigger(minutes=30, timezone=UTC), "host_checks")
+    job(run_reach_checks, lambda: IntervalTrigger(minutes=30, timezone=UTC), "reach_checks")
     job(run_container_watch, lambda: IntervalTrigger(minutes=10, timezone=UTC), "container_watch")
     job(run_escalation_watch, lambda: IntervalTrigger(minutes=5, timezone=UTC), "escalation_watch")
     job(run_self_heartbeat, lambda: IntervalTrigger(minutes=5, timezone=UTC), "self_heartbeat")

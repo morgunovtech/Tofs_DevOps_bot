@@ -4,6 +4,29 @@ the Russian source string, byte for byte."""
 from __future__ import annotations
 
 STRINGS: dict[str, str] = {
+    # ── monitors/reach.py: does the site open in the audience's countries ──
+    "не открывается {where}": "does not open {where}",
+    "{where} ({opened} из {asked} {points})": "{where} ({opened} of {asked} {points})",
+    "У меня сайт открывается, а с серверов в этой стране — нет: посетители оттуда, скорее всего, "
+    "видят ошибку или бесконечную загрузку.":
+        "The site opens for me but not from the servers in this country: visitors there most likely see "
+        "an error or a page that never loads.",
+    "адрес сайта, его хостинга или CDN в этой стране недоступен — блокировка, сбой маршрута у "
+    "хостинга или защита, которая не пускает запросы оттуда":
+        "the address of the site, its hosting or its CDN cannot be reached in this country — a block, a "
+        "routing failure at the hosting, or a protection that refuses requests from there",
+    "Попросить кого-нибудь в этой стране открыть сайт с домашнего и с мобильного интернета: мои "
+    "точки проверки стоят в дата-центрах.":
+        "Ask someone in this country to open the site on home and on mobile internet: my check nodes "
+        "stand in data centres.",
+    "Проверить, нет ли домена или IP-адреса хостинга в реестре блокировок этой страны.":
+        "Check whether the domain or the hosting's IP address is on this country's blocking register.",
+    "Если закрыт адрес хостинга или CDN, а не сам сайт, — сменить IP-адрес, хостинг или CDN.":
+        "If the address of the hosting or the CDN is blocked, not the site itself, change the IP address, "
+        "the hosting or the CDN.",
+    "Если на сайте стоит защита от ботов или фильтр по странам — посмотреть в её журнале, не она "
+    "ли отказывает.":
+        "If the site has bot protection or a country filter, look in its log whether it is the one refusing.",
     # ── services/humanize.py: words ─────────────────────────────────────────
     "{seconds} с": "{seconds} s",
     "нет данных": "no data",
@@ -683,6 +706,7 @@ STRINGS: dict[str, str] = {
 
 # Russian singular → (English singular, English plural).
 PLURALS: dict[str, tuple[str, str]] = {
+    "точки": ("node", "nodes"),
     "уязвимость": ("vulnerability", "vulnerabilities"),
     "вспомогательный пакет": ("helper package", "helper packages"),
     "репозиторий": ("repository", "repositories"),

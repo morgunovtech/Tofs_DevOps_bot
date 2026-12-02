@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 KEYS = ("yandex_token", "bing_key", "gsc_property", "gsc_key", "deploy_hooks",
         "cf_api_token", "cf_zone_id", "cf_zone_name", "second_opinion", "self_heartbeat_url",
         "status_page_slug", "github_token", "github_owner", "crux_key",
-        "auto_redeploy", "auto_restart", "auto_cleanup", "region_speed")
+        "auto_redeploy", "auto_restart", "auto_cleanup", "region_speed", "audience")
 _values: dict[str, str] = {}
 _off: set[str] = set()      # switched off in the chat while .env still has a value
 
@@ -311,6 +311,19 @@ def region_speed_enabled() -> bool:
     return config.region_speed
 
 
+AUDIENCE_MAX = 5
+
+
+def audience_countries() -> tuple[str, ...]:
+    """The countries the sites must open from (check-host codes) — «🌍 Страны
+    аудитории» in the chat, else AUDIENCE_COUNTRIES; «off» in the chat means
+    none whatever .env says. Empty: the reach check is off, nothing is sent."""
+    raw = _values.get("audience")
+    codes = config.audience_countries if raw is None else ([] if raw == "off" else raw.split(","))
+    seen = dict.fromkeys(c.strip().lower() for c in codes)
+    return tuple(c for c in seen if len(c) == 2 and c.isalpha())[:AUDIENCE_MAX]
+
+
 # ── Rules for a value that arrives without its wizard (the JSON import) ──────
 
 def _like(pattern: str, flags: int = 0) -> Callable[[object], bool]:
@@ -349,6 +362,7 @@ RULES: dict[str, Callable[[object], bool]] = {
     "auto_restart": lambda v: v in ("on", "off"),
     "auto_cleanup": lambda v: v in ("on", "off"),
     "region_speed": lambda v: v in ("on", "off"),
+    "audience": _like(r"off|[a-z]{2}(?:,[a-z]{2}){0,4}"),
 }
 
 
