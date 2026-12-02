@@ -8,7 +8,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from handlers.common import ack, render
 from services import notifier
-from utils.clock import to_local
+from utils.clock import stamp
 from utils.i18n import t
 from utils.parse import parse_duration
 
@@ -28,7 +28,7 @@ async def _mute(arg: str) -> str | None:
     if not duration:
         return None
     deadline = await notifier.set_mute(duration)
-    return (t("🔕 Молчу до {time}.\n{what_rings_through_mute}\nСнова писать обо всём: /unmute").format(time=to_local(deadline).strftime('%d.%m %H:%M'), what_rings_through_mute=notifier.what_rings_through_mute()))
+    return (t("🔕 Молчу до {time}.\n{what_rings_through_mute}").format(time=stamp(deadline), what_rings_through_mute=notifier.what_rings_through_mute()))
 
 
 @router.message(Command("mute"))
@@ -52,7 +52,7 @@ def _mute_menu() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text=t("1 день"), callback_data="mute:1d"),
          InlineKeyboardButton(text=t("3 дня"), callback_data="mute:3d"),
          InlineKeyboardButton(text=t("7 дней"), callback_data="mute:7d")],
-        [InlineKeyboardButton(text=t("🔔 Снять тишину"), callback_data="mute:off")],
+        [InlineKeyboardButton(text=t("🔔 Снова писать"), callback_data="mute:off")],
         _back()])
 
 
@@ -60,16 +60,14 @@ def _mute_menu() -> InlineKeyboardMarkup:
 async def cb_mute_menu(call: CallbackQuery):
     await ack(call)
     deadline = await notifier.mute_until()
-    status = (t("🔕 Сейчас приглушено до {time}").format(time=to_local(deadline).strftime('%d.%m %H:%M')) + "\n\n"
+    status = (t("🔕 Молчу до {time}").format(time=stamp(deadline)) + "\n\n"
               if deadline else "")
     await render(call, t("{status}На сколько замолчать?\n{what_rings_through_mute}").format(status=status, what_rings_through_mute=notifier.what_rings_through_mute()), _mute_menu())
 
 
 def _back() -> list[InlineKeyboardButton]:
-    """The way back: the silence screen this one belongs to, and home — the
-    main screen has its own «🔕 Помолчать…» button."""
-    return [InlineKeyboardButton(text=t("← Тишина"), callback_data="menu_quiet"),
-            InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]
+    """The way back is home: «🔕 Помолчать…» lives on the main screen only."""
+    return [InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]
 
 
 @router.callback_query(F.data.startswith("mute:"))
@@ -86,4 +84,4 @@ async def cb_mute_pick(call: CallbackQuery):
         await render(call, t("Не понял длительность."), InlineKeyboardMarkup(inline_keyboard=[_back()]))
         return
     await render(call, text, InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t("🔔 Снять тишину"), callback_data="mute:off")], _back()]))
+        [InlineKeyboardButton(text=t("🔔 Снова писать"), callback_data="mute:off")], _back()]))

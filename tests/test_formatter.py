@@ -60,10 +60,10 @@ def test_bots_and_watchdog_sit_under_the_sites():
     fine = [("✅ socialtracker — на связи, последний раз 1 дн назад (выходит на связь раз в сутки)", True)]
     text = format_compact_status_report(avail, [], report_type="morning", extras=["📈 x"], watch=fine)
     lines = text.split("\n")
-    assert lines[2:7] == ["✅ ex.com — открывается за 0.10 с", "", fine[0][0], "", "Всё спокойно 🐕"]
+    assert lines[2:7] == ["✅ ex.com — открывается за 0.10 с", "", fine[0][0], "", "📈 x"]     # calm is said once, by the site lines
     silent = fine + [("⚠️ backup — так и не выходит на связь: подключи или удали, кнопки ниже", False)]
     text = format_compact_status_report(avail, [], report_type="morning", watch=silent)
-    assert "⚠️ backup" in text and "Всё спокойно" not in text
+    assert "⚠️ backup" in text
     # Only tasks, no sites: no empty gap under the header.
     assert format_compact_status_report([], [], watch=fine).split("\n")[1:3] == ["", fine[0][0]]
 

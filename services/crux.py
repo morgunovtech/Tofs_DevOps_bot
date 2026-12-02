@@ -17,7 +17,7 @@ import aiohttp
 
 from services import humanize, integrations
 from services.integrations import Probe
-from utils.clock import to_local
+from utils.clock import day_words, to_local
 from utils.i18n import t
 from utils.text import err_text, esc, parse_iso_utc
 
@@ -168,10 +168,10 @@ def source() -> str:
 
 
 def _dated(values: dict) -> str:
-    """« (данные на 07.11)» when the snapshot is older than STALE_DAYS."""
+    """« (данные на 7 ноя)» when the snapshot is older than STALE_DAYS."""
     at = parse_iso_utc(values.get("at"))
     if at and (datetime.now(UTC) - at) > timedelta(days=STALE_DAYS):
-        return t(" (данные на {date})").format(date=to_local(at).strftime("%d.%m"))
+        return t(" (данные на {date})").format(date=day_words(to_local(at)))
     return ""
 
 

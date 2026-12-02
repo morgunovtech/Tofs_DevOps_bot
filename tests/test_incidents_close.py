@@ -145,7 +145,7 @@ async def test_every_problem_on_the_list_has_a_button_and_opens_in_place(bot, db
         raise AssertionError("«ℹ️» on the list must open in place, not as a new message")
     tap.message.answer = no_new_message
     await incidents.cb_incident_explain(tap)
-    assert "← Проблемы" in buttons(tap.message.reply_markup)
+    assert "← Что не так" in buttons(tap.message.reply_markup)
 
 
 async def test_removing_a_site_during_its_check_leaves_no_incident(bot, db):

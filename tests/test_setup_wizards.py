@@ -12,7 +12,7 @@ from aiogram.methods import EditMessageText
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 from test_dispatcher import DP, MockedSession, _callback
 
-from handlers import setup, speed
+from handlers import about, setup, speed
 from services import github, integrations, secrets, settings, yandex_webmaster
 from services.actions import CF_TOKEN_RIGHTS, deploy_hook_for
 from services.integrations import Probe
@@ -160,7 +160,7 @@ async def test_the_checklist_asks_probes_together_and_more_asks_none(bot, db, cf
     assert time.monotonic() - started < 0.6 and items["github"].status == "ok" and items["yandex"].status == "ok"
     assert len(calls) == 3
     calls.clear()
-    await setup.cb_more(FakeCall("setup:more"))
+    await about.cb_modules(FakeCall("about:modules:setup"))
     assert calls == []
     items = {i.key: i for i in await setup.build_items()}            # the answers of a minute ago
     assert calls == [] and items["github"].status == "ok"

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from config import config
-from utils.text import parse_sqlite_utc
+from utils.text import day_words, parse_sqlite_utc
 
 _override: str | None = None
 
@@ -39,11 +39,17 @@ def zone_label(dt: datetime | None = None) -> str:
     return f"UTC{name}" if name[:1] in "+-" else name
 
 
-def fmt_local(sqlite_utc: str | None, fmt: str = "%d.%m %H:%M") -> str:
+def stamp(dt: datetime, day: bool = True) -> str:
+    """«5 дек 08:00» in the owner's zone; «08:00» with day=False (the caller
+    knows it is today)."""
+    return f"{day_words(to_local(dt))} {to_local(dt):%H:%M}" if day else f"{to_local(dt):%H:%M}"
+
+
+def fmt_local(sqlite_utc: str | None, fmt: str | None = None) -> str:
     dt = parse_sqlite_utc(sqlite_utc)
     if not dt:
         return (sqlite_utc or "")[:16]
-    return to_local(dt).strftime(fmt)
+    return to_local(dt).strftime(fmt) if fmt else stamp(dt)
 
 
 def utcnow() -> datetime:

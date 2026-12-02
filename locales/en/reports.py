@@ -147,7 +147,6 @@ STRINGS: dict[str, str] = {
     "{icon} Открытых проблем: {n}": "{icon} Open problems: {n}",
     "{head} — в строках сайтов выше": "{head} — in the site lines above",
     "… и ещё {n} — весь список: 🏠 Главная → «Что не так»": "… and {n} more — the whole list: 🏠 Home → «What's wrong»",
-    "Всё спокойно 🐕": "All quiet 🐕",
     # ── reports/weekly.py ───────────────────────────────────────────────────
     "с нуля": "from zero",
     "Ровно у остальных {n}: {range}": "Level for the other {n}: {range}",
@@ -269,7 +268,7 @@ STRINGS: dict[str, str] = {
     "↗️ Статус {provider}": "↗️ {provider} status",
     "✉️ Почта": "✉️ Mail",
     "🛡 Безопасность": "🛡 Security",
-    "👥 Скорость у посетителей": "👥 Speed for visitors",
+    "⚡ Скорость у посетителей": "⚡ Speed for visitors",
     "🔎 Поиск и ИИ": "🔎 Search and AI",
     # ── index watch ─────────────────────────────────────────────────────────
     "Люди больше не найдут сайт через Google.\n\nЧто делать:\n• Открыть Google Search Console → Проверка URL для главной: "
@@ -413,25 +412,22 @@ STRINGS: dict[str, str] = {
         "🗄 The weekly copy of the bot's database: sites, settings, history. It holds no connection keys or secrets — after "
         "restoring on a new server the connections must be entered again. To restore — send me this file.",
     "🟠 Еженедельную копию базы не прислал: {why}.\nНочные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → "
-    "«🤖 Боты» → «💾 Скачать копию базы».":
+    "«🤖 Боты и задачи» → «💾 Скачать копию базы».":
         "🟠 I did not send the weekly database copy: {why}.\nThe nightly copies on the server are intact. To try again — "
-        "🏠 Home → «🤖 Bots» → «💾 Download a database copy».",
+        "🏠 Home → «🤖 Bots and jobs» → «💾 Download a database copy».",
     # ── morning extras ──────────────────────────────────────────────────────
     "📈 За неделю:": "📈 This week:",
     "• остальные — без сбоев": "• the rest — no downtime",
-    "📈 За неделю: ": "📈 This week: ",
-    "все сайты без сбоев": "all sites without downtime",
     "без сбоев": "no downtime",
     "домен {domain} через {days} дн.": "domain {domain} in {days} d",
     "🔜 Истекает: ": "🔜 Expiring: ",
     "🔎 Поиск и ИИ: ": "🔎 Search and AI: ",
-    "🔎 Поиск и ИИ: помех нет": "🔎 Search and AI: no obstacles",
     "помех нет": "no obstacles",
     "🔴 сайт закрыт от поиска": "🔴 the site is closed to search",
     "⚠️ не смог проверить": "⚠️ could not check",
     "🔎 Первый аудит {label} для поиска и ИИ: {verdict} — подробности в «🔎 Поиск и ИИ»":
         "🔎 The first search and AI audit of {label}: {verdict} — details in «🔎 Search and AI»",
-    "💾 Диск сервера: {icon} занято {pct}%": "💾 Server disk: {icon} {pct}% used",
+    "{icon} Диск сервера: занято {pct}%": "{icon} Server disk: {pct}% used",
     "⏱ Скорость за неделю — где она менялась:": "⏱ Speed this week — where it moved:",
     # ── the scheduler's own account ─────────────────────────────────────────
     "проверка сайтов": "the site checks", "утренняя сводка": "the morning digest", "недельный отчёт": "the weekly report",

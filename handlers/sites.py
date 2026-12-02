@@ -83,7 +83,6 @@ from services import (
     humanize,
     integrations,
     maintenance,
-    recommend,
     runtime,
     screenshots,
     secrets,
@@ -95,7 +94,7 @@ from services import (
 from services import hosting as hosting_svc
 from services.actions import deploy_hook_for, in_cf_zone
 from utils import validate
-from utils.clock import to_local, utcnow
+from utils.clock import day_words, stamp, to_local, utcnow
 from utils.i18n import fmt_duration, plural, t
 from utils.net import is_lan_host, normalize_ipv4
 from utils.parse import parse_accepted_codes
@@ -423,7 +422,7 @@ async def _last_outage(site: dict) -> str:
     ended = parse_sqlite_utc(inc.get("resolved_at")) or started
     minutes = max(1, round((ended - started).total_seconds() / 60))
     why = humanize.describe_error(inc.get("message"))
-    return t("последний сбой {time} — {duration}, {why}").format(time=to_local(started).strftime('%d.%m %H:%M'), duration=fmt_duration(minutes), why=esc(why))
+    return t("последний сбой {time} — {duration}, {why}").format(time=stamp(started), duration=fmt_duration(minutes), why=esc(why))
 
 
 def _keyword_lines(site: dict, avail: dict | None) -> list[str]:
@@ -478,7 +477,7 @@ async def _dns_lines(site: dict) -> list[str]:
         return [t("🔴 DNS: NS-серверы {domain} не отвечают уже {n} ч").format(domain=esc(domain), n=n)]
     ns = await get_dns_record(domain, "NS")
     since = parse_sqlite_utc(ns[1]) if ns and ns[0] else None
-    return [t("✅ DNS не менялись с {time}").format(time=to_local(since).strftime('%d.%m.%Y'))] if since else []
+    return [t("✅ DNS не менялись с {time}").format(time=day_words(to_local(since), year=True))] if since else []
 
 
 async def hosting_words(site: dict) -> str:
@@ -577,7 +576,7 @@ async def render_card(call: CallbackQuery, site: dict):
     found, blocks = await card_parts(site)
     # Before the first check the card knows nothing: not «всё в порядке».
     head = (headline([icon_of(item[0]) for item in found], checked_at(st.get("avail"))) if st.get("avail")
-            else t("⏳ Ещё не проверял — первая проверка в течение минуты"))
+            else t("⏳ Жду первой проверки"))
     lines = [f"<b>{esc(site_label(url))}</b>{await hosting_words(site)}", head]
     pause_row, notes = await _pause_rows(sid)
     lines += notes
@@ -624,10 +623,9 @@ async def render_card(call: CallbackQuery, site: dict):
     if len(sites) > 1:
         prev, nxt = sites[pos - 1], sites[(pos + 1) % len(sites)]
         rows.append([InlineKeyboardButton(text="◀", callback_data=f"check_site:{prev['id']}"),
-                     InlineKeyboardButton(text=t("📋 Все сайты · {n}/{n2}").format(n=pos + 1, n2=len(sites)), callback_data="blk:sites"),
+                     InlineKeyboardButton(text=t("🌐 Сайты · {n}/{n2}").format(n=pos + 1, n2=len(sites)), callback_data="blk:sites"),
                      InlineKeyboardButton(text="▶", callback_data=f"check_site:{nxt['id']}")])
-    rows.append([InlineKeyboardButton(text=t("➕ Добавить сайт"), callback_data="site_add"),
-                 InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
+    rows.append([InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
     picture = None
     if is_web_page(url, site.get("http_method")):
         picture = await screenshots.card_picture_url(sid)
@@ -787,7 +785,7 @@ async def cb_site_add(call: CallbackQuery, state: FSMContext):
 
 
 def _hb_button() -> InlineKeyboardButton:
-    return InlineKeyboardButton(text=t("⏰ Бот или задача по расписанию"), callback_data="hb_add")
+    return InlineKeyboardButton(text=t("🤖 Бот или задача по расписанию"), callback_data="hb_add")
 
 
 async def _limit_reached(url: str | None = None) -> bool:
@@ -937,18 +935,6 @@ async def cb_keyword_decline(call: CallbackQuery):
     await _drop_phrase_row(call)
 
 
-@router.callback_query(F.data.startswith("rec_no:"))
-async def cb_tip_decline(call: CallbackQuery):
-    """«Не предлагать» under a weekly tip: that tip never comes back. The
-    tip's text stays, only its buttons go."""
-    key = call.data.split(":", 1)[1]
-    if key in recommend.TIPS:
-        await set_state(f"{recommend.DECLINED}{key}", "1")
-    await ack(call, t("Ок, больше не предложу"))
-    # A weekly tip is tapped weeks later: the message may be too old to edit.
-    if call.message is not None and hasattr(call.message, "edit_reply_markup"):
-        with contextlib.suppress(TelegramBadRequest):
-            await call.message.edit_reply_markup(reply_markup=None)
 
 
 @router.callback_query(F.data.startswith("kwok:"))
@@ -993,7 +979,7 @@ async def cb_site_del_do(call: CallbackQuery):
         reset_site_schedule(site["id"])
         await render(call, t("🗑 {label} больше не под присмотром. История сохранилась, настройки сброшены.").format(label=esc(site_label(site['url']))),
                      InlineKeyboardMarkup(inline_keyboard=[
-                         [InlineKeyboardButton(text=t("📋 Все сайты"), callback_data="blk:sites"),
+                         [InlineKeyboardButton(text=t("🌐 Сайты"), callback_data="blk:sites"),
                           InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]]))
     else:
         await render(call, t("Сайт уже убран."), back_button())
@@ -1027,7 +1013,7 @@ async def cb_pause(call: CallbackQuery):
 # ── Restore from a file ──────────────────────────────────────────────────────
 #
 # No «📤 Экспорт / 📥 Импорт» buttons: the bot copies its database every
-# night and sends one here on Sundays (or now: «🤖 Боты» → «💾 Скачать
+# night and sends one here on Sundays (or now: «🤖 Боты и задачи» → «💾 Скачать
 # копию базы»). To restore, send that file back — the bot recognises it and
 # asks before replacing anything. A JSON export from older versions still
 # works the same way.

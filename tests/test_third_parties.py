@@ -12,7 +12,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from conftest import FakeCall, buttons
 
-from handlers import setup
+from handlers import about, setup
 from monitors import availability, domain_checker, rdap, region, second_opinion
 from reports import scheduler
 from services import crux, integrations, screenshots, sitestatus
@@ -262,8 +262,8 @@ async def test_second_opinion_can_be_switched_off_from_the_chat(bot, db, cfg, mo
 async def test_the_switched_off_service_is_offered_as_a_screen_not_a_tap(bot, db, cfg, monkeypatch):
     monkeypatch.setattr(setup, "_web_ok", lambda: _const(True))
     cfg(second_opinion=False)
-    call = FakeCall("setup:more")
-    await setup.cb_more(call)
+    call = FakeCall("about:modules:setup")
+    await about.cb_modules(call)
     assert "🌐 Вторая точка" in buttons(call.message.reply_markup)
     assert "🌐 Включить вторую точку" not in buttons(call.message.reply_markup)
     call = FakeCall("setup:so")

@@ -61,15 +61,12 @@ from db.database import (  # noqa: E402
     close_db,
     count_sites_total,
     get_or_create_site,
-    get_state,
     init_db,
-    set_state,
 )
 from db.migrations import StartRefused  # noqa: E402
 from handlers import behavior, router  # noqa: E402
-from handlers.common import MAX_SITES, LeanMemoryStorage, bottom  # noqa: E402
+from handlers.common import MAX_SITES, LeanMemoryStorage  # noqa: E402
 from handlers.sites import parse_site_input  # noqa: E402
-from handlers.start import BOTTOM_SHOWN  # noqa: E402
 from monitors import parse_worker  # noqa: E402
 from reports.scheduler import (  # noqa: E402
     cancel_alert_worker,
@@ -172,7 +169,6 @@ async def on_startup(bot: Bot):
     # /mute and /unmute still work, and the help («❓ Значки») names them.
     await _step("delete_my_commands", bot.delete_my_commands())
     await _step("set_chat_menu_button", bot.set_chat_menu_button(menu_button=MenuButtonDefault()))
-    await _step("bottom buttons", _show_bottom_buttons(bot))
     # No «I'm up» ping — silence is the default. A start speaks only when
     # something changed («I got updated») or when the bot was gone long
     # enough that its silence meant nothing («Меня не было …»).
@@ -196,20 +192,6 @@ async def _report_schema_copy():
 async def _report_update():
     if await updates.report_startup_changes():
         rerun_seo_after_update()
-
-
-async def _show_bottom_buttons(bot: Bot):
-    """The ☰ menu is gone and its doors are buttons under the input field.
-    Telegram shows a keyboard only once a message brings it — say so once."""
-    chat = runtime.admin_chat_id()
-    if not chat or await get_state(BOTTOM_SHOWN):
-        return
-    try:
-        await bot.send_message(chat, t("Главные кнопки теперь всегда под полем ввода: 🏠 Главная, 📖 Что я умею "
-                                       "и ❓ Значки. Меню ☰ убрал."), reply_markup=bottom())
-        await set_state(BOTTOM_SHOWN, "1")
-    except Exception as e:
-        logger.warning("Could not show the bottom buttons: %s", e)
 
 
 def telegram_session() -> AiohttpSession | None:

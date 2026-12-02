@@ -12,7 +12,7 @@ from handlers import sites
 from monitors import pagemeta
 from monitors.availability import check_availability
 from reports import scheduler
-from services import hosting, humanize, notifier, recommend, settings
+from services import hosting, humanize, notifier
 from services.actions import alert_actions_keyboard, domain_keyboard
 from services.notifier import Priority
 
@@ -138,20 +138,6 @@ async def test_seo_grace_skips_alerts_for_fresh_sites(bot, db, monkeypatch):
     await scheduler.run_seo_checks()
     assert ([fresh_url], False) in calls and ([old_url], True) in calls
 
-
-async def test_weekly_recommendation_rotates(bot, db, monkeypatch):
-    async def no_phrase(url):
-        return None                                   # no page to read: ex.test is not a real site
-    monkeypatch.setattr(recommend, "suggest_keyword", no_phrase)
-    await db.activate_or_create_site("https://ex.test")
-    first = await recommend.weekly_recommendation()
-    assert first and first[0].startswith("💡 ") and "Одна идея" not in first[0] and first[1].inline_keyboard
-    second = await recommend.weekly_recommendation()
-    assert second and second[0] != first[0]                               # not the same twice in a row
-    await settings.set_status_page(True)
-    texts = {(await recommend.weekly_recommendation())[0] for _ in range(6)}
-    assert not any("статус-страниц" in t for t in texts)
-    await settings.set_status_page(False)
 
 
 async def test_send_returns_message_like_and_edit(bot):

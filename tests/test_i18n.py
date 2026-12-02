@@ -7,7 +7,7 @@ its argument."""
 import ast
 import glob
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -82,7 +82,6 @@ from services import (
     maintenance,
     notifier,
     railway,
-    recommend,
     screenshots,
     search_closed,
     seo_fixes,
@@ -92,7 +91,7 @@ from services import (
 from services import settings as settings_service
 from utils import i18n
 from utils.i18n import fmt_duration, plural, t
-from utils.text import clip
+from utils.text import clip, day_words, fmt_date
 
 CYRILLIC = re.compile("[А-Яа-яЁё]")
 
@@ -122,11 +121,11 @@ def test_layer():
     assert plural(1, "проблема", "проблемы", "проблем") == "problem"
     assert plural(21, "проблема", "проблемы", "проблем") == "problems"
     assert plural(2, "нет такого ключа", "x", "no key: the Russian many form") == "no key: the Russian many form"
-    assert fmt_duration(185) == "3 h 5 min" and fmt_duration(2 * 1440 + 180) == "2 d 3 h"
+    assert fmt_duration(185) == "3 h 5 min" and fmt_duration(2 * 1440 + 180) == "2 d 3 h" and day_words(date(2026, 12, 5)) == "Dec 5" and fmt_date("2026-10-15") == "Oct 15, 2026"
     i18n.set_language("ru")
     assert t("🏠 Главная") == "🏠 Главная"
     assert plural(22, "проблема", "проблемы", "проблем") == "проблемы"
-    assert fmt_duration(185) == "3 ч 5 мин"
+    assert fmt_duration(185) == "3 ч 5 мин" and day_words(date(2026, 12, 5)) == "5 дек" and fmt_date("2026-10-15") == "15 окт 2026"
     with pytest.raises(ValueError):
         i18n.set_language("de")
 
@@ -171,11 +170,6 @@ async def test_start_and_help(bot, db, cfg):
     stop_msg.from_user, stop_msg.chat = msg.from_user, msg.chat
     await start.cmd_stop(stop_msg)
     english_only(stop_msg.texts[-1])
-    bot.sent.clear()
-    await main._show_bottom_buttons(bot)   # a state without the bottom-buttons mark
-    await db.set_state(start.BOTTOM_SHOWN, None)
-    await main._show_bottom_buttons(bot)
-    english_only(bot.sent[-1]["text"])
 
 
 async def test_main_screen(bot, db):
@@ -189,7 +183,7 @@ async def test_main_screen(bot, db):
     await maintenance.pause_site(sid, 30)
     await notifier.set_mute(timedelta(hours=1))
     text, kb = await menu.build_main_menu()
-    assert "🔧 ex.test · being fixed, 0.09 s" in text and "Silence until " in text
+    assert "🔧 ex.test · being fixed, 0.09 s" in text and "🔕 Quiet until " in text
     screen_english(text, kb)
     await maintenance.pause_site(sid, None)
     await notifier.set_mute(None)
@@ -333,13 +327,6 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
                                                        "at": sitestatus.now_iso()}}, True, False)[0]))
     for reason in (screenshots.QUOTA_REASON, screenshots.OFF_REASON, screenshots.PRIVATE_REASON):
         english_only(t(reason))
-    monkeypatch.setattr(recommend.public_urls, "is_public", lambda: True)
-    await db.activate_or_create_site("https://ex.test")
-    monkeypatch.setattr(recommend, "suggest_keyword", _no_phrase)
-    for _, text, buttons_ in await recommend._candidates():
-        english_only(text)
-        for label, _ in buttons_:
-            english_only(label)
     english_only(t(main.runtime.NO_VOLUME))
 
 
@@ -740,8 +727,8 @@ async def test_settings_connections_and_wizards(bot, db, monkeypatch):
     call = FakeCall("setup:check")
     await setup_screen.cb_checklist(call, FakeState())
     _calls_english(call)
-    call = FakeCall("setup:more")
-    await setup_screen.cb_more(call)
+    call = FakeCall("about:modules:setup")
+    await about.cb_modules(call)
     _calls_english(call)
     steps = await setup_screen.last_steps()
     if steps:

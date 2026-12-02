@@ -71,7 +71,7 @@ from db.database import (
     set_state,
 )
 from services import health, helpers, maintenance, runtime, settings
-from utils.clock import now_local, to_local
+from utils.clock import now_local, stamp, to_local
 from utils.i18n import plural, t
 from utils.text import SAFE_LIMIT, clip, parse_iso_utc, parse_sqlite_utc
 
@@ -334,8 +334,7 @@ def _maybe_note() -> str:
 
 
 def _late_note(late: datetime) -> str:
-    local = to_local(late)
-    at = f"{local:%H:%M}" if local.date() == now_local().date() else f"{local:%d.%m %H:%M}"
+    at = stamp(late, day=to_local(late).date() != now_local().date())
     return t("⏳ Задержалось с {time}, отправляю сейчас:").format(time=at) + "\n\n"
 
 
@@ -597,12 +596,11 @@ DIGEST_BUTTONS = 8      # «ℹ️ N» buttons under one digest message: two row
 
 
 def _stamp(created_at: str | None) -> str:
-    """«03:12» today, «08.11 23:15» earlier — when it happened, not when it arrived."""
+    """«03:12» today, «8 ноя 23:15» earlier — when it happened, not when it arrived."""
     at = parse_sqlite_utc(created_at)
     if not at:
         return ""
-    local = to_local(at)
-    return local.strftime("%H:%M" if local.date() == now_local().date() else "%d.%m %H:%M")
+    return stamp(at, day=to_local(at).date() != now_local().date())
 
 
 def _explain_only(markup: InlineKeyboardMarkup | None) -> str | None:

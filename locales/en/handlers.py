@@ -64,8 +64,6 @@ STRINGS: dict[str, str] = {
         "TELEGRAM_BOT_TOKEN does not look like a bot token (digits, a colon, letters) — copy it from @BotFather whole",
     "Telegram не принял TELEGRAM_BOT_TOKEN: токен отозван или скопирован не целиком — возьми новый у @BotFather":
         "Telegram rejected TELEGRAM_BOT_TOKEN: the token was revoked or not copied whole — get a new one from @BotFather",
-    "Главные кнопки теперь всегда под полем ввода: 🏠 Главная, 📖 Что я умею и ❓ Значки. Меню ☰ убрал.":
-        "The main buttons now always sit under the input field: 🏠 Home, 📖 What I do and ❓ Icons. The ☰ menu is gone.",
     "🟠 Обновил схему базы без копии перед обновлением: не смог её сохранить ({reason}). Откат на прошлую "
     "версию потребует ночной копии из data/backups. Проверь место на диске с базой.":
         "🟠 I updated the database schema without a copy taken first: I could not save one ({reason}). Rolling back "
@@ -84,13 +82,14 @@ STRINGS: dict[str, str] = {
     "✅ — всё в порядке или снова работает.\n"
     "⚠️ — не смог проверить: сам попробую ещё раз.\n"
     "⏳ — жду первой проверки или первой связи.\n"
+    "ℹ️ — к сведению: не проблема, делать ничего не нужно.\n"
     "🔧 — ты чинишь сайт («🔧 Я чиню»): проверяю, но не пишу о нём.\n\n"
     "Где что:\n"
     "🏠 Главная (кнопка под полем ввода) — всё на одном экране, по блокам: сайты, почта, боты и "
     "системы (и то, что о себе присылают твои боты). Кнопка блока открывает всё о нём, там же «➕ Добавить».\n"
     "🌐 Сайты → карточка сайта — проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность; "
     "⚙️ Настройки сайта — как часто проверять, фраза на странице, метод и заголовки запроса для API.\n"
-    "🤖 Боты — задачи по расписанию и другие боты, внешний сторож.\n"
+    "🤖 Боты и задачи — задачи по расписанию и другие боты, внешний сторож.\n"
     "⚙️ Настройки — 🔔 Когда писать (сводки, звонок, пробная тревога), 🔕 Тишина (помолчать, тихие часы, "
     "плановые работы), 👥 Помощники, 🔌 Подключения (вторая точка, Google, Яндекс, Cloudflare, GitHub, сторож), "
     "🌍 Для посетителей (статус-страница, бейджи), 💾 Копия базы, 🕐 Часовой пояс, 🛠 Тонкие настройки "
@@ -110,13 +109,14 @@ STRINGS: dict[str, str] = {
         "✅ — all is well or working again.\n"
         "⚠️ — I could not check: I will try again myself.\n"
         "⏳ — waiting for the first check or the first check-in.\n"
+        "ℹ️ — for your information: not a problem, nothing to do.\n"
         "🔧 — you are fixing the site («🔧 I'm fixing it»): I check it but stay quiet about it.\n\n"
         "Where things are:\n"
         "🏠 Home (the button under the input field) — everything on one screen, in blocks: sites, mail, bots and "
         "systems (and what your bots report about themselves). A block's button opens all of it, with «➕ Add» there too.\n"
         "🌐 Sites → a site's card — check again, «🔧 I'm fixing it», 🔎 Search & AI, ✉️ Mail, 🛡 Security; "
         "⚙️ Site settings — how often to check, a phrase on the page, the method and headers of an API request.\n"
-        "🤖 Bots — scheduled tasks and other bots, the external watchdog.\n"
+        "🤖 Bots and jobs — scheduled tasks and other bots, the external watchdog.\n"
         "⚙️ Settings — 🔔 When to write (digests, the ring, a test alert), 🔕 Silence (mute, quiet hours, "
         "maintenance windows), 👥 Helpers, 🔌 Connections (the second vantage point, Google, Yandex, Cloudflare, GitHub, "
         "the watchdog), 🌍 For visitors (status page, badges), 💾 Database copy, 🕐 Time zone, 🛠 Fine settings "
@@ -190,7 +190,7 @@ STRINGS: dict[str, str] = {
     "✅ Всё в порядке": "✅ All is well",
     "сторож {name}": "watchdog {name}",
     "Внешнего сторожа нет": "No external watchdog",
-    "подключи в «🤖 Боты»": "connect one in «🤖 Bots»",
+    "подключи в «🤖 Боты и задачи»": "connect one in «🤖 Bots and jobs»",
     "резервная копия": "backup",
     "новая версия бота": "new bot version",
     "не запустилась, работаю на прежней": "did not start, running the previous one",
@@ -204,16 +204,26 @@ STRINGS: dict[str, str] = {
     "… и ещё {n}": "… and {n} more",
     ", из них с проблемами: {bad}": ", with problems: {bad}",
     "<b>Почта</b>": "<b>Mail</b>",
-    "<b>Боты и системы</b>": "<b>Bots and systems</b>",
+    "<b>Боты и задачи</b>": "<b>Bots and jobs</b>",
     "⏳ Первая проверка через минуту": "⏳ First check in a minute",
     "⏳ Жду первой связи": "⏳ Waiting for the first check-in",
-    "Тишина до {time}": "Silence until {time}",
+    "⏳ Жду первой проверки": "⏳ Waiting for the first check",
+    "не молчу, кнопка — на 🏠 Главной": "not muted, the button is on 🏠 Home",
+    "пока ни одного — добавь первый на 🏠 Главной": "none yet — add the first one on 🏠 Home",
+    "боты и задачи": "bots and jobs",
+    "сколько страниц в индексе Bing, ошибки обхода и карта сайта": "how many pages Bing has in its index, crawl errors and the sitemap",
+    "если важно, чтобы сайт находили ChatGPT и Copilot: они ищут по индексу Bing": "if it matters that ChatGPT and Copilot find the site: they search Bing's index",
+    "скажу, если бэкап, рассылка или другой бот молча перестанет работать": "I tell you when a backup, a newsletter or another bot quietly stops working",
+    "если у тебя есть задачи по расписанию или другие боты": "if you have scheduled jobs or other bots",
+    "упавшие контейнеры перезапущу сам; очистка диска — по желанию": "I restart crashed containers myself; disk cleanup is optional",
+    "если бот стоит на твоём сервере рядом с сайтами": "if the bot runs on your own server next to the sites",
+    "⚙️ Настройки сайта: {label}": "⚙️ Site settings: {label}",
+    "🔕 Молчу до {time}": "🔕 Quiet until {time}",
     "плановые работы": "planned maintenance",
     "тихие часы": "quiet hours",
     "Что не так": "What's wrong",
     "🌐 Сайты": "🌐 Sites",
     "➕ Сайт": "➕ Site",
-    "🤖 Боты": "🤖 Bots",
     "Нечего отменять — этот шаг уже закрыт": "Nothing to cancel — this step is already closed",
     "Отменено": "Cancelled",
     # ── handlers/blocks.py (the backup line of the main screen) ────────────
@@ -258,9 +268,8 @@ STRINGS: dict[str, str] = {
     "Каждый день проверяю, открыт ли сайт для Google, Яндекса и ИИ-ассистентов":
         "Every day I check whether the site is open to Google, Yandex and AI assistants",
     "сайт не выпадет из поиска из-за одной строки в robots.txt": "the site does not drop out of search over one line in robots.txt",
-    "🤖 Боты и задачи": "🤖 Bots and jobs",
-    "Слежу, чтобы бэкапы, рассылки и другие боты выходили на связь (🤖 Боты → ➕)":
-        "I make sure backups, newsletters and other bots check in (🤖 Bots → ➕)",
+    "Слежу, чтобы бэкапы, рассылки и другие боты выходили на связь (🤖 Боты и задачи → ➕)":
+        "I make sure backups, newsletters and other bots check in (🤖 Bots and jobs → ➕)",
     "узнаешь, что бэкап не сделался, а не в день, когда он понадобится":
         "you learn the backup did not run — not on the day you need it",
     "🔔 Пишу только по делу": "🔔 I write only when it matters",
@@ -392,7 +401,6 @@ STRINGS: dict[str, str] = {
     "Включил": "Turned on",
     "Готово": "Done",
     # ── handlers/blocks.py ──────────────────────────────────────────────────
-    "🤖 Боты и системы": "🤖 Bots and systems",
     "Ботов и задач по расписанию пока нет. Добавь — и я скажу, если они замолчат.": "No bots or scheduled jobs yet. Add one — and I will say if it goes silent.",
     "🟠 Новая версия бота не запустилась — работаю на прежней. Лог сборки — в сообщении «Новая версия бота не запустилась».":
         "🟠 The new bot version did not start — running the previous one. The build log is in the «New bot version did not start» message.",
@@ -429,24 +437,24 @@ STRINGS: dict[str, str] = {
         "⚠️ Checks in through the old address shared by every job. It works, but the job's own address is better — it is behind the «🔗» button below: then one leaked line does not expose the rest.",
     "🗑 Такой задачи нет — убрать": "🗑 No such job — remove it",
     "🗑 Убрать": "🗑 Remove",
-    "← Боты": "← Bots",
+    "← Боты и задачи": "← Bots and jobs",
     "🌍 Как задать адрес": "🌍 How to set the address",
     "Задачи больше нет": "The job is gone",
     "🔑 Адрес мог утечь — сменить": "🔑 The address may have leaked — change it",
     "← Назад": "← Back",
-    "⏰ {name}\n\nЧто такое «{name}» у тебя?": "⏰ {name}\n\nWhat is «{name}» for you?",
+    "🤖 {name}\n\nЧто такое «{name}» у тебя?": "🤖 {name}\n\nWhat is «{name}» for you?",
     "🤖 Подключить «{name}»\n\n{not_public_note}Дай этому боту адрес — нажми на него, он скопируется:\n{url_line}\n\nБот должен открывать его каждый раз, когда удачно поработал. В его настройках такое поле обычно называется <code>HEALTHCHECK_URL</code>, <code>HEARTBEAT_URL</code> или «Ping URL».\n\n{HEARTBEAT_SECRET_NOTE}\n\nКак только связь появится, строка на главном экране станет ✅.":
         "🤖 Connect «{name}»\n\n{not_public_note}Give this bot the address — tap it to copy:\n{url_line}\n\nThe bot must open it every time it has done its work well. In its settings such a field is usually called <code>HEALTHCHECK_URL</code>, <code>HEARTBEAT_URL</code> or «Ping URL».\n\n{HEARTBEAT_SECRET_NOTE}\n\nAs soon as it checks in, its line on the main screen turns ✅.",
     "🗓 Подключить «{name}»\n\n{not_public_note}В самом конце задача должна открыть адрес — нажми на него, он скопируется:\n{url_line}\n{HEARTBEAT_SECRET_NOTE}\n\nГде задача запускается:\n• <b>GitHub Actions</b> — адрес в файл workflow не вставляй: репозиторий читают другие. В репозитории: Settings → Secrets and variables → Actions → New repository secret, имя <code>HEARTBEAT_URL</code>, значение — адрес выше. Последний шаг workflow:\n{GITHUB_STEP}\n• <b>cron на своём сервере</b> — допиши в конец строки задачи:\n<code>&& curl -fsS {url}</code>\n• <b>Планировщик хостинга</b> (Railway Cron, Render…) — положи адрес в переменную окружения сервиса <code>HEARTBEAT_URL</code> и допиши в конец команды <code>&& curl -fsS \"$HEARTBEAT_URL\"</code>; в render.yaml и railway.json адрес не пиши.\n\nЗадача упадёт раньше — адрес не откроется, и я напишу. Как только связь появится, строка на главном экране станет ✅.":
         "🗓 Connect «{name}»\n\n{not_public_note}At its very end the job must open the address — tap it to copy:\n{url_line}\n{HEARTBEAT_SECRET_NOTE}\n\nWhere the job runs:\n• <b>GitHub Actions</b> — do not put the address into the workflow file: others read the repository. In the repository: Settings → Secrets and variables → Actions → New repository secret, name <code>HEARTBEAT_URL</code>, value — the address above. The last step of the workflow:\n{GITHUB_STEP}\n• <b>cron on your own server</b> — append to the end of the job's line:\n<code>&& curl -fsS {url}</code>\n• <b>The hosting's scheduler</b> (Railway Cron, Render…) — put the address into the service's environment variable <code>HEARTBEAT_URL</code> and append <code>&& curl -fsS \"$HEARTBEAT_URL\"</code> to the command; do not write the address in render.yaml or railway.json.\n\nIf the job fails earlier, the address is not opened and I write. As soon as it checks in, its line on the main screen turns ✅.",
-    "⏰ Бот или задача по расписанию\n\nСамая коварная поломка бэкапа, выгрузки или другого бота — тишина: он молча перестаёт работать, и никто не замечает. Добавь его сюда — он будет выходить со мной на связь после каждого запуска, а замолчит — я напишу.\n\nКак назвать? Латиницей, коротко: например <code>socialbot</code> или <code>site-backup</code>.":
+    "🤖 Бот или задача по расписанию\n\nСамая коварная поломка бэкапа, выгрузки или другого бота — тишина: он молча перестаёт работать, и никто не замечает. Добавь его сюда — он будет выходить со мной на связь после каждого запуска, а замолчит — я напишу.\n\nКак назвать? Латиницей, коротко: например <code>socialbot</code> или <code>site-backup</code>.":
         "⏰ A bot or a scheduled job\n\nThe sneakiest failure of a backup, an export or another bot is silence: it quietly stops working, and nobody notices. Add it here — it will check in with me after every run, and if it goes silent — I write.\n\nWhat to call it? Latin letters, short: <code>socialbot</code> or <code>site-backup</code>, for example.",
     "Только латиница, цифры и дефис, до 20 символов. Попробуй ещё раз:": "Latin letters, digits and a hyphen only, up to 20 characters. Try again:",
     "Больше {MAX_HB_JOBS} задач добавить нельзя — удали ненужные.": "No more than {MAX_HB_JOBS} jobs can be added — remove the ones you don't need.",
     "«{name}» уже есть — выходит на связь {rhythm}.": "«{name}» exists already — it checks in {rhythm}.",
     "Открыть её": "Open it",
     "Как часто «{name}» будет выходить на связь?": "How often will «{name}» check in?",
-    "Начни заново: 🏠 Главная → «🤖 Боты» → «➕ Бот или задача»": "Start over: 🏠 Home → «🤖 Bots» → «➕ Bot or job»",
+    "Начни заново: 🏠 Главная → «🤖 Боты и задачи» → «➕ Бот или задача»": "Start over: 🏠 Home → «🤖 Bots and jobs» → «➕ Bot or job»",
     "Не добавил. {again}": "Not added. {again}",
     "Добавил ✅": "Added ✅",
     "✅ «{name}» под присмотром и уже на главном экране.\n\nОсталось подключить. Что такое «{name}»?":
@@ -479,7 +487,7 @@ STRINGS: dict[str, str] = {
     "🔗 Открыть панель {registrar}": "🔗 Open the {registrar} panel",
     "🌍 К сайту": "🌍 To the site",
     "✓ Закрыть": "✓ Close",
-    "← Проблемы": "← Problems",
+    "← Что не так": "← What's wrong",
     "Этой проблемы уже нет в списке": "This problem is no longer in the list",
     "🗑 Да, закрыть все": "🗑 Yes, close all",
     "← Отмена": "← Cancel",
@@ -504,8 +512,8 @@ STRINGS: dict[str, str] = {
     "← К сайту": "← To the site",
     "Проверяю ссылки на {label}…\n(обычно до 30 секунд)": "Checking the links on {label}…\n(usually up to 30 seconds)",
     "❌ Не смог проверить {label}: {why}": "❌ Could not check {label}: {why}",
-    "🟡 На {label} {n} {words} из {checked} не {words2} с первого раза — похоже на временный сбой, перепроверю при следующем обходе.":
-        "🟡 On {label} {n} of {checked} {words} did not open at the first try — looks like a temporary failure, I will re-check on the next crawl.",
+    "⚠️ На {label} {n} {words} из {checked} не {words2} с первого раза — похоже на временный сбой, перепроверю при следующем обходе.":
+        "⚠️ On {label} {n} of {checked} {words} did not open at the first try — looks like a temporary failure, I will re-check on the next crawl.",
     "✅ На {label} все проверенные ссылки открываются ({checked})": "✅ On {label} every checked link opens ({checked})",
     "На странице {total_links} ссылок — за раз проверяю {checked}, остальные — в следующие обходы.":
         "The page has {total_links} links — I check {checked} at a time, the rest on the next crawls.",
@@ -587,14 +595,13 @@ STRINGS: dict[str, str] = {
     "Использование: /mute &lt;время&gt;\nПримеры: /mute 1h, /mute 8h, /mute 30m, /mute 1d\nПо умолчанию: 8h":
         "Usage: /mute &lt;time&gt;\nExamples: /mute 1h, /mute 8h, /mute 30m, /mute 1d\nDefault: 8h",
     "Максимум — 7 дней: дольше тишина уже не пауза, а выключенный мониторинг.": "7 days at most: a longer silence is not a pause but monitoring switched off.",
-    "🔕 Молчу до {time}.\n{what_rings_through_mute}\nСнова писать обо всём: /unmute": "🔕 Quiet until {time}.\n{what_rings_through_mute}\nTo write about everything again: /unmute",
+    "🔕 Молчу до {time}.\n{what_rings_through_mute}": "🔕 Quiet until {time}.\n{what_rings_through_mute}",
     "🔔 Снова пишу обо всём.": "🔔 Writing about everything again.",
     "1 час": "1 hour",
     "4 часа": "4 hours",
     "8 часов": "8 hours",
     "1 день": "1 day",
-    "🔔 Снять тишину": "🔔 Lift the silence",
-    "🔕 Сейчас приглушено до {time}": "🔕 Muted until {time}",
+    "🔔 Снова писать": "🔔 Write again",
     "{status}На сколько замолчать?\n{what_rings_through_mute}": "{status}How long should I be quiet?\n{what_rings_through_mute}",
     "Не понял длительность.": "I did not get the duration.",
     # ── handlers/security.py ────────────────────────────────────────────────
@@ -670,8 +677,8 @@ STRINGS: dict[str, str] = {
     "без JavaScript видно {chars} {words} текста": "{chars} {words} of text visible without JavaScript",
     ". ИИ-ассистентов robots.txt пускает, и запрос с их подписью проходит, но настоящих ботов Cloudflare узнаёт по адресу — пускает ли он их, видно только в его панели (кнопка ниже)":
         ". robots.txt lets AI assistants in and a request with their signature passes, but Cloudflare recognises real bots by address — whether it lets them in shows only in its panel (the button below)",
-    ". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь, в «Проблемах» и в сводках":
-        ". Critical (🔴) I send as soon as I notice; the rest (🟠) I don't send — it is here, in «Problems» and in the digests",
+    ". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь, в «Что не так» и в сводках":
+        ". Critical (🔴) I send as soon as I notice; the rest (🟠) I don't send — it is here, in «What's wrong» and in the digests",
     ". В индексе ли сайт, знают только Google и Яндекс": ". Whether the site is in the index, only Google and Yandex know",
     "🔌 Подключить Google или Яндекс": "🔌 Connect Google or Yandex",
     "Что я увидел:": "What I saw:",
@@ -683,7 +690,7 @@ STRINGS: dict[str, str] = {
     "Сайт не найден": "The site is not found",
     "Это API-проверка или порт: поиск и ИИ к ним не относятся": "It is an API check or a port: search and AI do not apply to them",
     # ── handlers/site_settings.py ───────────────────────────────────────────
-    "⚙️ Настройки: {label}": "⚙️ Settings: {label}",
+    "🛠 Для продвинутых: {label}": "🛠 Advanced: {label}",
     "⏱ Интервал проверки: {v} мин": "⏱ Check interval: {v} min",
     " (по умолчанию)": " (default)",
     "🔁 Неудачных проверок подряд до тревоги: {v}": "🔁 Failed checks in a row before an alert: {v}",
@@ -694,7 +701,7 @@ STRINGS: dict[str, str] = {
     "не должна появляться (стоп-фраза)": "must not appear (a stop phrase)",
     "должна быть {where}": "must be {where}",
     "🔍 Фраза: «{kw}» — {mode}": "🔍 Phrase: «{kw}» — {mode}",
-    "🔍 Ключевая фраза: не задана": "🔍 Key phrase: not set",
+    "🔍 Фраза: не задана": "🔍 Phrase: not set",
     "📡 Запрос: {method}": "📡 Request: {method}",
     ", заголовков: {n_headers}": ", headers: {n_headers}",
     ", заголовки не распознаны — задай заново": ", the headers could not be read — set them again",
@@ -709,7 +716,7 @@ STRINGS: dict[str, str] = {
     "📡 Метод": "📡 Method",
     "📡 Заголовки": "📡 Headers",
     "📡 Тело": "📡 Body",
-    "← Простые настройки": "← Simple settings",
+    "← Настройки сайта": "← Site settings",
     "чаще (раз в минуту)": "more often (once a minute)",
     "обычно (раз в 5 минут)": "normally (once in 5 minutes)",
     "реже (раз в 15 минут)": "less often (once in 15 minutes)",
@@ -769,7 +776,7 @@ STRINGS: dict[str, str] = {
     "Нужна фраза от 2 до 100 символов. Попробуй ещё раз:": "The phrase must be 2 to 100 characters. Try again:",
     "📡 Этот сайт проверяется методом HEAD: страница не скачивается, и фразу проверить нельзя. Переключи метод на GET («🛠 Для продвинутых» → «📡 Метод») и задай фразу снова.":
         "📡 This site is checked with HEAD: the page is not downloaded, so a phrase cannot be checked. Switch the method to GET («🛠 Advanced» → «📡 Method») and set the phrase again.",
-    "← К настройкам": "← Settings",
+    "← Для продвинутых": "← Settings",
     "⏳ Проверяю страницу — это до 15 секунд…": "⏳ Checking the page — up to 15 seconds…",
     "✅ Проверил: сейчас всё так, как ты описал.": "✅ Checked: right now it is as you described.",
     "⚠️ Сейчас проверить не удалось — сохранил, проверю при следующей проверке.": "⚠️ Could not check right now — saved, I will check it on the next check.",
@@ -863,7 +870,7 @@ STRINGS: dict[str, str] = {
     "👥 Почему медленно": "👥 Why slow",
     "🤖 Проверить в Cloudflare": "🤖 Check in Cloudflare",
     "⚙️ Настройки сайта": "⚙️ Site settings",
-    "📋 Все сайты · {n}/{n2}": "📋 All sites · {n}/{n2}",
+    "🌐 Сайты · {n}/{n2}": "🌐 Sites · {n}/{n2}",
     "➕ Добавить сайт": "➕ Add a site",
     "Сайтов пока нет": "No sites yet",
     "🌐 Сайты ({n})": "🌐 Sites ({n})",
@@ -879,7 +886,7 @@ STRINGS: dict[str, str] = {
     ", почту": ", the mail",
     "Проверяю ссылки и смотрю на сайт глазами Google, Яндекса и ИИ (около 30 секунд)...": "Checking the links and looking at the site through the eyes of Google, Yandex and AI (about 30 seconds)...",
     "➕ Пришли адрес сайта, например <code>example.com</code>.\n\nНе сайт? Выбери ниже.": "➕ Send the site's address, for example <code>example.com</code>.\n\nNot a site? Choose below.",
-    "⏰ Бот или задача по расписанию": "⏰ A bot or a scheduled job",
+    "🤖 Бот или задача по расписанию": "⏰ A bot or a scheduled job",
     "Лимит {MAX_SITES} сайтов — сними что-нибудь с мониторинга. Бота или задачу по расписанию добавить можно.":
         "The limit is {MAX_SITES} sites — stop monitoring something. A bot or a scheduled job can still be added.",
     "🛠 API, порт или ping": "🛠 API, port or ping",
@@ -972,7 +979,7 @@ STRINGS: dict[str, str] = {
     "Восстанавливаю…": "Restoring…",
     # ── handlers/speed.py ───────────────────────────────────────────────────
     "    сервер начинает отвечать за {seconds}": "    the server starts answering in {seconds}",
-    "👥 Скорость у посетителей — {label}": "👥 Speed for visitors — {label}",
+    "⚡ Скорость у посетителей — {label}": "⚡ Speed for visitors — {label}",
     "<i>Посетители Chrome за {WINDOW_DAYS} дней, данные Google</i>": "<i>Chrome visitors over {WINDOW_DAYS} days, Google's data</i>",
     "Не подключено: 🔌 Подключения → ⚡ Скорость у посетителей Chrome. Бесплатно, нужен ключ Google; на сайт ничего ставить не нужно.":
         "Not connected: 🔌 Connections → ⚡ Speed for Chrome visitors. Free, needs a Google key; nothing to install on the site.",
@@ -1098,7 +1105,6 @@ STRINGS: dict[str, str] = {
     "публичный адрес": "public address",
     "не задан — ссылки для задач и статус-страницы будут с заглушкой {PLACEHOLDER_HOST}": "not set — the links for jobs and the status page carry the {PLACEHOLDER_HOST} placeholder",
     "сайты": "sites",
-    "пока ни одного — нечего мониторить": "none yet — nothing to monitor",
     "ключи ссылок": "link keys",
     "в окружении задан {items}, но я его не использую: он совпадает с ключом бывшего виджета обратной связи (тот был виден посетителям) или был заменён кнопкой 🔑. Удали переменную из окружения — ссылки на карточках задач уже новые":
         "{items} is set in the environment, but I don't use it: it equals the key of the former feedback widget (visitors could see that one) or was replaced with the 🔑 button. Remove the variable from the environment — the links on the job cards are new already",
@@ -1106,34 +1112,22 @@ STRINGS: dict[str, str] = {
         "the key of the job links equals the key of the former feedback widget — visitors of the sites could see it, and any of them could pass a silent job off as alive",
     "🔑 Новый ключ ссылок для задач": "🔑 New key for the job links",
     "статус-страница": "status page",
-    "публичная страница «всё ли работает» с аптаймом и бейджами для README": "a public «is everything working» page with uptime and badges for the README",
     "вторая точка проверки (check-host.net)": "second vantage point (check-host.net)",
     "check-host.net не отвечает ({v}): тревога «сайт лёг» уходит без перепроверки извне": "check-host.net does not answer ({v}): the «site is down» alert goes out without an external re-check",
     "🌐 Вторая точка: выключить": "🌐 Second point: turn off",
-    "перед тревогой «сайт лежит» перепроверка с серверов check-host.net — им уходят адреса сайтов": "a re-check from check-host.net servers before a «site is down» alert — they receive the sites' addresses",
-    "задачи и боты": "jobs and bots",
-    "⏰ Задачи и боты": "⏰ Jobs and bots",
-    "скажу, если другой бот или задача по расписанию замолчит": "I will say if another bot or a scheduled job goes silent",
+    "🤖 Боты и задачи": "⏰ Jobs and bots",
     "настроен, но API отвечает ошибкой: проверь, что email сервис-аккаунта добавлен в пользователи ресурса в Search Console":
         "set up, but the API answers with an error: check that the service account's email is added to the property's users in Search Console",
     "🔎 Google: проверить": "🔎 Google: check",
-    "«главная выпала из индекса» тем же днём, клики и показы в недельном отчёте": "«the homepage dropped out of the index» the same day, clicks and impressions in the weekly report",
     "токен есть, но Яндекс его не принял: токен истёк или у приложения нет права webmaster:hostinfo": "there is a token, but Yandex rejected it: it expired or the application lacks the webmaster:hostinfo permission",
     "🔎 Яндекс: проверить": "🔎 Yandex: check",
     "сейчас не ответил — проверю позже, токен не виноват": "did not answer right now — I will check later, the token is not to blame",
-    "страницы в поиске, ИКС и фатальные проблемы сайта от Яндекса": "pages in search, the site quality index and fatal site problems from Yandex",
     "скорость у посетителей Chrome (Google)": "speed for Chrome visitors (Google)",
     "Google не отвечает на ключ ({v}): строка «у посетителей» не обновляется": "Google does not answer the key ({v}): the «for visitors» line is not updated",
     "⚡ Заменить ключ": "⚡ Replace the key",
     "⚡ Скорость у посетителей Chrome": "⚡ Speed for Chrome visitors",
-    "сколько реальные посетители ждут твой сайт — данные Google за 28 дней, для сайтов, где посетителей достаточно":
-        "how long real visitors wait for your site — Google's data over 28 days, for sites with enough visitors",
-    "кнопки «пересобрать» и «сбросить кэш» в тревогах, пересборка сама при падении, журнал изменений аккаунта и опубликованное без присмотра":
-        "the «rebuild» and «purge cache» buttons in alerts, a rebuild by itself when the site goes down, the account's audit log and what is published but not watched",
     "токен есть, но GitHub его не принимает: истёк, отозван или скопирован не целиком": "there is a token, but GitHub rejects it: expired, revoked or not copied whole",
     "🐙 GitHub: проверить": "🐙 GitHub: check",
-    "по воскресеньям — что прибрать в репозиториях: старые PR, лишние ветки, красный CI, пропавшие репозитории": "on Sundays — what to tidy in the repositories: old PRs, stray branches, red CI, vanished repositories",
-    "🐙 Подключить GitHub": "🐙 Connect GitHub",
     "доступ к Docker": "access to Docker",
     "сокет Docker принадлежит группе root: нужна ALLOW_ROOT_GROUP_SOCKET=1 в .env или отфильтрованный доступ через socket-proxy (docs/SETUP.md)":
         "the Docker socket belongs to the root group: ALLOW_ROOT_GROUP_SOCKET=1 in .env or filtered access through socket-proxy (docs/SETUP.md) is needed",
@@ -1141,21 +1135,16 @@ STRINGS: dict[str, str] = {
     "сокет смонтирован, но Docker не отвечает — автоперезапуск и очистка не работают; обычно помогает docker compose up -d":
         "the socket is mounted, but Docker does not answer — auto-restart and cleanup do not work; docker compose up -d usually helps",
     "🐳 Docker на хосте": "🐳 Docker on the host",
-    "автоперезапуск контейнеров; очистка диска — по желанию, AUTO_CLEANUP=1": "container auto-restart; disk cleanup optional, AUTO_CLEANUP=1",
     "Внешний сторож {name}": "External watchdog {name}",
     "{state} — если бот упадёт, никто не узнает": "{state} — if the bot goes down, nobody will know",
     "🛡 Сторож: проверить": "🛡 Watchdog: check",
     "внешний сторож": "external watchdog",
-    "healthchecks.io скажет, если умрёт сам бот": "healthchecks.io will tell if the bot itself dies",
     "Нужна твоя помощь:": "Your help is needed:",
     "🟠 Новая версия ({sha}) не запустилась — работаю на прежней. Лог сборки — в сообщении «Новая версия бота не запустилась».":
         "🟠 The new version ({sha}) did not start — running the previous one. The build log is in the «New bot version did not start» message.",
     "✅ Работает: ": "✅ Working: ",
     "➕ Можно подключить: ": "➕ Can be connected: ",
-    " · сборка {app_commit}": " · build {app_commit}",
     "➕ Подключить ещё ({n})": "➕ Connect more ({n})",
-    "Всё уже подключено.": "Everything is connected already.",
-    "➕ Можно подключить — всё необязательно:\n": "➕ Can be connected — all optional:\n",
     "▱▱▱ Проверяю сам себя...": "▱▱▱ Checking myself...",
     "⚙️ Google": "⚙️ Google", "⚙️ Яндекс": "⚙️ Yandex", "⚙️ Скорость Chrome": "⚙️ Chrome speed", "⚙️ Cloudflare": "⚙️ Cloudflare",
     "⚙️ GitHub": "⚙️ GitHub", "⚙️ Сторож": "⚙️ Watchdog",
@@ -1338,15 +1327,13 @@ STRINGS: dict[str, str] = {
         "⚙️ Settings\n\n🔔 When to write — {write}\n🔕 Silence — {silence}\n👥 Helpers — {helpers_now}\n🔌 Connections — {connections}\n🌍 For visitors — {visitors}\n💾 Database copy — {backup}\n🕐 Time zone — {timezone}, now {time}\n🛠 Fine settings — {tune}",
     "🔕 Тишина": "🔕 Silence",
     "💾 Копия базы": "💾 Database copy",
-    "🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась, одна идея.\n🔔 Будить: {words5}.\n\nТихие часы, «помолчать» и плановые работы — на экране «🔕 Тишина»; копия базы — «💾 Копия базы».\n\nТапни, чтобы изменить:":
-        "🔔 When to write\n\n🌅 Morning digest: {morning_hour}:00 — {words}.\n🌙 Evening: {words2}.\n📊 Weekly: Sunday {weekly_hour}:00 — downtime over the week and the month, speed lines only for the sites where it moved, one idea.\n🔔 Ring: {words5}.\n\nQuiet hours, «mute» and maintenance windows are on the «🔕 Silence» screen; the database copy on «💾 Database copy».\n\nTap to change:",
+    "🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась.\n🔔 Будить: {words5}.":
+        "🔔 When to write\n\n🌅 Morning digest: {morning_hour}:00 — {words}.\n🌙 Evening: {words2}.\n📊 Weekly: Sunday {weekly_hour}:00 — downtime over the week and the month, speed lines only for the sites where it moved.\n🔔 Ring: {words5}.",
     "🔕 Помолчать: {state} — всё, кроме звонящего, ждёт; снять можно в любой момент.": "🔕 Mute: {state} — everything but what rings waits; lift it at any time.",
-    "не молчу": "not muted",
     "🌙 Тихие часы: {state} — некритичное ждёт до утра, «сайт лежит» приходит всегда.": "🌙 Quiet hours: {state} — the non-critical waits for the morning, «site down» always comes through.",
     "🗓 Плановые работы: {state} — в это время не пишу о падениях и не напоминаю.": "🗓 Maintenance windows: {state} — no down alerts and no reminders during them.",
     "{n} {windows}": "{n} {windows}",
     "нет окон": "no windows",
-    "Тапни, чтобы изменить:": "Tap to change:",
     "🔧 Я чиню: {state} — про такой сайт не пишу, проверки идут; ставится на карточке сайта и в тревоге.": "🔧 I'm fixing: {state} — nothing about such a site, the checks go on; set on the site card and in an alert.",
     "сейчас никто": "nobody right now",
     "⏸ Автодействия остановлены: не пересобираю и не перезапускаю сам.": "⏸ Auto-actions are stopped: no rebuilds or restarts by myself.",
@@ -1392,11 +1379,10 @@ STRINGS: dict[str, str] = {
         "ℹ️ I did not keep the path «{path}»: a site is checked by its home page, its pages through the sitemap and the links from the home page. A separate page as the site's main function can be added as an API check: an address under /api/ or on an api. domain («🛠 API, port or ping»).",
     "секрета ссылок задач в этой копии нет (в присланную в Telegram копию он не кладётся) — ссылки задач станут новыми, они будут в карточках задач; оставить прежние можно, задав HEARTBEAT_SECRET в .env до восстановления.":
         "this copy holds no task-link secret (a copy sent through Telegram never does) — the task links will be new, each in its task card; to keep the old ones, set HEARTBEAT_SECRET in .env before restoring.",
-    "📋 Все сайты": "📋 All sites",
     # ── handlers/about.py: where things are ────────────────────────────────
     "<b>Где что</b>": "<b>Where things are</b>",
     "🏠 Главная → 🌐 Сайты → карточка: проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность, ⚙️ Настройки сайта.": "🏠 Home → 🌐 Sites → a card: check again, «🔧 I'm fixing it», 🔎 Search & AI, ✉️ Mail, 🛡 Security, ⚙️ Site settings.",
-    "🏠 Главная → 🤖 Боты: задачи и боты по расписанию, внешний сторож.": "🏠 Home → 🤖 Bots: scheduled tasks and bots, the external watchdog.",
+    "🏠 Главная → 🤖 Боты и задачи: задачи по расписанию и другие боты, внешний сторож.": "🏠 Home → 🤖 Bots and jobs: scheduled tasks and bots, the external watchdog.",
     "⚙️ Настройки: 🔔 Когда писать · 🔕 Тишина · 👥 Помощники · 🔌 Подключения · 🌍 Для посетителей · 💾 Копия базы · 🕐 Часовой пояс · 🛠 Тонкие настройки (интервал проверки, порог «медленно», напоминания, язык).":
         "⚙️ Settings: 🔔 When to write · 🔕 Silence · 👥 Helpers · 🔌 Connections · 🌍 For visitors · 💾 Database copy · 🕐 Time zone · 🛠 Fine settings (check interval, the «slow» threshold, reminders, language).",
     "❓ Значки (кнопка под полем ввода) — что значат 🔴 🟠 ✅ ⚠️, пять видов тишины и команды.": "❓ Icons (the button under the input field) — what 🔴 🟠 ✅ ⚠️ mean, the five kinds of silence and the commands.",
@@ -1439,7 +1425,6 @@ STRINGS: dict[str, str] = {
     "• сервер Bot API: {v} вместо api.telegram.org — TELEGRAM_API_URL": "• Bot API server: {v} instead of api.telegram.org — TELEGRAM_API_URL",
     "проверка раз в {m} мин · «медленно» от {s} · напоминание {r}": "checks every {m} min · «slow» from {s} · reminder {r}",
     " · задано здесь: {n}": " · set here: {n}",
-    " · всё из .env": " · all from .env",
     "🌐 Статус-страница: {words} — {where}": "🌐 Status page: {words} — {where}",
     "🌐 Статус-страница: {words}.": "🌐 Status page: {words}.",
     ", название «{title}»": ", titled «{title}»",
@@ -1531,10 +1516,8 @@ STRINGS: dict[str, str] = {
     "🟠 ошибок обхода: {n}": "🟠 crawl issues: {n}",
     "{n} стр. в индексе": "{n} pages in the index",
     "🔑 Пришли ключ API Bing Webmaster одним сообщением.": "🔑 Send the Bing Webmaster API key in one message.",
-    "страницы в индексе Bing, ошибки обхода и sitemap — по этому индексу ищут ChatGPT и Copilot": "pages in Bing's index, crawl issues and sitemaps — ChatGPT and Copilot search this index",
     "Не похоже на ключ API Bing. Попробуй ещё раз:": "That does not look like a Bing API key. Try again:",
     "❌ Bing не принял ключ: проверь, что он скопирован целиком и не перевыпущен, — и пришли другой, или «✖️ Отмена».": "❌ Bing rejected the key: check that it was copied whole and not regenerated — and send another one, or «✖️ Cancel».",
-    "🔎 Подключить Bing": "🔎 Connect Bing",
     "🔎 Bing Webmaster\n\n{state_line}\n\nДаёт: подтверждён ли сайт в Bing, сколько страниц в его индексе, ошибки обхода и sitemap — и клики с показами в воскресном отчёте. По индексу Bing ищут ChatGPT и Copilot.\n\n1. Открой <a href=\"https://www.bing.com/webmasters\">Bing Webmaster Tools</a> и добавь сайт (можно импортом из Search Console).\n2. Settings (шестерёнка справа вверху) → API Access → прими условия → Generate API Key.\n3. Нажми «🔑 Ввести ключ» и пришли его сюда — я сразу проверю живым запросом.": "🔎 Bing Webmaster\n\n{state_line}\n\nGives: whether the site is verified in Bing, how many pages are in its index, crawl issues and sitemaps — and clicks and impressions in the Sunday report. ChatGPT and Copilot search Bing's index.\n\n1. Open <a href=\"https://www.bing.com/webmasters\">Bing Webmaster Tools</a> and add the site (an import from Search Console works).\n2. Settings (the gear at the top right) → API Access → accept the terms → Generate API Key.\n3. Tap «🔑 Enter the key» and send it here — I will check it with a live request right away.",
     "✅ Bing Webmaster подключён: сайтов в аккаунте {sites}.": "✅ Bing Webmaster is connected: {sites} sites in the account.",
     "🔎 Bing: проверить": "🔎 Bing: check",

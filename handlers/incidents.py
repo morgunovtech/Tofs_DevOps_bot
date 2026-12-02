@@ -81,7 +81,7 @@ async def explain_keyboard(inc: dict) -> InlineKeyboardMarkup:
     elif kind in ("exposed", "security"):
         rows.append([InlineKeyboardButton(text=t("🛡 Безопасность"), callback_data=f"sec:{sid}")])
     elif kind == "visitors":
-        rows.append([InlineKeyboardButton(text=t("👥 Скорость у посетителей"), callback_data=f"spd:{sid}"),
+        rows.append([InlineKeyboardButton(text=t("⚡ Скорость у посетителей"), callback_data=f"spd:{sid}"),
                      InlineKeyboardButton(text="↗️ PageSpeed", url=crux.pagespeed_url(inc["url"]))])
     elif kind == "domain":
         registrar = ((await sitestatus.get(sid)).get("domain") or {}).get("registrar")
@@ -92,7 +92,7 @@ async def explain_keyboard(inc: dict) -> InlineKeyboardMarkup:
     if not inc.get("resolved"):
         last.append(InlineKeyboardButton(text=t("✓ Закрыть"), callback_data=f"inc_close:{inc['id']}"))
     rows.append(last)
-    rows.append([InlineKeyboardButton(text=t("← Проблемы"), callback_data="menu_incidents")])
+    rows.append([InlineKeyboardButton(text=t("← Что не так"), callback_data="menu_incidents")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 

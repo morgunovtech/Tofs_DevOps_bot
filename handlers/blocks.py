@@ -11,7 +11,7 @@ from handlers.common import STALE_TAP, ack, render
 from reports.scheduler import backup_info, send_copy_to_owner
 from services import heartbeats, settings, updates
 from services.heartbeats import job_states
-from utils.clock import to_local
+from utils.clock import stamp
 from utils.i18n import fmt_duration, t
 from utils.text import esc, parse_iso_utc
 
@@ -29,7 +29,7 @@ def backup_state() -> tuple[str, str, str]:
     if backup is None:
         return "⏳", t("первая — сегодня ночью"), t("⏳ Резервная копия базы — первую сделаю сегодня ночью.")
     age_h = (datetime.now(UTC) - backup[1]).total_seconds() / 3600
-    when = to_local(backup[1]).strftime("%d.%m %H:%M")
+    when = stamp(backup[1])
     if age_h >= 36:
         return ("🟠", t("последняя {when}").format(when=when),
                 t("🟠 Резервная копия базы — последняя {when}: ночные копии не делаются. Чаще всего "
@@ -42,7 +42,7 @@ def backup_state() -> tuple[str, str, str]:
 async def bots_page() -> tuple[str, InlineKeyboardMarkup]:
     jobs = await job_states()
     watchdog = await heartbeats.watchdog()
-    lines = [t("🤖 Боты и системы"), ""]
+    lines = [t("🤖 Боты и задачи"), ""]
     if jobs:
         lines += [heartbeats.digest_line(j)[0] for j in jobs]
     else:
@@ -76,7 +76,7 @@ async def cb_backup_now(call: CallbackQuery):
         await call.message.answer(t(STALE_TAP))
         return
     problem = await send_copy_to_owner(
-        t("💾 Копия базы бота на {time}: сайты, настройки, история. Ключей подключений и секретов в ней нет. Чтобы восстановить — пришли мне этот файл.").format(time=to_local(datetime.now(UTC)).strftime('%d.%m %H:%M')))
+        t("💾 Копия базы бота на {time}: сайты, настройки, история. Ключей подключений и секретов в ней нет. Чтобы восстановить — пришли мне этот файл.").format(time=stamp(datetime.now(UTC))))
     if call.message is not None:
         await call.message.answer(t("❌ Копию не прислал: {problem}.").format(problem=esc(problem)) if problem
                                   else t("💾 Прислал копию тебе в личку."))

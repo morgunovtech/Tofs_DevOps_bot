@@ -1,4 +1,4 @@
-"""⏰ Tasks and bots: «tell me if the backup — or another bot — went
+"""🤖 Bots and tasks: «tell me if the backup — or another bot — went
 silent». Under the hood a dead-man switch: jobs ping the bot, silence
 longer than the interval is an alert. They sit on the main screen next to
 the sites, each with a card; the words «cron» and «curl» appear only on
@@ -50,7 +50,7 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
     if job is None:
         return None
     n, rhythm = esc(name), every(job.interval)
-    lines = [f"⏰ {n}"]
+    lines = [f"🤖 {n}"]
     rows: list[list[InlineKeyboardButton]] = []
     if job.icon == "✅":
         lines += [f"✅ {esc(job.state[:1].upper() + job.state[1:])}.", t("Выходит на связь {rhythm}. Замолчит — напишу.").format(rhythm=rhythm)]
@@ -76,7 +76,7 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
         lines += ["", t("⚠️ Выходит на связь по старому адресу, общему для всех задач. Он работает, но лучше заменить его на собственный адрес задачи — он за кнопкой «🔗» ниже: тогда утечка одной строки не откроет остальные.")]
     rows.append([InlineKeyboardButton(text=t("🗑 Такой задачи нет — убрать") if job.icon not in ("✅", "🟠")
                                       else t("🗑 Убрать"), callback_data=f"hb_del:{name}")])
-    rows.append([InlineKeyboardButton(text=t("← Боты"), callback_data="blk:bots")])
+    rows.append([InlineKeyboardButton(text=t("← Боты и задачи"), callback_data="blk:bots")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -123,7 +123,7 @@ async def cb_hb_ask(call: CallbackQuery):
     if await _job_gone(call, name):
         return
     await ack(call)
-    await render(call, t("⏰ {name}\n\nЧто такое «{name}» у тебя?").format(name=esc(name)),
+    await render(call, t("🤖 {name}\n\nЧто такое «{name}» у тебя?").format(name=esc(name)),
                  InlineKeyboardMarkup(inline_keyboard=[*_kind_rows(name), *_back(name).inline_keyboard]))
 
 
@@ -168,7 +168,7 @@ async def cb_hb_show(call: CallbackQuery):
 async def cb_hb_add(call: CallbackQuery, state: FSMContext):
     await ack(call)
     await state.set_state(AddHeartbeatForm.name)
-    await render(call, t("⏰ Бот или задача по расписанию\n\nСамая коварная поломка бэкапа, выгрузки или другого бота — тишина: он молча перестаёт работать, и никто не замечает. Добавь его сюда — он будет выходить со мной на связь после каждого запуска, а замолчит — я напишу.\n\nКак назвать? Латиницей, коротко: например <code>socialbot</code> или <code>site-backup</code>."), cancel_kb())
+    await render(call, t("🤖 Бот или задача по расписанию\n\nСамая коварная поломка бэкапа, выгрузки или другого бота — тишина: он молча перестаёт работать, и никто не замечает. Добавь его сюда — он будет выходить со мной на связь после каждого запуска, а замолчит — я напишу.\n\nКак назвать? Латиницей, коротко: например <code>socialbot</code> или <code>site-backup</code>."), cancel_kb())
 
 
 @router.message(AddHeartbeatForm.name)
@@ -202,7 +202,7 @@ async def msg_hb_name(message: Message, state: FSMContext):
 
 @router.callback_query(F.data.startswith("hbint:"))
 async def cb_hb_interval(call: CallbackQuery, state: FSMContext):
-    again = t("Начни заново: 🏠 Главная → «🤖 Боты» → «➕ Бот или задача»")
+    again = t("Начни заново: 🏠 Главная → «🤖 Боты и задачи» → «➕ Бот или задача»")
     if await state.get_state() != AddHeartbeatForm.name.state:
         # A button from an old message: whatever is being typed now is not ours to drop.
         await ack(call, again, show_alert=True)

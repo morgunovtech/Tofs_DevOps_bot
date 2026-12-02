@@ -9,7 +9,6 @@ stored in the DB (services.integrations); .env stays a fallback.
 
 import asyncio
 import json
-import platform
 import re
 import time
 from dataclasses import dataclass
@@ -226,8 +225,7 @@ async def build_items(probe: bool = True) -> list[Item]:
     if n_sites:
         items.append(Item("sites", "ok", f"{n_sites} {plural(n_sites, 'сайт', 'сайта', 'сайтов')}"))
     else:
-        items.append(Item("sites", "warn", t("сайты"), t("пока ни одного — нечего мониторить"),
-                          (t("➕ Добавить сайт"), "site_add")))
+        items.append(Item("sites", "warn", t("сайты"), t("пока ни одного — добавь первый на 🏠 Главной")))
 
     if secrets.ignored_env():
         items.append(Item("secrets", "warn", t("ключи ссылок"),
@@ -242,9 +240,7 @@ async def build_items(probe: bool = True) -> list[Item]:
     if settings.status_page_enabled():
         items.append(Item("status_page", "ok", t("статус-страница")))
     else:
-        items.append(Item("status_page", "off", t("🌐 Статус-страница"),
-                          t("публичная страница «всё ли работает» с аптаймом и бейджами для README"),
-                          (t("🌐 Включить статус-страницу"), "setup:sp_on")))
+        items.append(Item("status_page", "off", t("🌐 Статус-страница")))
 
     if integrations.second_opinion_enabled():
         h = await integrations.health("checkhost")
@@ -257,16 +253,12 @@ async def build_items(probe: bool = True) -> list[Item]:
     else:
         # A screen with what goes where, not a one-tap switch: the service
         # learns the sites' addresses, and that is the owner's choice.
-        items.append(Item("second_opinion", "off", t("🌐 Вторая точка"),
-                          t("перед тревогой «сайт лежит» перепроверка с серверов check-host.net — им уходят адреса сайтов"),
-                          (t("🌐 Вторая точка"), "setup:so")))
+        items.append(Item("second_opinion", "off", t("🌐 Вторая точка")))
 
     if settings.heartbeat_jobs():
-        items.append(Item("heartbeats", "ok", t("задачи и боты")))
+        items.append(Item("heartbeats", "ok", t("боты и задачи")))
     else:
-        items.append(Item("heartbeats", "off", t("⏰ Задачи и боты"),
-                          t("скажу, если другой бот или задача по расписанию замолчит"),
-                          (t("⏰ Добавить задачу или бота"), "hb_add")))
+        items.append(Item("heartbeats", "off", t("🤖 Боты и задачи")))
 
     if gsc.available():
         ok = probed.get("gsc", True) is not False
@@ -274,9 +266,7 @@ async def build_items(probe: bool = True) -> list[Item]:
                           t("настроен, но API отвечает ошибкой: проверь, что email сервис-аккаунта добавлен в пользователи ресурса в Search Console"),
                           (t("🔎 Google: проверить"), "setup:gsc")))
     else:
-        items.append(Item("gsc", "off", "🔎 Google Search Console",
-                          t("«главная выпала из индекса» тем же днём, клики и показы в недельном отчёте"),
-                          (t("🔎 Подключить Google"), "setup:gsc")))
+        items.append(Item("gsc", "off", "🔎 Google Search Console"))
 
     if yandex_webmaster.available():
         # Only a refusal is the token's fault; a Webmaster that did not
@@ -292,9 +282,7 @@ async def build_items(probe: bool = True) -> list[Item]:
             items.append(Item("yandex", "warn", t("Яндекс.Вебмастер"),
                               t("сейчас не ответил — проверю позже, токен не виноват")))
     else:
-        items.append(Item("yandex", "off", t("🔎 Яндекс.Вебмастер"),
-                          t("страницы в поиске, ИКС и фатальные проблемы сайта от Яндекса"),
-                          (t("🔎 Подключить Яндекс"), "setup:yx")))
+        items.append(Item("yandex", "off", t("🔎 Яндекс.Вебмастер")))
 
     if bing.available():
         h = await integrations.health("bing")
@@ -305,9 +293,7 @@ async def build_items(probe: bool = True) -> list[Item]:
         else:
             items.append(Item("bing", "ok", "Bing Webmaster"))
     else:
-        items.append(Item("bing", "off", t("🔎 Bing Webmaster"),
-                          t("страницы в индексе Bing, ошибки обхода и sitemap — по этому индексу ищут ChatGPT и Copilot"),
-                          (t("🔎 Подключить Bing"), "setup:bing")))
+        items.append(Item("bing", "off", t("🔎 Bing Webmaster")))
 
     if crux.available():
         h = await integrations.health("crux")
@@ -317,9 +303,7 @@ async def build_items(probe: bool = True) -> list[Item]:
         else:
             items.append(Item("crux", "ok", t("скорость у посетителей Chrome (Google)")))
     else:
-        items.append(Item("crux", "off", t("⚡ Скорость у посетителей Chrome"),
-                          t("сколько реальные посетители ждут твой сайт — данные Google за 28 дней, для сайтов, где посетителей достаточно"),
-                          (t("⚡ Подключить данные Google"), "setup:crux")))
+        items.append(Item("crux", "off", t("⚡ Скорость у посетителей Chrome")))
 
     h = await integrations.health("cf_audit")
     if integrations.cf_purge_configured() and integrations.is_broken(h):
@@ -329,9 +313,7 @@ async def build_items(probe: bool = True) -> list[Item]:
     elif integrations.deploy_hooks() or integrations.cf_purge_configured():
         items.append(Item("cloudflare", "ok", "Cloudflare"))
     else:
-        items.append(Item("cloudflare", "off", "☁️ Cloudflare",
-                          t("кнопки «пересобрать» и «сбросить кэш» в тревогах, пересборка сама при падении, журнал изменений аккаунта и опубликованное без присмотра"),
-                          (t("☁️ Подключить Cloudflare"), "setup:cf")))
+        items.append(Item("cloudflare", "off", "☁️ Cloudflare"))
 
     if github.available():
         answer = probed.get("github") or (Probe.UNREACHABLE, None)
@@ -344,9 +326,7 @@ async def build_items(probe: bool = True) -> list[Item]:
         else:
             items.append(Item("github", "warn", "GitHub", t("сейчас не ответил — проверю позже, токен не виноват")))
     else:
-        items.append(Item("github", "off", "🐙 GitHub",
-                          t("по воскресеньям — что прибрать в репозиториях: старые PR, лишние ветки, красный CI, пропавшие репозитории"),
-                          (t("🐙 Подключить GitHub"), "setup:gh")))
+        items.append(Item("github", "off", "🐙 GitHub"))
 
     if not config.on_railway:
         # A live probe, not the file's existence: a socket nobody listens on is a mounted file too.
@@ -361,9 +341,7 @@ async def build_items(probe: bool = True) -> list[Item]:
                               t("сокет смонтирован, но Docker не отвечает — автоперезапуск и очистка не работают; обычно помогает docker compose up -d"),
                               (t("🐳 Как подключить"), "setup:docker")))
         else:
-            items.append(Item("docker", "off", t("🐳 Docker на хосте"),
-                              t("автоперезапуск контейнеров; очистка диска — по желанию, AUTO_CLEANUP=1"),
-                              (t("🐳 Как подключить"), "setup:docker")))
+            items.append(Item("docker", "off", t("🐳 Docker на хосте")))
 
     w = await heartbeats.watchdog()
     if w and w.icon == "🟠":
@@ -373,9 +351,7 @@ async def build_items(probe: bool = True) -> list[Item]:
     elif w:
         items.append(Item("watchdog", "ok", t("внешний сторож")))
     else:
-        items.append(Item("watchdog", "off", t("🛡 Внешний сторож"),
-                          t("healthchecks.io скажет, если умрёт сам бот"),
-                          (t("🛡 Подключить сторожа"), "setup:watchdog")))
+        items.append(Item("watchdog", "off", t("🛡 Внешний сторож")))
     return items
 
 
@@ -416,8 +392,6 @@ async def render_checklist() -> tuple[str, InlineKeyboardMarkup]:
         lines.append(t("✅ Работает: ") + ", ".join(esc(i.title) for i in ok))
     if off:
         lines.append(t("➕ Можно подключить: ") + ", ".join(esc(i.title) for i in off))
-    lines.append(f"\n<i>Python {platform.python_version()}"
-                 + (t(" · сборка {app_commit}").format(app_commit=esc(config.app_commit[:7])) if config.app_commit else "") + "</i>")
 
     rows = _button_rows(warn)
     # What works has a way into its wizard too (to switch off, replace a key) — three to a row.
@@ -432,24 +406,9 @@ async def render_checklist() -> tuple[str, InlineKeyboardMarkup]:
     if integrations.deploy_hooks() or docker_api.docker_available():
         rows.append([InlineKeyboardButton(text=t("🤖 Что делаю сам"), callback_data="auto:menu")])
     if off:
-        rows.append([InlineKeyboardButton(text=t("➕ Подключить ещё ({n})").format(n=len(off)), callback_data="setup:more")])
+        rows.append([InlineKeyboardButton(text=t("➕ Подключить ещё ({n})").format(n=len(off)), callback_data="about:modules:setup")])
     rows.append([InlineKeyboardButton(text=t("← Настройки"), callback_data="menu_settings")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-@router.callback_query(F.data == "setup:more")
-async def cb_more(call: CallbackQuery):
-    """Optional integrations — each with what it gives and one button."""
-    await ack(call)
-    off = [i for i in await build_items(probe=False) if i.status == "off"]
-    if not off:
-        await render(call, t("Всё уже подключено."), back_button(*wizard_back()))
-        return
-    lines = [t("➕ Можно подключить — всё необязательно:\n")]
-    lines += [f"• {esc(i.title)} — {esc(i.detail)}" for i in off]
-    rows = _button_rows(off)
-    rows.append([_back_button()])
-    await render(call, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 async def show_checklist(target):

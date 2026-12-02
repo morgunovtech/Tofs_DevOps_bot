@@ -24,7 +24,8 @@ def test_installed_versions_and_summary():
     assert summary_lines({"vulns": {}, "waiting_prs": []}) == []
 
 
-async def test_startup_report_only_on_change(bot):
+async def test_startup_report_only_on_change(bot, cfg):
+    cfg(dependency_watch=True)                      # the packages are for the one who owns the code
     await updates.report_startup_changes()          # first boot: snapshot only
     assert bot.sent == []
     await updates.report_startup_changes()          # nothing changed
@@ -34,6 +35,23 @@ async def test_startup_report_only_on_change(bot):
     await set_state("deps:snapshot", json.dumps(snap))
     await updates.report_startup_changes()
     assert bot.sent and "aiohttp 3.10.11 →" in bot.sent[-1]["text"]
+
+
+async def test_a_new_version_is_one_line_and_the_packages_are_for_the_developer(bot, cfg):
+    cfg(app_version="3.16.0", dependency_watch=False)
+    await updates.report_startup_changes()
+    snap = json.loads(await get_state("deps:snapshot"))
+    snap["packages"]["aiohttp"] = "3.10.11"
+    await set_state("deps:snapshot", json.dumps(snap))
+    assert await updates.report_startup_changes() is True and bot.sent == []     # packages alone: not for everyone
+    await set_state("deps:snapshot", json.dumps(snap))
+    cfg(app_version="3.17.0")
+    await updates.report_startup_changes()
+    assert bot.sent[-1]["text"] == "🔄 Бот обновился: 3.16.0 → 3.17.0"
+    await set_state("deps:snapshot", json.dumps(snap | {"version": "3.16.0"}))
+    cfg(dependency_watch=True)
+    await updates.report_startup_changes()
+    assert bot.sent[-1]["text"].startswith("🔄 Бот обновился: 3.16.0 → 3.17.0\n  • aiohttp 3.10.11 → ")
 
 
 def test_major_bump_detection_and_reminder(monkeypatch):

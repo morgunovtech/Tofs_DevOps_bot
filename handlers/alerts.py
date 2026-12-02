@@ -18,7 +18,7 @@ from reports.formatter import incident_line
 from services import automation, humanize, maintenance, settings
 from services.actions import purge_cf_cache, trigger_redeploy
 from services.screenshots import fetch_screenshot
-from utils.clock import now_local
+from utils.clock import now_local, stamp
 from utils.i18n import t
 from utils.text import esc
 from utils.urls import host_of, is_web_page, short_host, site_label
@@ -256,7 +256,7 @@ async def _shot(call: CallbackQuery, site: dict):
     if image:
         await call.message.answer_photo(
             BufferedInputFile(image, filename="screenshot.png"),
-            caption=f"📸 {esc(short_host(url))} · {now_local().strftime('%d.%m %H:%M')}")
+            caption=f"📸 {esc(short_host(url))} · {stamp(now_local())}")
         with contextlib.suppress(TelegramAPIError):
             await status.delete()
     else:
