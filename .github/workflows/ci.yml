@@ -41,6 +41,8 @@ jobs:
           pip install --only-binary :all: --require-hashes --no-deps -r requirements.txt
           pip check
       - run: ruff check .
+      # The code may shrink, not grow: logical lines against [tool.loc.budget].
+      - run: python scripts/loc.py --check
       - run: pytest -q
       # Known vulnerabilities fail the build. Usually a Dependabot bump is the
       # fix; when aiogram's upper bounds keep the fixed version out, the step
