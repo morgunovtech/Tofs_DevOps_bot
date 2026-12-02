@@ -139,6 +139,6 @@ async def test_the_audits_come_before_the_morning_report(db):
     for job_id in ("seo_checks", "index_checks", "card_pictures", "ssl_checks", "domain_checks", "visitor_checks"):
         assert specs[job_id]["hour"] * 60 + specs[job_id]["minute"] < 7 * 60, job_id
     assert specs["seo_checks"] == {"hour": 5, "minute": 30}
-    assert scheduler.audit_time("visitor_checks") == "06:10"
+    assert (specs["visitor_checks"]["hour"], specs["visitor_checks"]["minute"]) == (6, 10)
     await settings.set_morning_hour(9)
     assert scheduler._cron_specs()["seo_checks"] == {"hour": 7, "minute": 30}   # 9:00 keeps the old 07:30

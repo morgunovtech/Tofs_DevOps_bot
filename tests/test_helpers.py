@@ -29,7 +29,7 @@ def _visitor(user_id: int, name: str = "Аня") -> FakeMessage:
 
 
 async def _join(user_id: int, name: str = "Аня") -> FakeMessage:
-    token = await helpers.create_invite()
+    token = (await helpers.new_invite())[0]
     msg = _visitor(user_id, name)
     await start.cmd_start_helper(msg, CommandObject(prefix="/", command="start", args=f"helper_{token}"),
                                  FakeState())
@@ -41,19 +41,19 @@ def _copies(bot, chat_id: str = "555") -> list[dict]:
 
 
 async def test_invite_is_one_off_and_lives_a_day(bot, db):
-    token = await helpers.create_invite()
+    token = (await helpers.new_invite())[0]
     assert await helpers.accept("wrong", 1, "X") == "invalid"
     assert await helpers.accept(token, 1, "Аня") == "ok"
     assert await helpers.accept(token, 2, "Боря") == "invalid"          # used
-    token = await helpers.create_invite()
+    token = (await helpers.new_invite())[0]
     assert await helpers.accept(token, 1, "Аня") == "already"
     rec = json.loads(await db.get_state("helper_invite"))
     rec["until"] = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
     await db.set_state("helper_invite", json.dumps(rec))
     assert await helpers.accept(token, 2, "Боря") == "invalid"          # expired
     for i in (2, 3):
-        assert await helpers.accept(await helpers.create_invite(), i, f"h{i}") == "ok"
-    assert await helpers.accept(await helpers.create_invite(), 4, "h4") == "full"
+        assert await helpers.accept((await helpers.new_invite())[0], i, f"h{i}") == "ok"
+    assert await helpers.accept((await helpers.new_invite())[0], 4, "h4") == "full"
     assert (await helpers.remove(2))["name"] == "h2" and await helpers.remove(2) is None
 
 
@@ -159,14 +159,14 @@ async def test_a_held_alert_keeps_the_helpers_copy(bot, db, monkeypatch):
 
 
 async def test_one_link_one_helper_when_two_open_it_at_once(bot, db):
-    token = await helpers.create_invite()
+    token = (await helpers.new_invite())[0]
     results = await asyncio.gather(helpers.accept(token, 1, "Аня"), helpers.accept(token, 2, "Боря"))
     assert sorted(results) == ["invalid", "ok"]
     assert len(await helpers.helpers()) == 1
 
 
 async def test_a_strange_invite_payload_is_just_invalid(bot, db):
-    await helpers.create_invite()
+    (await helpers.new_invite())[0]
     assert await helpers.accept("ж", 5, "X") == "invalid"
     assert await helpers.accept("", 5, "X") == "invalid"
     await db.set_state("helper_invite", "[1, 2]")

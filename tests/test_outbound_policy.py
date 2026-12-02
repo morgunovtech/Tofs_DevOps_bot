@@ -106,8 +106,8 @@ async def test_the_guard_hooks_aiohttp_resolution(internal):
     an upgrade that stops calling it would let this request through."""
     port, hits = internal
     with pytest.raises(net.PrivateAddressError):
-        await net.public_connector()._resolve_host("127.0.0.1", port)
-    async with aiohttp.ClientSession(connector=net.public_connector()) as session:
+        await net.GuardedConnector()._resolve_host("127.0.0.1", port)
+    async with aiohttp.ClientSession(connector=net.GuardedConnector()) as session:
         with pytest.raises(aiohttp.ClientConnectorError) as failed:
             await session.get(f"http://127.0.0.1:{port}/")
     assert net.refused_private(failed.value) and hits == []

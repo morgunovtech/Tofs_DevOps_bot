@@ -111,17 +111,6 @@ async def _graphql(session: aiohttp.ClientSession, query: str, variables: dict |
     return data
 
 
-async def viewer_login(token: str | None = None) -> str | None:
-    """The token's account — the live probe for the setup wizard; None
-    when the token is not accepted or GitHub does not answer."""
-    try:
-        async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
-            data = await _graphql(session, _VIEWER, token=token)
-    except GitHubError:
-        return None
-    return ((data.get("viewer") or {}).get("login")) or None
-
-
 async def check_token(token: str | None = None) -> tuple[Probe, str | None]:
     """The three-way probe for the wizard and «🔌 Подключения»: (OK, the
     token's account), (REJECTED, None) when GitHub turned the token down,

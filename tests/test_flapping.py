@@ -134,7 +134,7 @@ class _Clock(datetime):
 
 async def test_escalation_backs_off_and_stops_on_quiet_ack(bot, db, cfg, monkeypatch):
     cfg(escalation_repeat_min=30)
-    await helpers.accept(await helpers.create_invite(), chat_id=555, name="Друг")
+    await helpers.accept((await helpers.new_invite())[0], chat_id=555, name="Друг")
     sid = await db.get_or_create_site("https://down.test")
     inc_id, _ = await save_incident(sid, "availability", "Site down: HTTP 502", "critical")
     start = datetime.now(UTC)

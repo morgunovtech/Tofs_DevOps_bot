@@ -161,7 +161,7 @@ def region_node(country: str | None) -> str | None:
 
 async def _target(url: str) -> tuple[str, str] | None:
     """What goes to check-host for this address, None when nothing may: the
-    one gate of every entry (second_opinion, second_opinion_up, tcp_by_node). A
+    one gate of every entry (second_opinion, tcp_by_node). A
     public-looking name that resolves to a LAN address here (nas.home.example.com
     → 192.168.1.10) stays home too: the nodes would judge their own network
     (a false «up») and learn the name. One DNS query, and only once the
@@ -271,11 +271,6 @@ async def _ask_region_node(session: aiohttp.ClientSession, endpoint: str, host_p
     except Exception as e:
         logger.debug("Region node %s gave no verdict: %s", node, err_text(e))
     return None
-
-
-async def second_opinion_up(url: str) -> bool | None:
-    """Only the verdict — for checks that need no node counts."""
-    return (await second_opinion(url)).up
 
 
 async def tcp_by_node(target: str, nodes: list[str] | None = None) -> dict[str, bool | None]:

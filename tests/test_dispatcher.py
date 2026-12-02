@@ -260,7 +260,7 @@ async def test_no_button_does_anything_for_anyone_but_the_admin(bot, db, monkeyp
     sid = await db.activate_or_create_site("https://ex.test")
     assert sid == 1                                     # «1» in the samples is this site
     await save_incident(sid, "availability", "Site down", "critical")
-    assert await helpers.accept(await helpers.create_invite(), 555, "Аня") == "ok"
+    assert await helpers.accept((await helpers.new_invite())[0], 555, "Аня") == "ok"
     samples = _callback_samples()
     assert len(samples) > 100, samples                  # the scan still finds the buttons
     before = await _all_rows(db)

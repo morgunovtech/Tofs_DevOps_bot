@@ -146,13 +146,13 @@ async def test_check_host_never_sees_internal_addresses(monkeypatch):
         monkeypatch.setattr(second_opinion, "API", str(server.make_url("")).rstrip("/"))
         monkeypatch.setattr(region, "API", str(server.make_url("")).rstrip("/"))
         for url in INTERNAL:
-            assert await second_opinion.second_opinion_up(url) is None
+            assert (await second_opinion.second_opinion(url)).up is None
             assert await region.measure(url, "ru") is None
 
         async def resolves_inside(url):
             return True                     # nas.home.example.com → 192.168.1.10 from the bot
         monkeypatch.setattr(second_opinion, "resolves_private", resolves_inside)
-        assert await second_opinion.second_opinion_up("https://nas.home.example.com") is None
+        assert (await second_opinion.second_opinion("https://nas.home.example.com")).up is None
         assert (await second_opinion.second_opinion("https://nas.home.example.com", "ru")).up is None
     assert seen == []
 

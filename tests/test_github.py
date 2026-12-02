@@ -159,13 +159,9 @@ async def test_errors_never_break_the_weekly_report(bot, db, monkeypatch, cfg, t
 
 
 async def test_setup_wizard_checks_the_token_live(bot, db, monkeypatch):
-    async def login(token=None):
-        return "me" if (token or integrations.github_token()).startswith("github_pat_good") else None
-    monkeypatch.setattr(github, "viewer_login", login)
-
     async def check(token=None):
-        name = await login(token)
-        return (Probe.OK, name) if name else (Probe.REJECTED, None)
+        good = (token or integrations.github_token()).startswith("github_pat_good")
+        return (Probe.OK, "me") if good else (Probe.REJECTED, None)
     monkeypatch.setattr(github, "check_token", check)
     msg = FakeMessage("short")
     await setup.msg_gh_token(msg, FakeState())

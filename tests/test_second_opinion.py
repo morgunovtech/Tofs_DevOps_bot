@@ -114,12 +114,12 @@ async def test_majority_of_nodes_makes_the_verdict(checkhost):
     v = await second_opinion.second_opinion("https://shop.example.com")
     assert (v.up, v.ups, v.total) == (None, 1, 3)           # one node is not «everyone else»
     await checkhost([{"de1": DOWN, "us1": DOWN, "ru1": DOWN}])
-    assert await second_opinion.second_opinion_up("https://shop.example.com") is False
+    assert (await second_opinion.second_opinion("https://shop.example.com")).up is False
 
 
 async def test_pending_nodes_are_not_a_verdict(checkhost):
     await checkhost([{"de1": None, "us1": None, "ru1": None}])
-    assert await second_opinion.second_opinion_up("https://shop.example.com") is None
+    assert (await second_opinion.second_opinion("https://shop.example.com")).up is None
     await checkhost([{"de1": DOWN, "us1": DOWN, "ru1": None}])
     v = await second_opinion.second_opinion("https://shop.example.com")
     assert (v.up, v.ups, v.total) == (None, 0, 3)           # asked three, two said no, one is silent
@@ -149,14 +149,14 @@ async def test_the_regions_node_can_veto_up_but_not_make_it(checkhost):
 @pytest.mark.parametrize("status,body", [(500, None), (200, "<html>busy</html>"), (429, "slow down")])
 async def test_service_trouble_fails_open(checkhost, status, body):
     await checkhost([{"de1": UP}], status=status, body=body)
-    assert await second_opinion.second_opinion_up("https://shop.example.com") is None
+    assert (await second_opinion.second_opinion("https://shop.example.com")).up is None
 
 
 async def test_a_slow_service_gets_a_budget_not_two_minutes(checkhost, monkeypatch):
     monkeypatch.setattr(second_opinion, "BUDGET_SEC", 0.5)
     await checkhost([{"de1": UP}], delay=5)
     started = time.monotonic()
-    assert await second_opinion.second_opinion_up("https://shop.example.com") is None
+    assert (await second_opinion.second_opinion("https://shop.example.com")).up is None
     assert time.monotonic() - started < 2
 
 

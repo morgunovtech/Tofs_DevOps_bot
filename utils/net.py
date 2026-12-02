@@ -184,10 +184,6 @@ def _port_of(url: str) -> int | None:
         return None
 
 
-def public_connector(**kwargs) -> GuardedConnector:
-    return GuardedConnector(**kwargs)
-
-
 def refused_private(exc: BaseException) -> bool:
     """The request failed because the address is internal (not a network error)."""
     return isinstance(getattr(exc, "os_error", None), PrivateAddressError) or isinstance(exc, PrivateAddressError)
