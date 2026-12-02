@@ -2919,12 +2919,6 @@ def _before_morning(minutes: int) -> dict:
     return dict(hour=t // 60, minute=t % 60)
 
 
-def audit_time(job_id: str) -> str:
-    """«08:10» — when a daily audit runs today, for the texts that name it."""
-    spec = _cron_specs()[job_id]
-    return f"{spec['hour']:02d}:{spec['minute']:02d}"
-
-
 def _cron_specs() -> dict[str, dict]:
     """Every cron-based job with its local-time schedule, resolved now —
     so a changed report hour or timezone can re-create all triggers."""

@@ -56,10 +56,6 @@ async def new_invite() -> tuple[str, datetime]:
         return await _new_invite()
 
 
-async def create_invite() -> str:
-    return (await new_invite())[0]
-
-
 async def live_or_new_invite() -> tuple[str, datetime]:
     """The link shown before, while it still works: a second look at the
     screen must not kill the link already sent to someone."""
