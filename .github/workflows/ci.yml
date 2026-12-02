@@ -42,13 +42,16 @@ jobs:
           pip check
       - run: ruff check .
       # The code may shrink, not grow: logical lines against [tool.loc.budget].
-      - run: python scripts/loc.py --check
+      - run: python -m botkit.loc --check
       - run: pytest -q
       # Known vulnerabilities fail the build. Usually a Dependabot bump is the
       # fix; when aiogram's upper bounds keep the fixed version out, the step
       # below says so (and docs/DEVELOPMENT.md, «Зависимости», has the
       # emergency path).
-      - run: pip-audit -r requirements.txt --strict --progress-spinner off
+      # botkit is our own wheel from a GitHub release, not on PyPI: pip-audit
+      # cannot look it up and --strict would fail on it. It has no dependencies
+      # and is audited in its own repository, so it is left out here.
+      - run: sed '/^botkit @/,/# via/d' requirements.txt | pip-audit -r /dev/stdin --strict --progress-spinner off
       - run: pip-audit -r requirements-dev.txt --strict --progress-spinner off   # the CI tools too
       - if: matrix.python == '3.13'
         name: versions aiogram keeps out

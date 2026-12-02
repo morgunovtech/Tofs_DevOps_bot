@@ -11,7 +11,7 @@ import signal
 import sys
 from urllib.parse import parse_qsl, urlsplit
 
-from utils.redact import RedactingFormatter
+from botkit.redact import RedactingFormatter
 
 LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 

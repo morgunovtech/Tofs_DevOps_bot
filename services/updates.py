@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 # it directly).
 PACKAGES = (
     "aiogram", "aiohttp", "aiohttp-socks", "aiosqlite", "apscheduler", "beautifulsoup4",
-    "python-dotenv", "cryptography", "dnspython", "idna",
+    "python-dotenv", "cryptography", "dnspython", "idna", "botkit",
 )
 _NOT_THE_BOTS = {"pip", "setuptools", "wheel"}   # the installer, not the bot
 GITHUB_PULLS = "https://api.github.com/repos/{slug}/pulls"

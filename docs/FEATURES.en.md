@@ -283,7 +283,7 @@ pip install --require-hashes --no-deps -r requirements-dev.txt   # the dev tools
 pip install --require-hashes --no-deps -r requirements.txt   # exactly what the image gets
 ruff check .          # lint + import order
 pytest -q             # no network, no Telegram
-pip-audit -r requirements.txt --strict
+sed '/^botkit @/,/# via/d' requirements.txt | pip-audit -r /dev/stdin --strict
 ```
 
 Direct versions live in `requirements.in`; `requirements.txt` is the lock
