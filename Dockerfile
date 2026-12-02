@@ -1,5 +1,5 @@
 # 3.14, not 3.15: the lock holds pydantic 2.13, whose pydantic-core has no
-# 3.15 wheels (the 3.15 bump of 01.11.2026 failed to deploy); aiogram 3.32
+# 3.15 wheels (the 3.15 bump of 01.11.2026 failed to deploy); aiogram
 # already allows Python 3.15 and pydantic 2.14 — move on once the lock has
 # pydantic >= 2.14 and CI tests on 3.15. The OS suffix is explicit: a bare
 # «3.14-slim» changes OS with the next Debian stable. The digest pins the
@@ -38,7 +38,8 @@ RUN python -c "import main" && python -m compileall -q /app \
     && mkdir -p /app/data && chown bot:bot /app/data \
     && chmod 0755 /app/entrypoint.sh
 
-# Git commit shown in «🔌 Подключения» and "🔄 Бот обновился" (Railway sets
+# Git commit of the build: the «new version did not start» check compares it
+# with main, and a start on a new one is noted in the log (Railway sets
 # RAILWAY_GIT_COMMIT_SHA on its own; docker builds can pass --build-arg).
 ARG APP_COMMIT=""
 ENV APP_COMMIT=$APP_COMMIT

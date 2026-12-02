@@ -153,7 +153,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # «🔄 Бот обновился» and the build line in «🔌 Подключения» read it.
+          # The «new version did not start» check compares it with main.
           build-args: APP_COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

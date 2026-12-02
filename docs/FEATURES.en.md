@@ -238,7 +238,8 @@ main.py                 entry point: DB → services → web server → schedule
 │                       and second_opinion from check-host.net), ssl, domain (rdap),
 │                       dns, mail, security, links, deep 5xx, seo/geo, visitor
 │                       (real visitors' speed, CrUX), region (timing from the
-│                       audience's region), host — typed results, shared alert
+│                       audience's region), reach (does the site open in the
+│                       audience's countries), host — typed results, shared alert
 │                       ladder; HTML parsing (BeautifulSoup) in a child process
 │                       (parse_child, started on demand by parse_worker), the
 │                       sitemap in a thread, pagemeta (a look at a new site)
@@ -251,9 +252,10 @@ main.py                 entry point: DB → services → web server → schedule
 │                       Cloudflare: actions, cf_audit (the account's audit log),
 │                       published (published but unwatched); docker API, screenshots;
 │                       search: GSC, Yandex, Bing, CrUX (visitor speed),
-│                       index_status, seo_fixes; GitHub: hygiene, updates (updates
+│                       index_status, seo_fixes, search_closed (a site closed from
+│                       search on purpose); GitHub: hygiene, updates (updates
 │                       and the dependency watch), lag (merged but not deployed);
-│                       causes (why a short outage), hosting, railway, recommend
+│                       causes (why a short outage), hosting, railway
 ├── reports/            scheduler (the jobs: setup_scheduler), formatters, weekly report
 ├── handlers/           one router per screen behind a single AdminFilter
 ├── web/                aiohttp: heartbeats, status page + JSON

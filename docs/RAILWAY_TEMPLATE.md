@@ -48,7 +48,7 @@ The template deploys one service built from the open-source repository, with a v
 
 ### Implementation Details
 
-Updates: when a new version is merged, Railway offers the update inside your project — accept it and the bot redeploys (it tells you in the chat when Python or a package changed). Removing it: delete the Railway project (the volume goes with it) and the bot at @BotFather.
+Updates: when a new version is merged, Railway offers the update inside your project — accept it and the bot redeploys (it tells you in the chat when its version changed). Removing it: delete the Railway project (the volume goes with it) and the bot at @BotFather.
 
 ## Why Deploy TofsDevOps on Railway?
 
