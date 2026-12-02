@@ -13,7 +13,7 @@ from handlers import seo as seo_screen
 from monitors import seo_checker
 from monitors.base import SeoProblem, SeoResult
 from reports import scheduler
-from services import search_closed, seo_fixes, sitestatus
+from services import integrations, search_closed, seo_fixes, sitestatus
 
 PAGE = ("<html lang='ru'><head><title>Магазин кофе в Ташкенте</title>{head}"
         "<meta name='description' content='Свежая обжарка каждый день, доставка по городу за час.'>"
@@ -229,8 +229,10 @@ async def test_yandex_does_not_ring_about_a_closed_site(bot, db):
     await scheduler._yandex_change(site, fatal)
     assert bot.sent == []
     snap = {"yandex": {"searchable_pages": 0, "alert_problems": {"FATAL": 1}, "at": sitestatus.now_iso()}}
-    lines, _ = seo_screen.index_lines(snap, False, True, closed=True)
-    assert lines == ["📇 Яндекс: в поиске 0 страниц, 1 проблема в Вебмастере"]
+    assert seo_screen.index_lines(snap, False, True, closed=True)[0] == ["📇 Яндекс: в поиске 0 страниц, 1 проблема в Вебмастере"]
+    await integrations.set_value("yandex_token", "y" * 40)      # a token Webmaster refuses: what a screen is told
+    await integrations.record_result("yandex", False, "токен не принят (HTTP 403)", refused=True)
+    assert await seo_screen.index_status.engines() == [False, "токен не принят (HTTP 403)"]
     await search_closed.unmark(sid)
     await scheduler._yandex_change(site, fatal)
     assert [m["text"].split(":")[0] for m in bot.sent] == ["🔴 Яндекс.Вебмастер"]
