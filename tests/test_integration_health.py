@@ -321,6 +321,8 @@ async def test_yandex_alert_speaks_words_and_is_asked_once(bot, db, monkeypatch)
     assert "1 критическая проблема и 2 серьёзные проблемы на s0.test" in text and "FATAL" not in text
     assert buttons(bot.sent[-1]["reply_markup"]) == ["🔎 Поиск и ИИ", "↗️ Вебмастер"]
     assert index_status.yandex_problem_count({"FATAL": 1, "CRITICAL": 5}) == 6
+    # The Sunday report: a site closed from search on purpose carries no 🔴 (it did until 3.14.3).
+    assert (await weekly.search_metrics_lines([], {"s0.test"}))[1].endswith("ИКС 10, 3 проблемы в Вебмастере")
 
 
 # ── Weekly report ────────────────────────────────────────────────────────────
