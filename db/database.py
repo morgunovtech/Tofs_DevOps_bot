@@ -141,6 +141,21 @@ async def _snapshot_before_migration(version: int) -> str | None:
     return None
 
 
+async def _all(sql: str, params: tuple | list = ()) -> list[dict]:
+    cursor = await (await get_db()).execute(sql, params)
+    return [dict(r) for r in await cursor.fetchall()]
+
+
+async def _one(sql: str, params: tuple | list = ()) -> dict | None:
+    rows = await _all(sql, params)
+    return rows[0] if rows else None
+
+
+async def _value(sql: str, params: tuple | list = ()):
+    cursor = await (await get_db()).execute(sql, params)
+    return (await cursor.fetchone())[0]
+
+
 @contextlib.asynccontextmanager
 async def _tx():
     """One write transaction on the shared connection: committed as a whole or
@@ -177,10 +192,7 @@ async def get_or_create_site(url: str) -> int:
 
 
 async def get_site(site_id: int) -> dict | None:
-    db = await get_db()
-    cursor = await db.execute("SELECT * FROM sites WHERE id = ?", (site_id,))
-    row = await cursor.fetchone()
-    return dict(row) if row else None
+    return await _one("SELECT * FROM sites WHERE id = ?", (site_id,))
 
 
 async def get_site_by_url(url: str) -> dict:
@@ -195,9 +207,7 @@ async def get_site_by_url(url: str) -> dict:
 
 
 async def get_all_sites() -> list[dict]:
-    db = await get_db()
-    cursor = await db.execute("SELECT * FROM sites WHERE active = 1 ORDER BY url")
-    return [dict(r) for r in await cursor.fetchall()]
+    return await _all("SELECT * FROM sites WHERE active = 1 ORDER BY url")
 
 
 async def get_active_site_urls() -> list[str]:
@@ -237,9 +247,7 @@ async def get_active_host_urls() -> list[str]:
 
 async def count_sites_total() -> int:
     """All site rows, active or not — used to decide whether to seed from env."""
-    db = await get_db()
-    cursor = await db.execute("SELECT COUNT(*) FROM sites")
-    return (await cursor.fetchone())[0]
+    return await _value("SELECT COUNT(*) FROM sites")
 
 
 async def activate_or_create_site(url: str) -> int:
@@ -353,24 +361,19 @@ async def record_check(site_id: int, check_type: str, status: str, *,
 
 
 async def get_last_check(site_id: int, check_type: str) -> dict | None:
-    db = await get_db()
-    cursor = await db.execute(
+    return await _one(
         """SELECT * FROM checks WHERE site_id = ? AND check_type = ?
            ORDER BY checked_at DESC, id DESC LIMIT 1""", (site_id, check_type))
-    row = await cursor.fetchone()
-    return dict(row) if row else None
 
 
 async def get_recent_checks(site_id: int, check_type: str, limit: int = 5,
                             scheduled_only: bool = False) -> list[dict]:
     """Most recent N checks (status, checked_at) for a site/type, newest
     first; scheduled_only — the planned ones, which the thresholds count."""
-    db = await get_db()
-    cursor = await db.execute(
+    return await _all(
         """SELECT status, checked_at FROM checks WHERE site_id = ? AND check_type = ?
              AND (scheduled = 1 OR ? = 0)
            ORDER BY checked_at DESC, id DESC LIMIT ?""", (site_id, check_type, int(scheduled_only), limit))
-    return [dict(r) for r in await cursor.fetchall()]
 
 
 async def get_recent_check_statuses(site_id: int, check_type: str,
@@ -720,46 +723,37 @@ async def incident_alerted_at(incident_id: int) -> str | None:
 async def get_unalerted_incidents(min_age_minutes: int = 2) -> list[dict]:
     """Open incidents of active sites whose alert never went out, oldest
     first; fresh ones get min_age_minutes to be alerted by their own job."""
-    db = await get_db()
-    cursor = await db.execute(
+    return await _all(
         """SELECT i.*, s.url, s.http_method FROM incidents i JOIN sites s ON i.site_id = s.id
            WHERE i.resolved = 0 AND i.alerted_at IS NULL AND s.active = 1
              AND i.created_at <= datetime('now', ?)
            ORDER BY i.created_at""", (f"-{min_age_minutes} minutes",))
-    return [dict(r) for r in await cursor.fetchall()]
 
 
 async def get_incident(incident_id: int) -> dict | None:
-    db = await get_db()
-    cursor = await db.execute(
+    return await _one(
         """SELECT i.*, s.url, s.http_method FROM incidents i JOIN sites s ON i.site_id = s.id
            WHERE i.id = ?""", (incident_id,))
-    row = await cursor.fetchone()
-    return dict(row) if row else None
 
 
 async def get_active_incidents() -> list[dict]:
     """Open incidents of watched sites, newest first. A row left behind by a
     removed site (older versions kept them) is neither listed nor escalated."""
-    db = await get_db()
-    cursor = await db.execute(
+    return await _all(
         """SELECT i.*, s.url, s.http_method FROM incidents i JOIN sites s ON i.site_id = s.id
            WHERE i.resolved = 0 AND s.active = 1 ORDER BY i.created_at DESC""")
-    return [dict(r) for r in await cursor.fetchall()]
 
 
 async def get_incidents_since(days: int = 7) -> list[dict]:
     """Incidents that lived in the last N days: opened then, resolved then,
     or still open — a problem opened three weeks ago and solved yesterday
     belongs to «решено за неделю»."""
-    db = await get_db()
-    cursor = await db.execute(
+    return await _all(
         """SELECT i.*, s.url, s.http_method FROM incidents i JOIN sites s ON i.site_id = s.id
            WHERE i.created_at >= datetime('now', ?) OR i.resolved = 0
               OR i.resolved_at >= datetime('now', ?)
            ORDER BY i.created_at""",
         (f"-{days} days", f"-{days} days"))
-    return [dict(r) for r in await cursor.fetchall()]
 
 
 # ── Alert ladder state ───────────────────────────────────────────────────────
@@ -870,21 +864,15 @@ async def get_dns_record(host: str, rtype: str) -> tuple[str, str] | None:
 
 async def get_open_incident(site_id: int, check_type: str) -> dict | None:
     """The incident of this site and type that is open right now, or None."""
-    db = await get_db()
-    cursor = await db.execute(
+    return await _one(
         """SELECT * FROM incidents WHERE site_id = ? AND check_type = ? AND resolved = 0""",
         (site_id, check_type))
-    row = await cursor.fetchone()
-    return dict(row) if row else None
 
 
 async def get_last_incident(site_id: int, check_type: str) -> dict | None:
-    db = await get_db()
-    cursor = await db.execute(
+    return await _one(
         """SELECT * FROM incidents WHERE site_id = ? AND check_type = ?
            ORDER BY created_at DESC, id DESC LIMIT 1""", (site_id, check_type))
-    row = await cursor.fetchone()
-    return dict(row) if row else None
 
 
 async def set_dns_state(host: str, rtype: str, value: str):
@@ -927,10 +915,8 @@ async def queue_notification(text: str, reply_markup: str | None = None):
 async def peek_notifications(limit: int = PENDING_MAX) -> list[dict]:
     """Queued notifications (oldest first) WITHOUT removing them — delete
     explicitly after a successful send, or a failed send loses the digest."""
-    db = await get_db()
-    cursor = await db.execute(
+    return await _all(
         "SELECT id, text, reply_markup, created_at FROM pending_notifications ORDER BY id LIMIT ?", (limit,))
-    return [dict(r) for r in await cursor.fetchall()]
 
 
 async def delete_notifications(ids: list[int]):
@@ -962,9 +948,7 @@ async def outbox_add(text: str, reply_markup: str | None, priority: str) -> int:
 
 
 async def outbox_peek() -> list[dict]:
-    db = await get_db()
-    cursor = await db.execute("SELECT id, text, reply_markup, priority, created_at FROM outbox ORDER BY id")
-    return [dict(r) for r in await cursor.fetchall()]
+    return await _all("SELECT id, text, reply_markup, priority, created_at FROM outbox ORDER BY id")
 
 
 async def outbox_delete(row_id: int):
@@ -989,16 +973,12 @@ async def save_feedback(site_url: str, page_url: str, message: str,
 
 
 async def list_feedback(limit: int = 10, offset: int = 0) -> list[dict]:
-    db = await get_db()
-    cursor = await db.execute(
+    return await _all(
         "SELECT * FROM feedback ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
-    return [dict(r) for r in await cursor.fetchall()]
 
 
 async def count_feedback() -> int:
-    db = await get_db()
-    cursor = await db.execute("SELECT COUNT(*) FROM feedback")
-    return (await cursor.fetchone())[0]
+    return await _value("SELECT COUNT(*) FROM feedback")
 
 
 async def delete_feedback(max_id: int, min_id: int) -> int:
