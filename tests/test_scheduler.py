@@ -11,7 +11,7 @@ from db.database import get_active_incidents, get_state, save_incident, set_stat
 from monitors import host_checker
 from monitors.base import AvailabilityResult, SslInfo, SslResult
 from reports import scheduler
-from services import gsc, heartbeats, integrations, recommend, settings, sitestatus, updates
+from services import gsc, heartbeats, integrations, settings, sitestatus, updates
 from utils.clock import now_local
 from utils.text import fmt_duration
 
@@ -113,12 +113,8 @@ async def test_reports_do_not_crash_on_empty_and_populated_db(bot, db, cfg, tmp_
 
     async def no_checks(urls, manage=True):
         return []                                     # a report must not need the network to render
-
-    async def no_phrase(url):
-        return None
     for name in ("check_all", "check_all_ssl", "check_all_domains"):
         monkeypatch.setattr(scheduler, name, no_checks)
-    monkeypatch.setattr(recommend, "suggest_keyword", no_phrase)
     await scheduler.send_morning_report()
     assert "Доброе утро" in bot.sent[-1]["text"]
     await scheduler.send_evening_report()                  # no incidents → nothing
@@ -239,7 +235,7 @@ async def test_morning_digest_says_each_thing_once(bot, db, monkeypatch):
     await settings.add_heartbeat_job("backup", 1440)
     extras = await scheduler._morning_extras([], await get_active_incidents())
     text = "\n".join(extras)
-    assert "📈 За неделю: все сайты без сбоев" in text
+    assert "За неделю" not in text                                  # no outage: nothing to say
     assert "Поиск и ИИ" not in text                                 # a.test is in «Открытых проблем»
     assert "backup" not in text                                     # under the sites, not in the tail
     assert (await scheduler._watch_lines(morning=True))[0] == ("⏳ backup — пока не выходит на связь (жду раз в сутки)", True)

@@ -429,27 +429,8 @@ STRINGS: dict[str, str] = {
     "выходные": "weekends",
     "Пн": "Mon", "Вт": "Tue", "Ср": "Wed", "Чт": "Thu", "Пт": "Fri", "Сб": "Sat", "Вс": "Sun",
     # ── services/recommend.py ───────────────────────────────────────────────
-    "Сейчас я проверяю только, что {label} отвечает. Если вместо сайта откроется пустая страница или заглушка "
-    "хостинга, я этого не замечу. Могу следить, чтобы на главной была фраза «{phrase}», — пропадёт, напишу. Следить?":
-        "Right now I only check that {label} answers. If an empty page or a hosting placeholder opens instead of the "
-        "site, I will not notice. I can watch for the phrase «{phrase}» on the homepage — if it vanishes, I write. Watch it?",
     "✅ Да, следить": "✅ Yes, watch it",
     "Не надо": "No need",
-    "Не предлагать": "Don't suggest",
-    "Могу вести публичную страницу «всё ли работает» с аптаймом — удобно давать ссылку клиентам или в README.":
-        "I can keep a public «is everything working» page with uptime — handy to link for customers or in a README.",
-    "🌐 Включить статус-страницу": "🌐 Turn on the status page",
-    "Подключи Google Search Console — узнаю в тот же день, если сайт выпадет из поиска, и покажу клики за неделю.":
-        "Connect Google Search Console — I learn the same day if the site drops out of search, and show the week's clicks.",
-    "🔎 Подключить Google": "🔎 Connect Google",
-    "Есть бэкап по расписанию или другой бот? Добавь его на главный экран — скажу, если он молча перестанет запускаться.":
-        "Have a scheduled backup or another bot? Add it to the main screen — I will say if it quietly stops running.",
-    "⏰ Добавить задачу или бота": "⏰ Add a job or a bot",
-    "Подключи Яндекс.Вебмастер — увижу проблемы сайта глазами Яндекса.": "Connect Yandex.Webmaster — I will see the site's problems through Yandex's eyes.",
-    "🔎 Подключить Яндекс": "🔎 Connect Yandex",
-    "Если сайт на Cloudflare Pages, дай мне deploy hook — при падении пересоберу сайт сам, не дожидаясь тебя.":
-        "If the site is on Cloudflare Pages, give me a deploy hook — when it goes down I rebuild it myself, without waiting for you.",
-    "☁️ Подключить Cloudflare": "☁️ Connect Cloudflare",
     # ── services/screenshots.py ─────────────────────────────────────────────
     "лимит бесплатных снимков на сегодня исчерпан": "today's quota of free screenshots is used up",
     "снимки выключены (SCREENSHOT_TEMPLATE=off или в нём нет {url})": "screenshots are off (SCREENSHOT_TEMPLATE=off or it has no {url})",
@@ -541,6 +522,7 @@ STRINGS: dict[str, str] = {
     "  • и ещё {n} {words}: {items}{words2}": "  • and {n} more {words}: {items}{words2}",
     # ── services/updates.py ─────────────────────────────────────────────────
     "🔄 Бот обновился:\n": "🔄 The bot updated:\n",
+    "🔄 Бот обновился: {old} → {new}": "🔄 The bot updated: {old} → {new}",
     "📄 Лог сборки": "📄 Build log",
     "🔗 Что в этой версии": "🔗 What is in this version",
     "🟠 Новая версия бота не запустилась\nХостинг не смог собрать «{title}» ({sha}). Я работаю на прежней версии ({app_commit}), но и следующие обновления не встанут, пока сборка падает.\n\nЧто делать: открой лог сборки — обычно там видно, какой пакет не поставился. Быстрый выход — откатить этот коммит в GitHub (Revert).":

@@ -171,10 +171,10 @@ async def test_after_mute_the_way_back_and_unmute_are_buttons(bot, db):
     call = FakeCall("mute:8h")
     await mute.cb_mute_pick(call)
     # The button under the text lifts the mute: the text does not name /unmute as well.
-    assert buttons(call.message.reply_markup) == ["🔔 Снова писать", "← Тишина", "🏠 Главная"] and "/unmute" not in call.message.texts[-1]
+    assert buttons(call.message.reply_markup) == ["🔔 Снова писать", "🏠 Главная"] and "/unmute" not in call.message.texts[-1]
     call = FakeCall("mute:off")
     await mute.cb_mute_pick(call)
-    assert buttons(call.message.reply_markup) == ["← Тишина", "🏠 Главная"]
+    assert buttons(call.message.reply_markup) == ["🏠 Главная"]
 
 
 def test_when_to_write_marks_the_current_values():

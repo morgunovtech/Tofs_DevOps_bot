@@ -56,7 +56,7 @@ async def test_osv_is_asked_about_every_installed_package(db, monkeypatch):
 
 
 async def test_a_new_build_without_new_versions_is_not_a_message(bot, cfg, caplog):
-    cfg(app_commit="313e13b0c0de")
+    cfg(app_commit="313e13b0c0de", dependency_watch=True)
     await updates.report_startup_changes()                    # first boot: snapshot only
     cfg(app_commit="334d7dd0c0de")                            # Dependabot bumped ruff — not in the image
     caplog.set_level(logging.INFO, logger="services.updates")
@@ -75,7 +75,7 @@ async def test_a_new_build_without_new_versions_is_not_a_message(bot, cfg, caplo
 async def test_a_direct_package_is_named_and_an_old_snapshot_still_reads(bot, cfg):
     """A snapshot written before this change holds 8 packages under their
     PyPI names; «APScheduler» there is «apscheduler» now."""
-    cfg(app_commit="313e13b0c0de")
+    cfg(app_commit="313e13b0c0de", dependency_watch=True)
     await updates.report_startup_changes()
     snap = json.loads(await get_state("deps:snapshot"))
     snap["packages"] = {"aiohttp": "3.10.11", "APScheduler": "0.1", "aiosqlite": snap["packages"]["aiosqlite"]}

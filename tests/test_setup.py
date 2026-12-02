@@ -41,8 +41,8 @@ async def test_checklist_groups_and_buttons(bot, db, cfg, monkeypatch):
     items = _by_key(await _items(monkeypatch))
     assert items["telegram"].status == "ok" and "mrgdvpbot" in items["telegram"].title
     assert items["url"].status == "ok" and "Railway" in items["url"].title
-    assert items["sites"].status == "warn" and items["sites"].button[1] == "site_add"
-    assert items["status_page"].status == "off" and items["status_page"].button[1] == "setup:sp_on"
+    assert items["sites"].status == "warn" and items["sites"].button is None and "🏠 Главной" in items["sites"].detail
+    assert items["status_page"].status == "off" and items["status_page"].button is None   # connected from the one list
     assert items["gsc"].status == "off" and items["yandex"].status == "off"
     assert "docker" not in items                       # not applicable on Railway
     assert items["watchdog"].status == "off"
@@ -56,13 +56,12 @@ async def test_checklist_groups_and_buttons(bot, db, cfg, monkeypatch):
     assert text.startswith("🔌 Подключения\n\nНужна твоя помощь:") and "⚠️ сайты: пока ни одного" in text
     assert "\n✅ Работает: " in text and "\n➕ Можно подключить: " in text and "aiogram" not in text
     labels = buttons(call.message.reply_markup)
-    assert "➕ Добавить сайт" in labels and "🌐 Включить статус-страницу" not in labels
+    assert "➕ Добавить сайт" not in labels and "🌐 Включить статус-страницу" not in labels
     assert "🔄 Проверить снова" in labels and "← Настройки" in labels   # the test alert: «🔔 Когда писать»
     assert any(label.startswith("➕ Подключить ещё (") for label in labels)
-    assert "Python" in text and "<i>" in text
-    call = FakeCall("setup:more")
-    await setup.cb_more(call)
-    assert "Можно подключить" in call.message.texts[-1] and "🌐 Включить статус-страницу" in buttons(call.message.reply_markup)
+    assert "Python" not in text and "сборка" not in text
+    more = next(b for row in call.message.reply_markup.inline_keyboard for b in row if b.text.startswith("➕ Подключить ещё ("))
+    assert more.callback_data == "about:modules:setup"          # the one list, «📖 Что я умею» opens the same
 
 
 async def test_public_url_warning_and_docker_on_self_host(bot, db, cfg, monkeypatch):
@@ -72,7 +71,7 @@ async def test_public_url_warning_and_docker_on_self_host(bot, db, cfg, monkeypa
     items = _by_key(await _items(monkeypatch, web_ok=False))
     assert items["url"].status == "warn" and items["url"].button[1] == "setup:url"
     assert items["web"].status == "warn"
-    assert items["docker"].status == "off" and items["docker"].button[1] == "setup:docker"
+    assert items["docker"].status == "off"
     monkeypatch.setattr(docker_api, "docker_available", lambda: True)
 
     async def answers():

@@ -4,7 +4,9 @@ generated secrets, UI overrides) lives in the services layer, not here."""
 import logging
 import os
 import re
+import tomllib
 from dataclasses import dataclass, field
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
@@ -211,6 +213,13 @@ DEFAULT_NET_CANARIES = ("1.1.1.1,8.8.8.8,9.9.9.9,2606:4700:4700::1111,2001:4860:
                         "one.one.one.one,dns.google,dns.quad9.net")
 
 
+def _app_version() -> str:
+    try:
+        return tomllib.loads((Path(__file__).parent / "pyproject.toml").read_text())["project"]["version"]
+    except (OSError, ValueError, KeyError):
+        return ""
+
+
 @dataclass(frozen=True)
 class Config:
     bot_token: str = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -265,6 +274,8 @@ class Config:
     public_base_url: str = _url("PUBLIC_BASE_URL", ("https://", "http://")).rstrip("/")
     # Git commit of the running build, when the platform exposes it
     # (Railway sets RAILWAY_GIT_COMMIT_SHA; docker builds can pass APP_COMMIT).
+    # The version of pyproject.toml, which ships in the image; "" when it cannot be read.
+    app_version: str = field(default_factory=lambda: _app_version())
     app_commit: str = (os.getenv("APP_COMMIT") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or "").strip()[:12]
     # Railway injects these: the public domain becomes the default
     # PUBLIC_BASE_URL, and host-only features (docker socket) hide themselves.

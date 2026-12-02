@@ -42,7 +42,7 @@ def backup_state() -> tuple[str, str, str]:
 async def bots_page() -> tuple[str, InlineKeyboardMarkup]:
     jobs = await job_states()
     watchdog = await heartbeats.watchdog()
-    lines = [t("🤖 Боты и системы"), ""]
+    lines = [t("🤖 Боты и задачи"), ""]
     if jobs:
         lines += [heartbeats.digest_line(j)[0] for j in jobs]
     else:

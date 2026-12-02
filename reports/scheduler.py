@@ -110,7 +110,6 @@ from services import (
     notifier,
     published,
     railway,
-    recommend,
     runtime,
     screenshots,
     search_closed,
@@ -2604,7 +2603,7 @@ async def send_db_backup_to_telegram():
           "восстановить — пришли мне этот файл."))
     if problem:
         await notifier.send(t("🟠 Еженедельную копию базы не прислал: {why}.\n"
-                              "Ночные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «🤖 Боты» → "
+                              "Ночные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «🤖 Боты и задачи» → "
                               "«💾 Скачать копию базы».").format(why=esc(problem)))
 
 
@@ -2625,8 +2624,6 @@ async def _morning_extras(domain_results, incidents: list[dict]) -> list[str]:
         down.append(f"• {esc(site_label(s['url']))} — {humanize.downtime(stats)}")
     if down:
         extras.append(t("📈 За неделю:") + "\n" + "\n".join(down) + ("\n" + t("• остальные — без сбоев") if clean else ""))
-    elif clean:
-        extras.append(t("📈 За неделю: ") + (t("все сайты без сбоев") if clean > 1 else t("без сбоев")))
 
     # A certificate within 14 days and a domain within 30 are already on the
     # site line above; this line is only the early heads-up for domains.
@@ -2643,25 +2640,21 @@ async def _morning_extras(domain_results, incidents: list[dict]) -> list[str]:
     pages = [s for s in sites if is_web_page(s["url"], s.get("http_method"))]
     first_audit = [s for s in pages if await get_state(f"seo_first_audit:{s['id']}")]
     listed = {i["site_id"] for i in incidents if i["check_type"] == "seo"} | {s["id"] for s in first_audit}
-    seo_chips, audited, all_clear = [], False, True
+    seo_chips = []
     for s in pages:
         last = await get_last_check(s["id"], "seo")
         if not last:
             continue
-        audited = True
         snap = await sitestatus.get(s["id"])
         status = last["status"]
         if (snap.get("seo") or {}).get("closed") and (snap["seo"].get("status") or "error") != "error":
             status = snap["seo"]["status"]   # closed on purpose after the audit: the snapshot already says so
         if status == "ok":
             continue
-        all_clear = False
         if s["id"] not in listed:
             seo_chips.append(f"{esc(short_host(s['url']))} {_seo_chip(status, snap)}")
     if seo_chips:
         extras.append(t("🔎 Поиск и ИИ: ") + " · ".join(seo_chips))
-    elif audited and all_clear:
-        extras.append(t("🔎 Поиск и ИИ: помех нет"))
     for s in first_audit:
         last = await get_last_check(s["id"], "seo")
         if last:
@@ -2682,8 +2675,9 @@ async def _morning_extras(domain_results, incidents: list[dict]) -> list[str]:
 
     try:
         disk = await check_disk(auto_cleanup=False)
-        icon = "✅" if not disk["over_threshold"] else humanize.level_icon("critical" if disk["pct"] >= DISK_CRITICAL_PCT else "warning")
-        extras.append(t("{icon} Диск сервера: занято {pct}%").format(icon=icon, pct=disk["pct"]))
+        if disk["over_threshold"]:
+            icon = humanize.level_icon("critical" if disk["pct"] >= DISK_CRITICAL_PCT else "warning")
+            extras.append(t("{icon} Диск сервера: занято {pct}%").format(icon=icon, pct=disk["pct"]))
     except Exception as e:
         logger.warning("Disk stat for morning report failed: %s", e)
     return extras
@@ -2851,9 +2845,6 @@ async def send_weekly_report():
         unwatched = await published.sunday_message()
         if unwatched:
             await notifier.send(unwatched[0], Priority.DIGEST, reply_markup=unwatched[1])
-        tip = await recommend.weekly_recommendation()
-        if tip:
-            await notifier.send(tip[0], Priority.DIGEST, reply_markup=tip[1])
     except Exception as e:
         logger.exception("Weekly report failed")
         failed = e

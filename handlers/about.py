@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Update
 
+from config import config
 from handlers.common import ack, render, set_wizard_door
-from services import crux, github, gsc, heartbeats, integrations, settings, yandex_webmaster
+from services import bing, crux, docker_api, github, gsc, heartbeats, integrations, settings, yandex_webmaster
 from utils.i18n import t
 
 router = Router(name="about")
@@ -42,7 +43,7 @@ def _features() -> list[tuple[str, list[tuple[str, str]]]]:
              t("сайт не выпадет из поиска из-за одной строки в robots.txt")),
         ]),
         (t("🤖 Боты и задачи"), [
-            (t("Слежу, чтобы бэкапы, рассылки и другие боты выходили на связь (🤖 Боты → ➕)"),
+            (t("Слежу, чтобы бэкапы, рассылки и другие боты выходили на связь (🤖 Боты и задачи → ➕)"),
              t("узнаешь, что бэкап не сделался, а не в день, когда он понадобится")),
         ]),
         (t("🔔 Пишу только по делу"), [
@@ -68,7 +69,7 @@ def features_text() -> str:
         lines += [f"• {what} → <i>{gain}</i>" for what, gain in items]
     lines += ["", t("<b>Где что</b>"),
               t("🏠 Главная → 🌐 Сайты → карточка: проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность, ⚙️ Настройки сайта."),
-              t("🏠 Главная → 🤖 Боты: задачи и боты по расписанию, внешний сторож."),
+              t("🏠 Главная → 🤖 Боты и задачи: задачи по расписанию и другие боты, внешний сторож."),
               t("⚙️ Настройки: 🔔 Когда писать · 🔕 Тишина · 👥 Помощники · 🔌 Подключения · 🌍 Для посетителей · 💾 Копия базы · 🕐 Часовой пояс · 🛠 Тонкие настройки (интервал проверки, порог «медленно», напоминания, язык)."),
               t("❓ Значки (кнопка под полем ввода) — что значат 🔴 🟠 ✅ ⚠️, пять видов тишины и команды.")]
     lines += ["", t("Ещё больше — если подключить сервисы: «🔌 Что можно подключить».")]
@@ -127,6 +128,21 @@ MODULES = (
         "по воскресеньям — что прибрать в репозиториях: старые PR, лишние ветки, красный CI",
         "если код сайтов лежит на GitHub",
         ("🐙 GitHub", "setup:gh"))),
+    ("bing", Module(
+        "🔎 Bing Webmaster",
+        "сколько страниц в индексе Bing, ошибки обхода и карта сайта",
+        "если важно, чтобы сайт находили ChatGPT и Copilot: они ищут по индексу Bing",
+        ("🔎 Bing", "setup:bing"))),
+    ("heartbeats", Module(
+        "🤖 Боты и задачи",
+        "скажу, если бэкап, рассылка или другой бот молча перестанет работать",
+        "если у тебя есть задачи по расписанию или другие боты",
+        ("➕ Бот или задача", "hb_add"))),
+    ("docker", Module(
+        "🐳 Docker на хосте",
+        "упавшие контейнеры перезапущу сам; очистка диска — по желанию",
+        "если бот стоит на твоём сервере рядом с сайтами",
+        ("🐳 Docker", "setup:docker"))),
     ("status_page", Module(
         "🌐 Статус-страница",
         "публичная страница «всё работает» с аптаймом и бейджи для README",
@@ -146,10 +162,16 @@ async def _connected() -> dict[str, bool]:
         "cloudflare": bool(integrations.deploy_hooks() or integrations.cf_purge_configured()),
         "github": github.available(),
         "status_page": settings.status_page_enabled(),
+        "bing": bing.available(),
+        "heartbeats": bool(settings.heartbeat_jobs()),
+        "docker": docker_api.docker_available(),
     }
 
 
-async def modules_page() -> tuple[str, InlineKeyboardMarkup]:
+async def modules_page(from_setup: bool = False) -> tuple[str, InlineKeyboardMarkup]:
+    """The one list of what can be connected: «📖 Что я умею» opens it, and
+    so does «➕ Подключить ещё» on «🔌 Подключения» (from_setup: the way back
+    and the wizards' «←» lead there)."""
     on = await _connected()
     # Connected, but its key is refused or it has not answered for a day.
     silent = {key for key in ("gsc", "yandex", "crux", "github") if on.get(key) and await integrations.broken(key)}
@@ -157,24 +179,28 @@ async def modules_page() -> tuple[str, InlineKeyboardMarkup]:
              t("<i>Что даёт → кому нужно</i>")]
     off = []
     for key, m in MODULES:
+        if key == "docker" and config.on_railway:   # no Docker of its own there
+            continue
         mark = (t(" ⚠️ подключено, но не отвечает") if key in silent else t(" ✅ подключено")) if on.get(key) else ""
         gives = t(m.gives)
         lines += ["", f"<b>{t(m.title)}</b>{mark}", f"{gives[:1].upper()}{gives[1:]} → <i>{t(m.who)}</i>."]
         label = t(m.button[0])
         if not on.get(key) or key == "second_opinion":   # its screen is where it is switched off too
             off.append((label, m.button[1]))
-        elif key != "status_page":   # a connected one keeps a way into its wizard: a new key, «🗑 Отключить»
+        elif key not in ("status_page", "heartbeats"):   # tasks are managed on «🤖 Боты и задачи»   # a connected one keeps a way into its wizard: a new key, «🗑 Отключить»
             off.append((f"⚙️ {label.split(' ', 1)[-1]}", m.button[1]))
     rows, row = [], []
     for label, data in off:
         # Through the door: the wizard's «←» then leads back here, not to «🔌 Подключения».
-        row.append(InlineKeyboardButton(text=label, callback_data=f"about:go:{data}"))
+        through_door = data.startswith("setup:") and not from_setup
+        row.append(InlineKeyboardButton(text=label, callback_data=f"about:go:{data}" if through_door else data))
         if len(row) == 2:
             rows.append(row)
             row = []
     if row:
         rows.append(row)
-    rows.append([InlineKeyboardButton(text=t("← Что я умею"), callback_data="about:main"),
+    rows.append([InlineKeyboardButton(text=t("← К подключениям"), callback_data="setup:check")] if from_setup else
+                [InlineKeyboardButton(text=t("← Что я умею"), callback_data="about:main"),
                  InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -185,10 +211,10 @@ async def cb_about(call: CallbackQuery):
     await render(call, features_text(), features_keyboard())
 
 
-@router.callback_query(F.data == "about:modules")
+@router.callback_query(F.data.startswith("about:modules"))
 async def cb_modules(call: CallbackQuery):
     await ack(call)
-    await render(call, *await modules_page())
+    await render(call, *await modules_page(from_setup=call.data.endswith(":setup")))
 
 
 @router.callback_query(F.data.startswith("about:go:setup:"))

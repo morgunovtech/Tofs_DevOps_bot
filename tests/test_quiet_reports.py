@@ -95,7 +95,7 @@ async def test_a_quiet_morning_is_a_few_lines_unless_asked_for_more(bot, db, mon
     await _quiet_morning(db, monkeypatch, 20)
     await scheduler.send_morning_report()
     text = bot.sent[-1]["text"]
-    assert "✅ Сайты в порядке: 20" in text and "s05.test" not in text and "\n✅ Диск сервера: занято " in text
+    assert "✅ Сайты в порядке: 20" in text and "s05.test" not in text and "Диск" not in text and "За неделю" not in text and "🐕" not in text
     assert len(text.split("\n")) <= 12
     await settings_service.set_digest_full(True)
     await scheduler.send_morning_report()

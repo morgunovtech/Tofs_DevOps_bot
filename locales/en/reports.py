@@ -147,7 +147,6 @@ STRINGS: dict[str, str] = {
     "{icon} Открытых проблем: {n}": "{icon} Open problems: {n}",
     "{head} — в строках сайтов выше": "{head} — in the site lines above",
     "… и ещё {n} — весь список: 🏠 Главная → «Что не так»": "… and {n} more — the whole list: 🏠 Home → «What's wrong»",
-    "Всё спокойно 🐕": "All quiet 🐕",
     # ── reports/weekly.py ───────────────────────────────────────────────────
     "с нуля": "from zero",
     "Ровно у остальных {n}: {range}": "Level for the other {n}: {range}",
@@ -413,19 +412,16 @@ STRINGS: dict[str, str] = {
         "🗄 The weekly copy of the bot's database: sites, settings, history. It holds no connection keys or secrets — after "
         "restoring on a new server the connections must be entered again. To restore — send me this file.",
     "🟠 Еженедельную копию базы не прислал: {why}.\nНочные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → "
-    "«🤖 Боты» → «💾 Скачать копию базы».":
+    "«🤖 Боты и задачи» → «💾 Скачать копию базы».":
         "🟠 I did not send the weekly database copy: {why}.\nThe nightly copies on the server are intact. To try again — "
-        "🏠 Home → «🤖 Bots» → «💾 Download a database copy».",
+        "🏠 Home → «🤖 Bots and jobs» → «💾 Download a database copy».",
     # ── morning extras ──────────────────────────────────────────────────────
     "📈 За неделю:": "📈 This week:",
     "• остальные — без сбоев": "• the rest — no downtime",
-    "📈 За неделю: ": "📈 This week: ",
-    "все сайты без сбоев": "all sites without downtime",
     "без сбоев": "no downtime",
     "домен {domain} через {days} дн.": "domain {domain} in {days} d",
     "🔜 Истекает: ": "🔜 Expiring: ",
     "🔎 Поиск и ИИ: ": "🔎 Search and AI: ",
-    "🔎 Поиск и ИИ: помех нет": "🔎 Search and AI: no obstacles",
     "помех нет": "no obstacles",
     "🔴 сайт закрыт от поиска": "🔴 the site is closed to search",
     "⚠️ не смог проверить": "⚠️ could not check",

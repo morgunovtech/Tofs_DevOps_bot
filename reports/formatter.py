@@ -513,8 +513,6 @@ def format_compact_status_report(availability: list[AvailabilityResult],
         lines += [f"{level_icon(inc.get('severity'))} {esc(incident_line(inc))}" for inc in shown]
         if more:
             lines.append(t("… и ещё {n} — весь список: 🏠 Главная → «Что не так»").format(n=more))
-    elif all_ok:
-        lines += ["", t("Всё спокойно 🐕")]
     if extras:
         lines += ["", *extras]
     return "\n".join(lines)

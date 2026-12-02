@@ -210,6 +210,7 @@ async def test_the_sunday_report_sends_it_with_its_buttons(bot, db, cf, monkeypa
     await scheduler.send_weekly_report()
     msg = next(m for m in bot.sent if "без присмотра" in m["text"])
     assert msg["silent"] is True and "➕ Следить: ex.test" in buttons(msg["reply_markup"])
+    assert not any((m.get("text") or "").startswith("💡") for m in bot.sent)       # no weekly tip any more
 
 
 async def test_in_english(bot, db, cf):

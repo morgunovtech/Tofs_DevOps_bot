@@ -82,7 +82,6 @@ from services import (
     maintenance,
     notifier,
     railway,
-    recommend,
     screenshots,
     search_closed,
     seo_fixes,
@@ -171,11 +170,6 @@ async def test_start_and_help(bot, db, cfg):
     stop_msg.from_user, stop_msg.chat = msg.from_user, msg.chat
     await start.cmd_stop(stop_msg)
     english_only(stop_msg.texts[-1])
-    bot.sent.clear()
-    await main._show_bottom_buttons(bot)   # a state without the bottom-buttons mark
-    await db.set_state(start.BOTTOM_SHOWN, None)
-    await main._show_bottom_buttons(bot)
-    english_only(bot.sent[-1]["text"])
 
 
 async def test_main_screen(bot, db):
@@ -333,13 +327,6 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
                                                        "at": sitestatus.now_iso()}}, True, False)[0]))
     for reason in (screenshots.QUOTA_REASON, screenshots.OFF_REASON, screenshots.PRIVATE_REASON):
         english_only(t(reason))
-    monkeypatch.setattr(recommend.public_urls, "is_public", lambda: True)
-    await db.activate_or_create_site("https://ex.test")
-    monkeypatch.setattr(recommend, "suggest_keyword", _no_phrase)
-    for _, text, buttons_ in await recommend._candidates():
-        english_only(text)
-        for label, _ in buttons_:
-            english_only(label)
     english_only(t(main.runtime.NO_VOLUME))
 
 
@@ -740,8 +727,8 @@ async def test_settings_connections_and_wizards(bot, db, monkeypatch):
     call = FakeCall("setup:check")
     await setup_screen.cb_checklist(call, FakeState())
     _calls_english(call)
-    call = FakeCall("setup:more")
-    await setup_screen.cb_more(call)
+    call = FakeCall("about:modules:setup")
+    await about.cb_modules(call)
     _calls_english(call)
     steps = await setup_screen.last_steps()
     if steps:

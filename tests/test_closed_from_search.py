@@ -106,7 +106,7 @@ async def test_closed_from_the_alert_then_quiet_then_open_again(bot, db, cfg, mo
         assert await _seo_incidents() == [] and len(bot.sent) == 1
         assert (await db.get_last_check(sid, "seo"))["status"] == "ok"
         extras = await scheduler._morning_extras([], [])
-        assert "🔎 Поиск и ИИ: помех нет" in extras
+        assert not any("Поиск и ИИ" in line for line in extras)      # calm: nothing to say
 
         # The ban is gone: the choice ends, said once and quietly; the 🟠
         # it was hiding (no sitemap) is a finding again, silent as ever.

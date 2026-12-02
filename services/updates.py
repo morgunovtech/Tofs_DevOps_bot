@@ -79,14 +79,16 @@ def installed_versions() -> dict[str, str]:
 # ── Startup: "what changed since last boot?" ─────────────────────────────────
 
 async def report_startup_changes() -> bool:
-    """Tell the owner when Python or a package changed since the last boot:
-    the direct dependencies by name, the rest as one «и ещё N» line. A new
-    build with the same versions (a commit that touched only the code or
-    requirements-dev.txt) is a log line — the build number stays visible in
-    «🔌 Подключения». True when anything changed, build included: main.py
-    re-runs the SEO audit on that."""
+    """Tell the owner that the bot updated: one line «3.16.0 → 3.17.0» when
+    the version changed. What changed underneath — Python, the direct
+    dependencies by name, the rest as one «и ещё N» line — is for the one who
+    owns the code: in the same message and between versions only while
+    DEPENDENCY_WATCH is on. A new build with the same versions is a log line.
+    True when anything changed, build included: main.py re-runs the SEO
+    audit on that."""
     current = {
         "commit": config.app_commit,
+        "version": config.app_version,
         "python": platform.python_version(),
         "packages": installed_versions(),
     }
@@ -112,8 +114,12 @@ async def report_startup_changes() -> bool:
     if others:
         n = len(others)
         lines.append(t("  • и ещё {n} {words}: {items}{words2}").format(n=n, words=plural(n, 'вспомогательный пакет', 'вспомогательных пакета', 'вспомогательных пакетов'), items=esc(', '.join(others[:5])), words2='…' if n > 5 else ''))
-    if lines:
-        await notifier.send(t("🔄 Бот обновился:\n") + "\n".join(lines), Priority.NORMAL)
+    details = lines if config.dependency_watch else []
+    if current["version"] and prev.get("version") and prev["version"] != current["version"]:
+        head = t("🔄 Бот обновился: {old} → {new}").format(old=esc(prev["version"]), new=esc(current["version"]))
+        await notifier.send("\n".join([head, *details]), Priority.NORMAL)
+    elif details:
+        await notifier.send(t("🔄 Бот обновился:\n") + "\n".join(details), Priority.NORMAL)
     elif new_build:
         logger.info("New build %s → %s, same Python and packages: nothing to tell the owner",
                     prev.get("commit"), current["commit"])

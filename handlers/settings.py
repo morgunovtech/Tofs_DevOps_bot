@@ -247,7 +247,7 @@ def _reports_kb() -> InlineKeyboardMarkup:
 
 def _reports_text() -> str:
     evening = settings.evening_hour()
-    return (t("🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась, одна идея.\n🔔 Будить: {words5}.").format(morning_hour=settings.morning_hour(), words=t("строка на каждый сайт") if settings.digest_full() else t("только то, что не так, и число сайтов в порядке"), words2=t("выключена") if evening is None else t("{evening}:00, только если появилось новое после утренней сводки или что-то лежит (🔴)").format(evening=evening), weekly_hour=settings.weekly_hour(), words5=t("только когда сайт лёг — остальное, даже критичное, ждёт тихие часы") if settings.ring_only_down() else t("всё критичное: сайт лёг, смена NS-серверов, сайт закрыт от поиска")))
+    return (t("🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась.\n🔔 Будить: {words5}.").format(morning_hour=settings.morning_hour(), words=t("строка на каждый сайт") if settings.digest_full() else t("только то, что не так, и число сайтов в порядке"), words2=t("выключена") if evening is None else t("{evening}:00, только если появилось новое после утренней сводки или что-то лежит (🔴)").format(evening=evening), weekly_hour=settings.weekly_hour(), words5=t("только когда сайт лёг — остальное, даже критичное, ждёт тихие часы") if settings.ring_only_down() else t("всё критичное: сайт лёг, смена NS-серверов, сайт закрыт от поиска")))
 
 
 # ── Silence: the five ways the bot keeps quiet, on one screen ────────────────
@@ -256,7 +256,7 @@ async def quiet_text() -> str:
     quiet, mute = settings.quiet_hours(), await mute_until_local()
     lines = [t("🔕 Тишина"), ""]
     lines.append(t("🔕 Помолчать: {state} — всё, кроме звонящего, ждёт; снять можно в любой момент.").format(
-        state=t("молчу до {mute}").format(mute=mute) if mute else t("не молчу")))
+        state=t("молчу до {mute}").format(mute=mute) if mute else t("не молчу, кнопка — на 🏠 Главной")))
     lines.append(t("🌙 Тихие часы: {state} — некритичное ждёт до утра, «сайт лежит» приходит всегда.").format(
         state=f"{quiet[0]}–{quiet[1]}" if quiet else t("выключены")))
     n = len(maintenance.windows())
@@ -273,9 +273,8 @@ async def quiet_text() -> str:
 async def quiet_kb() -> InlineKeyboardMarkup:
     quiet, mute = settings.quiet_hours(), await mute_until_local()
     quiet_now = f"{quiet[0]}-{quiet[1]}" if quiet else None
-    rows = [[InlineKeyboardButton(text=t("🔔 Снова писать") if mute else t("🔕 Помолчать…"),
-                                  callback_data="mute:off" if mute else "menu_mute")],
-            [InlineKeyboardButton(text=mark(q == quiet_now, f"🌙 {q.replace('-', '–')}"), callback_data=f"set_q:{q}")
+    rows = [[InlineKeyboardButton(text=t("🔔 Снова писать"), callback_data="mute:off")]] if mute else []
+    rows += [[InlineKeyboardButton(text=mark(q == quiet_now, f"🌙 {q.replace('-', '–')}"), callback_data=f"set_q:{q}")
              for q in QUIET_CHOICES]
             + [InlineKeyboardButton(text=mark(quiet is None, t("🌙 выкл")), callback_data="set_q:off")],
             [InlineKeyboardButton(text=t("🗓 Плановые работы"), callback_data="menu_maint")]]

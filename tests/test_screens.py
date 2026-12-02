@@ -3,7 +3,6 @@ catches attribute errors in handlers without a Telegram connection."""
 
 import json
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -26,7 +25,7 @@ from monitors import links_checker
 from monitors.base import LinkCheck, SeoResult
 from reports import scheduler
 from services import heartbeats as heartbeats_service
-from services import integrations, notifier, recommend, screenshots, search_closed, secrets, sitestatus
+from services import integrations, notifier, screenshots, search_closed, secrets, sitestatus
 from services import maintenance as maint_service
 from services import settings as settings_service
 from services.actions import heartbeat_keyboard
@@ -48,7 +47,7 @@ async def test_main_menu_header_states(bot, db):
     assert "🟠 ex.test · чинится, expiring" in header               # on its site's line, said once
     labels = [b.text for row in kb.inline_keyboard for b in row]
     # «Что не так» first, then a button per block — not one per site.
-    assert labels == ["🟠 Что не так", "🌐 Сайты", "🤖 Боты", "⚙️ Настройки", "🔕 Помолчать…"]
+    assert labels == ["🟠 Что не так", "🌐 Сайты", "🤖 Боты и задачи", "⚙️ Настройки", "🔕 Помолчать…"]
     assert kb.inline_keyboard[1][0].callback_data == "blk:sites"
     await maint_service.pause_site(sid, None)
     await save_incident(sid, "availability", "Site down: HTTP 502", "critical")
@@ -163,8 +162,9 @@ async def test_incidents_settings_maintenance_heartbeats_screens(bot, db):
     assert not {"🔕 Помолчать…", "🗓 Плановые работы"} & set(buttons(call.message.reply_markup))
     call = FakeCall("menu_quiet")                                     # the five silences live here
     await settings.cb_quiet(call)
-    assert call.message.texts[-1].startswith("🔕 Тишина\n\n🔕 Помолчать: не молчу")
-    assert {"🔕 Помолчать…", "🗓 Плановые работы", "🌙 23–8", "✅ 🌙 выкл"} <= set(buttons(call.message.reply_markup))
+    assert call.message.texts[-1].startswith("🔕 Тишина\n\n🔕 Помолчать: не молчу, кнопка — на 🏠 Главной")
+    # «🔕 Помолчать…» is on the home screen only; here — the other silences.
+    assert buttons(call.message.reply_markup)[:4] == ["🌙 23–8", "🌙 0–7", "✅ 🌙 выкл", "🗓 Плановые работы"]
     call = FakeCall("menu_backup")
     await settings.cb_backup(call)
     assert call.message.texts[-1].startswith("💾 Копия базы\n\n⏳ Резервная копия базы")
@@ -185,7 +185,7 @@ async def test_incidents_settings_maintenance_heartbeats_screens(bot, db):
     await heartbeats.cb_hb_show(call)
     text = call.message.texts[-1]
     # One question first; no curl line and no secret until the answer.
-    assert text.startswith("⏰ backup\n⏳ Пока не выходит на связь · жду раз в сутки")
+    assert text.startswith("🤖 backup\n⏳ Пока не выходит на связь · жду раз в сутки")
     assert text.endswith("Что такое «backup» у тебя?") and "curl" not in text and "secret" not in text
     assert [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row] == [
         "hb_bot:backup", "hb_cron:backup", "hb_del:backup", "blk:bots"]
@@ -228,12 +228,12 @@ async def test_main_menu_header_is_short_when_all_is_well(bot, db):
     assert lines[0].startswith("✅ Всё в порядке · проверено в ")
     # No count in the block title (the ✅ under it say it); the number, not «быстро».
     assert lines[1:6] == ["", "<b>Сайты</b>", "✅ ok0.test · 0.09 с", "✅ ok1.test · 0.09 с", "✅ ok2.test · 0.09 с"]
-    assert "<b>Боты и системы</b>" in header and "резервная копия" in header
-    assert not any(e in header for e in ("🌐", "🤖 Боты и", "📣"))      # status icons only
+    assert "<b>Боты и задачи</b>" in header and "резервная копия" in header
+    assert not any(e in header for e in ("🌐", "<b>🤖", "📣"))      # status icons only
     labels = [b.text for row in kb.inline_keyboard for b in row]
     # A button per block, not per site; no «Что не так» on a good day, no
     # «Проверить всё сейчас» — the screen is never older than a minute or two.
-    assert labels == ["🌐 Сайты", "🤖 Боты", "⚙️ Настройки", "🔕 Помолчать…"]
+    assert labels == ["🌐 Сайты", "🤖 Боты и задачи", "⚙️ Настройки", "🔕 Помолчать…"]
     assert [len(row) for row in kb.inline_keyboard] == [2, 2]       # blocks; settings + mute
 
 
@@ -255,7 +255,7 @@ async def test_tasks_and_bots_sit_on_the_main_screen(bot, db):
     header, kb = await menu.build_main_menu()
     lines = header.split("\n")
     # Not marked yet and not alerted: waiting, not counted, not a problem.
-    assert lines[0].startswith("✅ Всё в порядке") and "<b>Боты и системы</b>\n⏳ socialbot · пока не выходит на связь" in header
+    assert lines[0].startswith("✅ Всё в порядке") and "<b>Боты и задачи</b>\n⏳ socialbot · пока не выходит на связь" in header
     call = FakeCall("blk:bots")                                       # its card: one tap from the bots page
     await blocks.cb_bots(call)
     assert "hb_show:socialbot" in [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row]
@@ -281,23 +281,23 @@ async def test_tasks_and_bots_sit_on_the_main_screen(bot, db):
     # Only tasks, no sites: still a dashboard, not the «add your first site» greeting.
     await db.deactivate_site(sid)
     header, kb = await menu.build_main_menu()
-    assert "Пока ни за чем не слежу" not in header and "<b>Боты и системы</b>" in header
+    assert "Пока ни за чем не слежу" not in header and "<b>Боты и задачи</b>" in header
     assert "<b>Сайты</b>" not in header
-    assert buttons(kb) == ["➕ Сайт", "🤖 Боты", "⚙️ Настройки", "🔕 Помолчать…"]
+    assert buttons(kb) == ["➕ Сайт", "🤖 Боты и задачи", "⚙️ Настройки", "🔕 Помолчать…"]
 
 
 async def test_main_screen_shows_the_watchdog(bot, db, monkeypatch):
-    """The watchdog closes the «⏰ Задачи и боты» block; one that does not
+    """The watchdog closes the «🤖 Боты и задачи» block; one that does not
     take the marks spoils the headline like a silent task."""
     sid = await db.activate_or_create_site("https://a.test")
     await sitestatus.update(sid, "avail", status="ok", ms=100)
     header, _ = await menu.build_main_menu()
-    assert "\nВнешнего сторожа нет · подключи в «🤖 Боты»" in header   # not a problem, not hidden
+    assert "\nВнешнего сторожа нет · подключи в «🤖 Боты и задачи»" in header   # not a problem, not hidden
     assert header.startswith("✅ Всё в порядке")
     await integrations.set_value("self_heartbeat_url", "https://hc-ping.com/abc")
     await heartbeats_service.record_watchdog(None)
     header, _ = await menu.build_main_menu()
-    assert header.startswith("✅ Всё в порядке") and "<b>Боты и системы</b>\n✅ сторож healthchecks.io\n" in header
+    assert header.startswith("✅ Всё в порядке") and "<b>Боты и задачи</b>\n✅ сторож healthchecks.io\n" in header
     await db.set_state("watchdog", json.dumps({"ok_at": NOW, "error": "отвечает ошибкой 404",
                                                "fail_since": (datetime.now(UTC) - timedelta(minutes=40)).isoformat()}))
     header, _ = await menu.build_main_menu()
@@ -498,31 +498,20 @@ async def test_timezone_ring_and_status_page_screens(bot, db):
 
 
 async def test_declined_keyword_is_not_suggested_again(bot, db, monkeypatch):
-    """The idea names the phrase the bot read itself and takes one tap;
-    without a phrase there is no idea at all."""
+    """The phrase offered when a site is added takes one tap; «Не надо»
+    takes the buttons off and is remembered."""
     sid = await db.activate_or_create_site("https://kw.test")
-
-    async def phrase(url):
-        return "Семён Моргунов"
-
-    async def nothing(url):
-        return None
-
-    monkeypatch.setattr(recommend, "suggest_keyword", nothing)
-    assert "keyword" not in [c[0] for c in await recommend._candidates()]
-    monkeypatch.setattr(recommend, "suggest_keyword", phrase)
-    idea = next(c for c in await recommend._candidates() if c[0] == "keyword")
-    assert "«Семён Моргунов»" in idea[1] and idea[2] == [("✅ Да, следить", f"kwok:{sid}"), ("Не надо", f"kwno:{sid}")]
+    await db.set_state(f"kw_suggest:{sid}", "Семён Моргунов")
     call = FakeCall(f"kwok:{sid}")
     await sites.cb_keyword_accept(call)
     assert "Слежу" in call.message.texts[-1] and (await db.get_site_by_url("https://kw.test"))["keyword"] == "Семён Моргунов"
     await db.update_site_settings(sid, keyword="")
     call = FakeCall(f"kwno:{sid}")
-    call.message.reply_markup = idea[2]
+    call.message.reply_markup = object()
     await sites.cb_keyword_decline(call)
     assert any(a and a.startswith("Ок") for a in call.answers)
     assert call.message.reply_markup is None and not call.message.texts   # the question loses its buttons, nothing else
-    assert "keyword" not in [c[0] for c in await recommend._candidates()]
+    assert await db.get_state(f"kw_declined:{sid}")
 
 
 async def test_a_clean_live_audit_closes_a_stale_search_finding(bot, db, monkeypatch):
@@ -657,7 +646,7 @@ async def test_sites_block_is_a_list_with_problems_first(bot, db):
     assert [(b.text, b.callback_data) for b in nav] == [("◀", f"check_site:{ids[0]}"),
                                                          ("🌐 Сайты · 2/3", "blk:sites"),
                                                          ("▶", f"check_site:{ids[2]}")]
-    assert buttons(call.message.reply_markup)[-2:] == ["➕ Добавить сайт", "🏠 Главная"]
+    assert buttons(call.message.reply_markup)[-2:] == ["▶", "🏠 Главная"]     # «➕ Добавить сайт» is on the list
 
 
 async def test_bots_page_says_everything_and_hands_out_a_backup(bot, db, cfg, tmp_path):
@@ -665,7 +654,7 @@ async def test_bots_page_says_everything_and_hands_out_a_backup(bot, db, cfg, tm
     await settings_service.add_heartbeat_job("socialbot", 1440)
     await db.heartbeat_ping("socialbot")
     text, kb = await blocks.bots_page()
-    assert text.startswith("🤖 Боты и системы\n\n✅ socialbot — на связи, только что (выходит на связь раз в сутки)")
+    assert text.startswith("🤖 Боты и задачи\n\n✅ socialbot — на связи, только что (выходит на связь раз в сутки)")
     assert "🛡 Внешнего сторожа нет — если я упаду, никто не напишет.\n" in text and "⏳ Резервная копия базы — первую сделаю сегодня ночью." in text
     assert buttons(kb) == ["⚙️ socialbot", "🛡 Подключить сторожа", "💾 Скачать копию базы",
                            "➕ Бот или задача", "🏠 Главная"]
@@ -818,14 +807,6 @@ async def test_card_says_the_cloudflare_caveat_once(bot, db):
     assert "🤖 Проверить в Cloudflare" not in buttons(call.message.reply_markup)
 
 
-async def test_declining_an_old_weekly_tip_survives_a_message_too_old_to_edit(bot, db):
-    """The tip's buttons go when they can; a message Telegram no longer lets
-    the bot edit must not turn the decline into a traceback."""
-    call = FakeCall("rec_no:keyword")
-    call.message = SimpleNamespace(chat=SimpleNamespace(id=1, type="private"))    # InaccessibleMessage: no edit
-    await sites.cb_tip_decline(call)
-    assert call.answers == ["Ок, больше не предложу"]
-
 
 async def test_a_healthy_sites_card_still_leads_to_its_screens(bot, db):
     """The audit, the mail records and the headers used to be reachable only
@@ -872,3 +853,11 @@ async def test_the_silence_screen_names_what_is_quiet_and_lifts_it(bot, db):
     assert labels[0] == "🔔 Снова писать" and "✅ Починил fix.test, пиши снова" in labels
     header, kb = await menu.build_main_menu()
     assert buttons(kb)[-1] == "🔔 Снова писать"                          # the main screen too, while it lasts
+
+
+async def test_a_fine_backup_is_not_on_the_main_screen(bot, db, monkeypatch):
+    await db.activate_or_create_site("https://a.test")
+    monkeypatch.setattr(menu, "backup_state", lambda: ("✅", "сегодня 03:00", ""))
+    assert "резервная копия" not in (await menu.build_main_menu())[0]
+    monkeypatch.setattr(menu, "backup_state", lambda: ("🟠", "последняя 1 дек 03:00", ""))
+    assert "\n🟠 резервная копия · последняя 1 дек 03:00" in (await menu.build_main_menu())[0]

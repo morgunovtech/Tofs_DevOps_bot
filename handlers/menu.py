@@ -206,9 +206,10 @@ async def system_lines(watchdog: Watchdog | None) -> list[tuple[str, str, str]]:
         out.append((watchdog.icon, t("сторож {name}").format(name=watchdog.name),
                     "" if watchdog.icon == "✅" else watchdog.state))
     else:
-        out.append(("", t("Внешнего сторожа нет"), t("подключи в «🤖 Боты»")))
+        out.append(("", t("Внешнего сторожа нет"), t("подключи в «🤖 Боты и задачи»")))
     icon, words, _ = backup_state()
-    out.append((icon, t("резервная копия"), words))
+    if icon != "✅":
+        out.append((icon, t("резервная копия"), words))
     deploy = await updates.deploy_problem()
     if deploy:
         out.append(("🟠", t("новая версия бота"), t("не запустилась, работаю на прежней")))
@@ -252,13 +253,13 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     for _, title, rows in reported:
         lines += ["", f"<b>{esc(plain_title(title))}</b>",
                   *(f"{icon} {esc(name)} · {esc(text)}" for icon, name, text in rows)]
-    lines += ["", t("<b>Боты и системы</b>"), *main_job_lines(jobs),
+    lines += ["", t("<b>Боты и задачи</b>"), *main_job_lines(jobs),
               *(f"{icon} {esc(name)}{f' · {esc(state)}' if state else ''}".lstrip()
                 for icon, name, state in systems)]
 
     # Counted by the things themselves, not by the lines on the screen: a
     # site below the fold still counts, and a silent bot's «не знаю» block
-    # is the same problem as its line under «Боты и системы».
+    # is the same problem as its line under «Боты и задачи».
     problems = [icon for _, icon, _, _ in states if icon in PROBLEM_ICONS]
     problems += [icon for icon, _, _ in mail if icon in PROBLEM_ICONS]
     problems += [icon for j, _, rows in reported if j.icon == "✅" for icon, _, _ in rows if icon in PROBLEM_ICONS]
@@ -293,7 +294,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
         blocks.append(InlineKeyboardButton(text=t("➕ Сайт"), callback_data="site_add"))
     blocks += [InlineKeyboardButton(text=title.split(" · ")[0], callback_data=f"blk:seen:{j.name}")
                for j, title, _ in reported if len(f"blk:seen:{j.name}".encode()) <= 64]
-    blocks.append(InlineKeyboardButton(text=t("🤖 Боты"), callback_data="blk:bots"))
+    blocks.append(InlineKeyboardButton(text=t("🤖 Боты и задачи"), callback_data="blk:bots"))
     rows += [blocks[i:i + 3] for i in range(0, len(blocks), 3)]
     # Silence is one tap from the main screen: a pause when the owner is
     # about to work on something, and the way out of it while it lasts.

@@ -83,7 +83,6 @@ from services import (
     humanize,
     integrations,
     maintenance,
-    recommend,
     runtime,
     screenshots,
     secrets,
@@ -626,8 +625,7 @@ async def render_card(call: CallbackQuery, site: dict):
         rows.append([InlineKeyboardButton(text="◀", callback_data=f"check_site:{prev['id']}"),
                      InlineKeyboardButton(text=t("🌐 Сайты · {n}/{n2}").format(n=pos + 1, n2=len(sites)), callback_data="blk:sites"),
                      InlineKeyboardButton(text="▶", callback_data=f"check_site:{nxt['id']}")])
-    rows.append([InlineKeyboardButton(text=t("➕ Добавить сайт"), callback_data="site_add"),
-                 InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
+    rows.append([InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
     picture = None
     if is_web_page(url, site.get("http_method")):
         picture = await screenshots.card_picture_url(sid)
@@ -787,7 +785,7 @@ async def cb_site_add(call: CallbackQuery, state: FSMContext):
 
 
 def _hb_button() -> InlineKeyboardButton:
-    return InlineKeyboardButton(text=t("⏰ Бот или задача по расписанию"), callback_data="hb_add")
+    return InlineKeyboardButton(text=t("🤖 Бот или задача по расписанию"), callback_data="hb_add")
 
 
 async def _limit_reached(url: str | None = None) -> bool:
@@ -937,18 +935,6 @@ async def cb_keyword_decline(call: CallbackQuery):
     await _drop_phrase_row(call)
 
 
-@router.callback_query(F.data.startswith("rec_no:"))
-async def cb_tip_decline(call: CallbackQuery):
-    """«Не предлагать» under a weekly tip: that tip never comes back. The
-    tip's text stays, only its buttons go."""
-    key = call.data.split(":", 1)[1]
-    if key in recommend.TIPS:
-        await set_state(f"{recommend.DECLINED}{key}", "1")
-    await ack(call, t("Ок, больше не предложу"))
-    # A weekly tip is tapped weeks later: the message may be too old to edit.
-    if call.message is not None and hasattr(call.message, "edit_reply_markup"):
-        with contextlib.suppress(TelegramBadRequest):
-            await call.message.edit_reply_markup(reply_markup=None)
 
 
 @router.callback_query(F.data.startswith("kwok:"))
@@ -1027,7 +1013,7 @@ async def cb_pause(call: CallbackQuery):
 # ── Restore from a file ──────────────────────────────────────────────────────
 #
 # No «📤 Экспорт / 📥 Импорт» buttons: the bot copies its database every
-# night and sends one here on Sundays (or now: «🤖 Боты» → «💾 Скачать
+# night and sends one here on Sundays (or now: «🤖 Боты и задачи» → «💾 Скачать
 # копию базы»). To restore, send that file back — the bot recognises it and
 # asks before replacing anything. A JSON export from older versions still
 # works the same way.

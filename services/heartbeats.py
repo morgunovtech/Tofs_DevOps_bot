@@ -1,4 +1,4 @@
-"""⏰ Tasks and bots that mark in with the bot, and the bot's own external
+"""🤖 Bots and tasks that mark in with the bot, and the bot's own external
 watchdog (healthchecks.io): one verdict for the main screen, the task
 card, the morning digest and the alerts.
 

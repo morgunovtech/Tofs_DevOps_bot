@@ -66,10 +66,8 @@ async def cb_mute_menu(call: CallbackQuery):
 
 
 def _back() -> list[InlineKeyboardButton]:
-    """The way back: the silence screen this one belongs to, and home — the
-    main screen has its own «🔕 Помолчать…» button."""
-    return [InlineKeyboardButton(text=t("← Тишина"), callback_data="menu_quiet"),
-            InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]
+    """The way back is home: «🔕 Помолчать…» lives on the main screen only."""
+    return [InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]
 
 
 @router.callback_query(F.data.startswith("mute:"))
