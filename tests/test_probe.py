@@ -19,7 +19,7 @@ BIG = b"x" * 40_000
 PAGE = b'<html><link rel="stylesheet" href="/big.css"><script src="/app.js"></script><img src="https://other.test/x.png"></html>'
 
 
-def _server(curtain: int | None = None, light: bool = False):
+def _server(curtain: int | None = None, light: bool = False, control_file: bool = False):
     """A site on a local port. curtain: after that many body bytes over one
     connection nothing more is sent — the connection just hangs."""
     class Handler(BaseHTTPRequestHandler):
@@ -33,7 +33,9 @@ def _server(curtain: int | None = None, light: bool = False):
             body = PAGE if self.path == "/" else (b"y" * 300 if light else BIG)
             if light and self.path == "/":
                 body = b'<html><script src="/app.js"></script></html>'
-            self.send_response(200)
+            if self.path == probe.CONTROL_FILE:
+                body = b"r" * 65_536 if control_file else b"not found"
+            self.send_response(404 if self.path == probe.CONTROL_FILE and not control_file else 200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             for i in range(0, len(body), 2000):
@@ -130,3 +132,22 @@ def test_the_command_line_exits_1_on_a_cut(fast, capsys):
         site.shutdown()
         control.shutdown()
     assert code == 1 and '"verdict": "cut"' in capsys.readouterr().out
+
+
+
+def test_a_light_page_with_a_control_file_is_checked_on_that_file(fast):
+    whole, url = _server(light=True, control_file=True)
+    try:
+        r = probe.probe(url, controls=())
+    finally:
+        whole.shutdown()
+    assert r["verdict"] == "ok" and r["bytes"] > 65_536 and r["largest"]["url"].endswith(probe.CONTROL_FILE)
+
+    cut, url = _server(light=True, control_file=True, curtain=16_000)
+    control, control_url = _server()
+    try:
+        r = probe.probe(url, controls=(control_url + "big.css",))
+    finally:
+        cut.shutdown()
+        control.shutdown()
+    assert r["verdict"] == "cut" and r["curtain"] is True and 14_000 <= r["cut_at"] <= 18_000
