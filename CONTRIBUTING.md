@@ -15,6 +15,7 @@ python -m venv .venv && . .venv/bin/activate
 pip install --require-hashes --no-deps -r requirements-dev.txt   # the dev tools, a hashed lock too
 pip install --require-hashes --no-deps -r requirements.txt   # exactly what the image gets
 ruff check .          # lint + import order
+python scripts/loc.py --check   # logical lines against [tool.loc.budget]: the ceiling only goes down
 pytest -q             # no network, no Telegram
 pip-audit -r requirements.txt --strict
 ```
