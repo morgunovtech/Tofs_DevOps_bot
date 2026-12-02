@@ -218,6 +218,65 @@ async def test_the_index_is_not_a_problem_for_a_closed_site(bot, db):
     assert bot.sent and bot.sent[0]["text"].startswith("🔴 Google не показывает")
 
 
+async def test_yandex_does_not_ring_about_a_closed_site(bot, db):
+    """Webmaster counts «closed to the robot» as a fatal problem: its 🔴 rang
+    about a site closed on purpose (until 3.14.2). Still there when the
+    choice ends — said then."""
+    sid = await db.activate_or_create_site("https://ex.test")
+    site = await db.get_site(sid)
+    await search_closed.mark(sid)
+    fatal = {"alert_problems": {"FATAL": 1}}
+    await scheduler._yandex_change(site, fatal)
+    assert bot.sent == []
+    snap = {"yandex": {"searchable_pages": 0, "alert_problems": {"FATAL": 1}, "at": sitestatus.now_iso()}}
+    lines, _ = seo_screen.index_lines(snap, False, True, closed=True)
+    assert lines == ["📇 Яндекс: в поиске 0 страниц, 1 проблема в Вебмастере"]
+    assert "🔴 1 проблема в Вебмастере" in seo_screen.index_lines(snap, False, True)[0][0]
+    await search_closed.unmark(sid)
+    await scheduler._yandex_change(site, fatal)
+    assert [m["text"].split(":")[0] for m in bot.sent] == ["🔴 Яндекс.Вебмастер"]
+    await scheduler._yandex_change(site, fatal)                      # once
+    assert len(bot.sent) == 1
+
+
+async def test_an_index_lost_while_closed_is_said_when_the_choice_ends(bot, db):
+    """Google's FAIL and Bing's empty index were stored quietly, so after
+    «↩︎ Сайт должен быть в поиске» nothing ever said the site is still out
+    (until 3.14.2)."""
+    sid = await db.activate_or_create_site("https://ex.test")
+    site = await db.get_site(sid)
+    await scheduler._google_change(site, {"verdict": "PASS", "coverage": "Submitted and indexed"})
+    await scheduler._bing_change(site, {"in_index": 40})
+    await search_closed.mark(sid)
+    gone = {"verdict": "FAIL", "coverage": "Excluded by ‘noindex’ tag"}
+    await scheduler._google_change(site, gone)
+    await scheduler._bing_change(site, {"in_index": 0})
+    assert bot.sent == []
+    await search_closed.unmark(sid)
+    await scheduler._google_change(site, gone)
+    await scheduler._bing_change(site, {"in_index": 0})
+    assert [m["text"][:22] for m in bot.sent] == ["🔴 Google убрал ex.test", "🟠 Bing больше не держи"]
+    await scheduler._google_change(site, gone)
+    await scheduler._bing_change(site, {"in_index": 0})
+    assert len(bot.sent) == 2
+
+
+async def test_an_old_alert_cannot_mark_a_site_no_audit_saw_closed(bot, db):
+    """The last audit did not reach the site and no 🔴 finding is open: the
+    mark would only be taken back with «снова открыт» (until 3.14.2). With
+    the 🔴 finding still open the ban is what the bot last saw."""
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "seo", status="error", critical=0, improve=0, pages=0, problems=[])
+    call = FakeCall(f"seo_closed:{sid}:1:a")
+    await seo_screen.cb_seo_closed(call)
+    assert call.answers == ["Последняя проверка не дошла до сайта, запрета я не видел. Открой «🔎 Поиск и ИИ» и "
+                            "нажми «🔄 Проверить снова»."]
+    assert await search_closed.since(sid) is None
+    await db.save_incident(sid, "seo", "noindex", severity="critical")
+    await seo_screen.cb_seo_closed(FakeCall(f"seo_closed:{sid}:1:a"))
+    assert await search_closed.since(sid)
+
+
 async def test_removing_the_site_forgets_the_choice(db):
     sid = await db.activate_or_create_site("https://ex.test")
     await search_closed.mark(sid)

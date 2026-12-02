@@ -1591,8 +1591,9 @@ async def _google_change(site: dict, google: dict):
     every day. The first observation is a quiet baseline, unless it is
     FAIL; «убрал» is a PASS that stopped being one; «снова показывает»
     only after a 🔴 was said. A site closed from search on purpose
-    (services.search_closed) is out of the index as asked: no 🔴, the
-    state is kept quietly."""
+    (services.search_closed) is out of the index as asked: no 🔴 — and
+    the state stays as it was, so a site still out of the index when the
+    choice ends is said then (stored as FAIL, it never was: 3.14.2)."""
     url, site_id = site["url"], site["id"]
     closed = bool(await search_closed.since(site_id))
     key = f"gsc_idx:{site_id}"
@@ -1610,7 +1611,9 @@ async def _google_change(site: dict, google: dict):
                 "проверь «🔎 Поиск и ИИ» в боте.") + _tech_line(google["coverage"]))
     sent = True
     if prev is None:
-        if verdict == "FAIL" and not closed:
+        if verdict == "FAIL":
+            if closed:
+                return
             sent = await notifier.send(t("🔴 Google не показывает {label} в поиске").format(label=label) + f"\n{advice}",
                                        Priority.CRITICAL, reply_markup=kb, site_id=site_id)
             state["told"] = True
@@ -1620,7 +1623,9 @@ async def _google_change(site: dict, google: dict):
                 t("✅ Google снова показывает {label} в поиске. Ничего делать не нужно.").format(label=label)
                 + _tech_line(google["coverage"]), site_id=site_id)
             state["told"] = False
-    elif prev.get("verdict") == "PASS" and not closed:
+    elif prev.get("verdict") == "PASS":
+        if closed:
+            return
         sent = await notifier.send(t("🔴 Google убрал {label} из поиска").format(label=label) + f"\n{advice}", Priority.CRITICAL,
                                    reply_markup=kb, site_id=site_id)
         state["told"] = True
@@ -1745,7 +1750,9 @@ async def _bing_change(site: dict, state: dict):
     pages gone from the index, crawl issues appearing, a sitemap Bing cannot
     read — each said once, ✅ when it is over. A value Bing did not give
     (None) changes nothing. An empty index of a site closed from
-    search on purpose is what was asked for: not said."""
+    search on purpose is what was asked for: not said, and the last
+    count stays — if the index is still empty when the choice ends, it
+    is said then."""
     host = host_of(site["url"])
     key = f"bing:{host}"
     try:
@@ -1768,7 +1775,9 @@ async def _bing_change(site: dict, state: dict):
         now["unverified"] = False
     in_index = state.get("in_index")
     if isinstance(in_index, int):
-        if in_index == 0 and (prev.get("in_index") or 0) > 0 and not await search_closed.since(site["id"]):
+        if in_index == 0 and (prev.get("in_index") or 0) > 0 and await search_closed.since(site["id"]):
+            in_index = prev["in_index"]
+        elif in_index == 0 and (prev.get("in_index") or 0) > 0:
             says.append(("index", t("🟠 Bing больше не держит в индексе ни одной страницы {host} (было {was}) — по нему "
                                     "ищут ChatGPT и Copilot.").format(host=esc(host), was=prev["in_index"]) + "\n"
                          + t("Что делать: Bing Webmaster → URL Inspection для главной покажет причину; чаще всего это "
@@ -1831,7 +1840,12 @@ async def _yandex_rights(site: dict):
 
 async def _yandex_change(site: dict, yandex: dict):
     """Problems Yandex.Webmaster sees on the host, said once per set of
-    severities, in words («1 критическая проблема»), not in API codes."""
+    severities, in words («1 критическая проблема»), not in API codes.
+    A site closed from search on purpose (services.search_closed): Yandex
+    counts «closed to the robot» as a fatal problem — what was asked for.
+    The summary gives counts, not kinds, so nothing new is said while the
+    choice stands, and the state stays: what is still there when it ends
+    is said then. (Until 3.14.2 this 🔴 rang about a closed site.)"""
     url, site_id = site["url"], site["id"]
     host = short_host(url)
     key = f"yx_problems:{host}"
@@ -1839,6 +1853,8 @@ async def _yandex_change(site: dict, yandex: dict):
     problems = yandex["alert_problems"]
     current = ",".join(sorted(problems))
     if current == prev:
+        return
+    if current and await search_closed.since(site_id):
         return
     sent = True
     if current:
