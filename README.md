@@ -9,7 +9,7 @@
 Three buttons under the input field: **🏠 Главная** (the main screen answers «is everything OK?»), **📖 Что я умею**, **❓ Значки**; every site has its own card. Every alert says what happened, what it means for visitors and what to do — with a button per step, written for your hosting (Cloudflare, Vercel, Netlify, GitHub Pages or a plain server).
 
 <p align="center">
-  <img src="docs/images/home.png" width="31%" alt="Main screen: sites, mail, social networks, bots — one status line and one number each">
+  <img src="docs/images/home.png" width="31%" alt="Main screen: sites, mail, social networks, bots and jobs — one status line and one number each">
   <img src="docs/images/alert.png" width="31%" alt="A problem card: what happened, what it means, what it usually is, what to do — with buttons">
   <img src="docs/images/morning.png" width="31%" alt="The morning digest: sites in order, open problems, the week in numbers">
 </p>
@@ -85,7 +85,7 @@ Building from source — your own changes or a fork: `git clone`, `cp .env.examp
 
 **A server in Russia.** api.telegram.org is often unreachable from there directly, and the bot cannot talk to Telegram. Set a proxy in `.env`: `TELEGRAM_PROXY=socks5://user:password@host:1080` (`socks4://` and `http://host:3128` work too). Only the traffic to Telegram goes through it; the sites are checked directly.
 
-**Your own Bot API server.** `TELEGRAM_API_URL=http://host:8081` sends every call — the token included — to a self-hosted Bot API server instead of api.telegram.org; the bot says so in the log at every start and in «🛠 Тонкие настройки».
+**Your own Bot API server.** `TELEGRAM_API_URL=http://host:8081` sends every call — the token included — to a self-hosted Bot API server instead of api.telegram.org; the bot says so in the log at every start and in «🛠 Тонкие настройки». That server has to be Bot API 10.5 or newer: from aiogram 3.34 the bot reads `getMe` at the start in the format of 10.5 (`BotFullInfo`) and does not start against an older server; api.telegram.org needs nothing.
 
 Every `.env` integration, the architecture and the development loop: [docs/FEATURES.en.md](docs/FEATURES.en.md#quick-start).
 
