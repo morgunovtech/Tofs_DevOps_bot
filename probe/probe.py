@@ -41,6 +41,9 @@ CHUNK = 4096
 # in Russia and Central Asia: if none of them loads, the device is offline.
 CONTROLS = ("https://yandex.ru/", "https://mail.ru/", "https://vk.com/")
 CONTROL_ENOUGH = 32 * 1024
+# A page too light to show a cut can carry a file for the probe at this path:
+# random bytes, linked from nowhere (the owner puts it there on purpose).
+CONTROL_FILE = "/probe-64k.bin"
 # A cut is «the curtain» when it falls in this window of bytes received.
 CURTAIN = (8 * 1024, 24 * 1024)
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
@@ -188,7 +191,8 @@ def probe(url, controls=CONTROLS):
        ok       — the whole page arrived;
        cut      — the connection broke or stalled part-way (bytes say where);
        closed   — nothing arrived at all (no connection, no TLS, no answer);
-       small    — it arrived, but the page is too light to show a cut;
+       small    — it arrived, but the page is too light to show a cut and
+                  the site has no control file (CONTROL_FILE);
        offline  — the control sites do not load either: this device's network."""
     started = time.monotonic()
     fetches, total, broke = load_page(url)
@@ -208,6 +212,23 @@ def probe(url, controls=CONTROLS):
         if not again.complete:
             broke, total = again, again.got
             result["broke_on"] = again.as_dict()
+    if broke is None and total <= CURTAIN[1]:
+        # A light page: the site's own control file, if it has one.
+        parts = urlsplit(url)
+        conn = connect(parts)
+        try:
+            extra = fetch(conn, urljoin(url, CONTROL_FILE), deadline=time.monotonic() + 30)
+        finally:
+            conn.close()
+        if extra.status == 200 and (extra.expected or extra.got) > CURTAIN[1]:
+            result["largest"] = extra.as_dict()
+            result["files"] += 1
+            if extra.complete:
+                total += extra.got
+                result["bytes"] = total
+            else:
+                broke, total = extra, extra.got
+                result["broke_on"] = extra.as_dict()
     if broke is not None:
         result["cut_at"] = total
         result["verdict"] = "closed" if total == 0 and broke.status is None else "cut"
@@ -234,7 +255,7 @@ def words(r):
         return "✅ %s — страница скачалась целиком: %s, файлов: %d, за %s с." % (url, kb(r["bytes"]), r["files"], r["seconds"])
     if r["verdict"] == "small":
         return ("⚠️ %s — скачалась (%s), но страница слишком лёгкая, чтобы заметить обрыв: "
-                "проверить не на чем." % (url, kb(r["bytes"])))
+                "проверить не на чем. Положи на сайт файл %s (64 КБ случайных байт)." % (url, kb(r["bytes"]), CONTROL_FILE))
     if r["verdict"] == "offline":
         return "⚠️ %s — не скачалась, но и контрольные сайты не грузятся: похоже, нет интернета на этом устройстве." % url
     if r["verdict"] == "closed":
