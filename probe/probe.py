@@ -44,8 +44,11 @@ CONTROL_ENOUGH = 32 * 1024
 # A cut is «the curtain» when it falls in this window of bytes received.
 CURTAIN = (8 * 1024, 24 * 1024)
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
-_ASSET = re.compile(r"""(?:src|href)\s*=\s*["']([^"'#>\s]+\.(?:css|js|mjs|woff2?|ttf|png|jpe?g|webp|avif|svg|gif|ico)(?:\?[^"'>\s]*)?)["']""",
-                    re.I)
+# An attribute value of a bounded length (a page is someone's text: no
+# open-ended repeats), then the extension is checked in code.
+_REF = re.compile(r"""(?:src|href)\s{0,3}=\s{0,3}["']([^"'<>\s]{1,600})["']""", re.I)
+_FILE = (".css", ".js", ".mjs", ".woff", ".woff2", ".ttf", ".png", ".jpg", ".jpeg", ".webp", ".avif", ".svg",
+         ".gif", ".ico")
 
 
 class Fetch:
@@ -128,8 +131,10 @@ def assets_of(html, base):
     """The page's own files (same host), in document order, without repeats."""
     host = urlsplit(base).netloc.lower()
     seen, out = set(), []
-    for ref in _ASSET.findall(html.decode("utf-8", "replace")):
-        url = urljoin(base, ref)
+    for ref in _REF.findall(html.decode("utf-8", "replace")):
+        url = urljoin(base, ref.split("#", 1)[0])
+        if not urlsplit(url).path.lower().endswith(_FILE):
+            continue
         if urlsplit(url).netloc.lower() == host and urlsplit(url).scheme in ("http", "https") and url not in seen:
             seen.add(url)
             out.append(url)
