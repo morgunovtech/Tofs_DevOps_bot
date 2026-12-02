@@ -982,3 +982,23 @@ async def test_closed_from_search_in_english(bot, db):
         call = FakeCall(data)
         await seo_screen.cb_seo_closed(call)
         _calls_english(call)
+
+
+async def test_reach_alert_recovery_and_picker(bot, db):
+    """«Does not open from Russia»: the alert, the card line, the explanation and the country picker."""
+    from handlers import setup as setup_screens  # noqa: PLC0415 — only this test needs them
+    from monitors import reach  # noqa: PLC0415
+    from monitors.reach import ReachResult  # noqa: PLC0415
+    from services import integrations  # noqa: PLC0415
+
+    text = reach.message({"ru": (0, 3), "kz": (0, 1)})
+    r = ReachResult(url="https://ex.test", site_id=1, status="critical", error=text)
+    alert = formatter.format_reach_alert(r)
+    english_only(alert)
+    assert alert.startswith("🔴 ex.test does not open from Kazakhstan (0 of 1 node) and from Russia (0 of 3 nodes)")
+    await integrations.set_value("audience", "ru,kz")
+    screen_english(*setup_screens.audience_screen())
+    screen_english(*setup_screens.second_opinion_screen())
+    call = FakeCall("setup:au:tr")
+    await setup_screens.cb_audience_pick(call)
+    _calls_english(call)

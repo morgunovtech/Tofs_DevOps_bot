@@ -60,6 +60,7 @@ from services.actions import cf_token_form_url, cf_token_status
 from services.integrations import Probe
 from services.notifier import Priority
 from utils.clock import now_local
+from utils.geo import region_words
 from utils.i18n import plural, t
 from utils.text import esc
 from utils.urls import host_of, is_http_url, proxy_label
@@ -622,8 +623,62 @@ def second_opinion_screen() -> tuple[str, InlineKeyboardMarkup]:
             [InlineKeyboardButton(text=t("⏱ Скорость из региона выключить") if rs_on
                                   else t("⏱ Скорость из региона включить"),
                                   callback_data="setup:rs:off" if rs_on else "setup:rs:on")],
+            [InlineKeyboardButton(text=t("🌍 Страны аудитории: {now}").format(now=_audience_words()),
+                                  callback_data="setup:au")],
             [_back_button()]]
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+# Countries offered on «🌍 Страны аудитории»: the ones check-host.net has
+# nodes in and the bot has words for (utils.geo.NODE_NAMES).
+AUDIENCE_CHOICES = ("ru", "kz", "ua", "tr", "de", "nl", "fr", "uk", "pl", "us", "il", "in",
+                    "ir", "it", "es", "pt", "ch", "se", "bg", "rs", "md", "hu", "br", "jp", "hk")
+
+
+def _audience_words() -> str:
+    picked = integrations.audience_countries()
+    return ", ".join(region_words(c) for c in picked) if picked else t("не выбраны")
+
+
+def audience_screen() -> tuple[str, InlineKeyboardMarkup]:
+    """Where the sites must open from: picking a country switches the check
+    on, picking none switches it off — and says what leaves the server."""
+    picked = integrations.audience_countries()
+    text = (t("🌍 Страны аудитории\n\nОтметь страны, где живут посетители твоих сайтов. Раз в 30 минут я попрошу серверы check-host.net в этих странах открыть главную каждого сайта. Если у меня сайт открывается, а там — нет два раза подряд, пришлю 🔴: «не открывается из России».\n\nТуда уходит только адрес главной, без пути и параметров; внутренние адреса не уходят никогда. Серверы стоят в дата-центрах: блокировку только у домашних или мобильных провайдеров они могут не увидеть.\n\nСейчас: {now}. Не больше {limit} стран.").format(
+        now=_audience_words(), limit=integrations.AUDIENCE_MAX))
+    buttons = [InlineKeyboardButton(text=("✅ " if c in picked else "") + region_words(c),
+                                    callback_data=f"setup:au:{c}") for c in AUDIENCE_CHOICES]
+    rows = [buttons[i:i + 3] for i in range(0, len(buttons), 3)]
+    rows.append([InlineKeyboardButton(text=t("← Вторая точка"), callback_data="setup:so")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == "setup:au")
+async def cb_audience_screen(call: CallbackQuery):
+    await ack(call)
+    await render(call, *audience_screen())
+
+
+@router.callback_query(F.data.startswith("setup:au:"))
+async def cb_audience_pick(call: CallbackQuery):
+    country = call.data.rsplit(":", 1)[1]
+    picked = list(integrations.audience_countries())
+    if country not in AUDIENCE_CHOICES:
+        await ack(call)
+        return
+    adding = country not in picked
+    if adding and len(picked) >= integrations.AUDIENCE_MAX:
+        await ack(call, t("Не больше {limit} стран — сними одну").format(limit=integrations.AUDIENCE_MAX))
+        return
+    # Adding a country sends the sites' addresses there: a tap that waited in
+    # the queue while the bot was down does not give that consent.
+    fresh = await ack(call, t("Добавил") if adding else t("Убрал"))
+    if adding and not fresh:
+        await call.message.answer(t(STALE_TAP))
+        return
+    picked = [*picked, country] if adding else [c for c in picked if c != country]
+    await integrations.set_value("audience", ",".join(picked) or "off")
+    await render(call, *audience_screen())
 
 
 @router.callback_query(F.data == "setup:so")

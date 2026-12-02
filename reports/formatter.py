@@ -16,7 +16,6 @@ from monitors.base import (
 )
 from monitors.dns_checker import FAILS_TO_SAY
 from monitors.mail_checker import MAIL_CHECKS, MailResult
-from monitors.region import region_words
 from monitors.security_checker import SecurityResult
 from monitors.visitor_checker import VisitorsResult
 from services import crux, humanize, seo_fixes
@@ -31,6 +30,7 @@ from services.humanize import (
     worst_severity,
 )
 from utils.clock import now_local, to_local
+from utils.geo import region_words
 from utils.i18n import fmt_duration, plural, t
 from utils.text import esc, incident_start, parse_sqlite_utc
 from utils.urls import host_of, is_http_url, is_web_page, owned_domain, registrable_domain, site_label
@@ -219,6 +219,13 @@ def format_deep_alert(r) -> str:
     expl = explain("deep", r.error)
     errors = "\n".join(f"  • {esc(u)} — {esc(_deep_page_error(code))}" for u, code in r.errors[:5])
     return f"🟠 {esc(site_label(r.url))}: {esc(describe_error(r.error))}\n{expl.meaning}\n{errors}"
+
+
+def format_reach_alert(r) -> str:
+    """🔴: the site answers the bot and does not open in the audience's country."""
+    expl = explain("reach", r.error)
+    return (f"🔴 {esc(humanize.incident_headline('reach', r.error, site_label(r.url)))}\n{expl.meaning}\n\n"
+            f"{steps_block(expl)}")
 
 
 def format_seo_alert(r: SeoResult) -> str:

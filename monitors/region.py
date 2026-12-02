@@ -16,22 +16,11 @@ import aiohttp
 
 from monitors.second_opinion import API, TIMEOUT, endpoint_for
 from services import integrations
-from utils.i18n import t
+from utils.geo import node_name
 from utils.text import err_text
 from utils.urls import site_label
 
 logger = logging.getLogger(__name__)
-
-# check-host node country → words on the site card
-NODE_NAMES = {
-    "ru": "из России", "ua": "из Украины", "kz": "из Казахстана", "de": "из Германии",
-    "nl": "из Нидерландов", "fr": "из Франции", "uk": "из Британии", "us": "из США",
-    "pl": "из Польши", "tr": "из Турции", "br": "из Бразилии", "jp": "из Японии",
-    "in": "из Индии", "il": "из Израиля", "ch": "из Швейцарии", "fi": "из Финляндии",
-    "it": "из Италии", "cz": "из Чехии", "es": "из Испании", "pt": "из Португалии",
-    "bg": "из Болгарии", "hk": "из Гонконга", "md": "из Молдовы", "rs": "из Сербии",
-    "se": "из Швеции", "lt": "из Литвы", "ir": "из Ирана", "hu": "из Венгрии",
-}
 
 _TZ_COUNTRY = {
     "Europe/Kyiv": "ua", "Europe/Kiev": "ua", "Europe/Minsk": "pl", "Europe/Chisinau": "md",
@@ -62,17 +51,6 @@ def country_for_timezone(tz: str) -> str:
         return "ru"
     continent = tz.split("/")[0]
     return {"America": "us", "Asia": "hk", "Australia": "jp", "Europe": "de", "Africa": "de"}.get(continent, "de")
-
-
-def node_name(node_key: str) -> str:
-    return t(NODE_NAMES.get(node_key[:2].lower(), "снаружи"))
-
-
-def region_words(country: str) -> str:
-    """«из России» for a check-host country code; a country without words
-    of its own is named by its code."""
-    name = NODE_NAMES.get(country[:2].lower())
-    return t(name) if name else t("из страны {code}").format(code=country[:2].upper())
 
 
 def parse_ms(node_result) -> int | None:

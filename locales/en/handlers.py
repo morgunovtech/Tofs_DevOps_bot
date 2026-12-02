@@ -4,6 +4,16 @@ module; a key is the Russian source string, byte for byte."""
 from __future__ import annotations
 
 STRINGS: dict[str, str] = {
+    # ── handlers/setup.py: «🌍 Страны аудитории» ───────────────────────────
+    "🌍 Страны аудитории: {now}": "🌍 Audience countries: {now}",
+    "не выбраны": "none picked",
+    "← Вторая точка": "← Second point",
+    "Добавил": "Added",
+    "Убрал": "Removed",
+    "Не больше {limit} стран — сними одну": "No more than {limit} countries — take one off",
+    "страны аудитории": "audience countries",
+    "🌍 Страны аудитории\n\nОтметь страны, где живут посетители твоих сайтов. Раз в 30 минут я попрошу серверы check-host.net в этих странах открыть главную каждого сайта. Если у меня сайт открывается, а там — нет два раза подряд, пришлю 🔴: «не открывается из России».\n\nТуда уходит только адрес главной, без пути и параметров; внутренние адреса не уходят никогда. Серверы стоят в дата-центрах: блокировку только у домашних или мобильных провайдеров они могут не увидеть.\n\nСейчас: {now}. Не больше {limit} стран.":
+        "🌍 Audience countries\n\nMark the countries your sites' visitors live in. Every 30 minutes I ask the check-host.net servers in these countries to open each site's home page. If the site opens for me but not there twice in a row, I send a 🔴: «does not open from Russia».\n\nOnly the home page's address goes there, without a path or parameters; internal addresses never do. The servers stand in data centres: a block applied only by home or mobile providers may not show there.\n\nNow: {now}. No more than {limit} countries.",
     # ── handlers/common.py ──────────────────────────────────────────────────
     "🏠 Главная": "🏠 Home",
     "📖 Что я умею": "📖 What I do",

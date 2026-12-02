@@ -4,6 +4,7 @@ morning and evening digests, the weekly report."""
 from __future__ import annotations
 
 STRINGS: dict[str, str] = {
+    "✅ {label} снова открывается {where}.": "✅ {label} opens {where} again.",
     # ── reports/formatter.py: availability ──────────────────────────────────
     " с {time}": " since {time}",
     "🔴 {label} отвечает, но показывает не то{when}": "🔴 {label} answers, but shows the wrong thing{when}",
