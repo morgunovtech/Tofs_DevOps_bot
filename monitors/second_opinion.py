@@ -23,11 +23,11 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 import aiohttp
+from botkit.redact import redact
 
 from services import integrations
 from utils.i18n import t
 from utils.net import is_private_target, resolves_private
-from utils.redact import redact
 from utils.text import err_text
 from utils.urls import PAGE_METHODS, is_http_url
 

@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urljoin, urlparse
 
 import aiohttp
+from botkit.redact import without_query
 
 from db.database import (
     get_active_incidents,
@@ -39,7 +40,6 @@ from services import health, hosting, humanize, integrations, settings, sitestat
 from utils.i18n import t
 from utils.net import PRIVATE_REFUSED, owner_connector, refused_private
 from utils.parse import parse_accepted_codes
-from utils.redact import without_query
 from utils.text import parse_iso_utc, parse_sqlite_utc
 from utils.urls import USER_AGENT, host_of, is_api_check, site_label
 

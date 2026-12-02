@@ -38,7 +38,7 @@ testpaths = ["tests"]
 # rule first, the exception for aiogram last.
 filterwarnings = ["default::DeprecationWarning", "error::DeprecationWarning:aiogram"]
 
-# Logical lines of code (scripts/loc.py): the ceiling per group, checked in CI.
+# Logical lines of code (python -m botkit.loc): the ceiling per group, checked in CI.
 # It only goes down — a PR that removes code lowers its number here.
 [tool.loc.paths]
 code = ["main.py", "config.py", "db", "handlers", "monitors", "reports", "services", "utils", "web"]
@@ -46,6 +46,6 @@ locales = ["locales"]
 tests = ["tests"]
 
 [tool.loc.budget]
-code = 20517
+code = 20466
 locales = 3208
 tests = 15124

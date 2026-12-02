@@ -13,6 +13,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import DeleteMessage
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from botkit.redact import RedactingFormatter, redact
 from conftest import FakeMessage, FakeState
 
 import main
@@ -22,7 +23,6 @@ from monitors.availability import check_availability
 from monitors.base import AvailabilityResult, SslResult
 from monitors.second_opinion import endpoint_for, repeatable
 from services import actions, crux, heartbeats, integrations, screenshots, secrets, settings
-from utils.redact import RedactingFormatter, redact
 from web.webhook import create_app
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

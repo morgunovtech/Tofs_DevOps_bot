@@ -185,7 +185,7 @@ pip install --require-hashes --no-deps -r requirements-dev.txt   # the dev tools
 pip install --require-hashes --no-deps -r requirements.txt   # exactly what the image gets
 ruff check .
 pytest -q             # no network, no Telegram
-pip-audit -r requirements.txt --strict
+sed '/^botkit @/,/# via/d' requirements.txt | pip-audit -r /dev/stdin --strict
 ```
 
 CI runs the same on Python 3.12, 3.13 and 3.14, builds and runs the image, and publishes it to ghcr.io from a green `main`. The development loop, the hashed lock and the architecture: [docs/FEATURES.en.md, «Development»](docs/FEATURES.en.md#development) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (RU).
