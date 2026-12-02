@@ -265,7 +265,7 @@ def lang_screen() -> tuple[str, InlineKeyboardMarkup]:
     text = "\n".join([
         t("🗣 Язык бота: <b>{lang}</b> — {src}.").format(
             lang=t(_LANG_WORDS[lang]), src=_source(settings.text_from_env("lang"), "BOT_LANG", config.lang)),
-        "", t("Каждый экран, тревога и отчёт. Язык статус-страницы и виджета для посетителей — отдельно, «🌐 Статус-страница»."),
+        "", t("Каждый экран, тревога и отчёт. Язык статус-страницы для посетителей — отдельно, «🌐 Статус-страница»."),
         "", t("Тапни, чтобы изменить:")])
     rows = [[InlineKeyboardButton(text=mark(lang == "ru", t("🗣 Русский")), callback_data="tune:lang:ru"),
              InlineKeyboardButton(text=mark(lang == "en", "🗣 English"), callback_data="tune:lang:en")],

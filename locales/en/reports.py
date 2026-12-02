@@ -147,11 +147,6 @@ STRINGS: dict[str, str] = {
     "{head} — в строках сайтов выше": "{head} — in the site lines above",
     "… и ещё {n} — весь список: 🏠 Главная → «Что не так»": "… and {n} more — the whole list: 🏠 Home → «What's wrong»",
     "Всё спокойно 🐕": "All quiet 🐕",
-    " (не подтверждено: так написал отправитель)": " (unverified: that is what the sender wrote)",
-    "📩 Сообщение с сайта": "📩 A message from the site",
-    "Сайт: {site}{note}": "Site: {site}{note}",
-    "Страница: {page}": "Page: {page}",
-    "Сообщение:": "Message:",
     # ── reports/weekly.py ───────────────────────────────────────────────────
     "с нуля": "from zero",
     "Ровно у остальных {n}: {range}": "Level for the other {n}: {range}",

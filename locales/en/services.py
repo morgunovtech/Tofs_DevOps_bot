@@ -559,14 +559,10 @@ STRINGS: dict[str, str] = {
     " — он длится 30 дней с регистрации, считаю от дня, когда ты меня запустил. Если аккаунт ещё на пробном, перейди на Hobby ($5 в месяц): на бесплатном плане я остановлюсь, и никто не напишет, а ещё через 30 дней Railway удалит базу с сайтами.\n\nЕсли уже на Hobby — нажми «✅ Уже на Hobby», больше не напомню.":
         " — it lasts 30 days from sign-up, counted from the day you started me. If the account is still on the trial, move to Hobby ($5 a month): on the free plan I will stop, and nobody will write, and 30 days later Railway deletes the database with the sites.\n\nIf you are on Hobby already — tap «✅ Already on Hobby», I will not remind you again.",
     # ── web/webhook.py ──────────────────────────────────────────────────────
-    "📩 {site}: ещё {n} {words} с сайта за час. Я их сохранил, но не присылал по одному — открыть все:":
-        "📩 {site}: {n} more {words} from the site this hour. I kept them but did not send them one by one — open them all:",
     "⚠️ «{job}» выходит на связь по старому адресу — общему для всех задач. Он продолжает работать, но лучше заменить его на собственный адрес задачи: тогда утечка одной строки не откроет остальные. Адрес — в карточке задачи, «🔗 Как подключена».":
         "⚠️ «{job}» checks in through the old address shared by every job. It keeps working, but the job's own address is better: then one leaked line does not expose the rest. The address is on the job's card, «🔗 How it is connected».",
     "✅ «{job}» снова на связи — без связи было {away}.": "✅ «{job}» is in touch again — it was out of touch for {away}.",
     "✅ «{job}» вышел на связь — теперь слежу за ним.": "✅ «{job}» checked in — I am watching it now.",
-    "📩 Виджет обратной связи обновился вместе с ботом. На сайтах со старым сниппетом он больше не появляется — возьми новый: ⚙️ Настройки → 🌍 Для посетителей → 📩 Подключить виджет.":
-        "📩 The feedback widget updated together with the bot. On sites with the old snippet it no longer appears — take the new one: ⚙️ Settings → 🌍 For visitors → 📩 Connect the widget.",
     # ── services/cloudflare.py, cf_audit.py, causes.py ──────────────────────
     "Cloudflare не ответил": "Cloudflare did not answer",
     "Cloudflare не назвал аккаунт зоны": "Cloudflare did not name the zone's account",
@@ -692,7 +688,6 @@ PLURALS: dict[str, tuple[str, str]] = {
     "репозиторий": ("repository", "repositories"),
     "ветка": ("branch", "branches"),
     "лишняя ветка": ("stray branch", "stray branches"),
-    "сообщение": ("message", "messages"),
     "раз": ("time", "times"),
     "старое сообщение": ("old message", "old messages"),
     "критическая проблема": ("critical problem", "critical problems"),

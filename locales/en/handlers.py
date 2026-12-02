@@ -83,7 +83,7 @@ STRINGS: dict[str, str] = {
     "🤖 Боты — задачи по расписанию и другие боты, внешний сторож.\n"
     "⚙️ Настройки — 🔔 Когда писать (сводки, звонок, пробная тревога), 🔕 Тишина (помолчать, тихие часы, "
     "плановые работы), 👥 Помощники, 🔌 Подключения (вторая точка, Google, Яндекс, Cloudflare, GitHub, сторож), "
-    "🌍 Для посетителей (статус-страница, бейджи, виджет), 💾 Копия базы, 🕐 Часовой пояс, 🛠 Тонкие настройки "
+    "🌍 Для посетителей (статус-страница, бейджи), 💾 Копия базы, 🕐 Часовой пояс, 🛠 Тонкие настройки "
     "(интервал проверки, порог «медленно», напоминания, язык — то, что раньше было только в .env).\n\n"
     "Пять видов тишины: «🔧 Я чиню» — один сайт на час, продлить можно сразу под ответом; «🔕 Помолчать…» "
     "(и /mute) — всё, кроме звонящего; «🗓 Плановые работы» — по расписанию; «⏸ Не пересобирать сам» — только "
@@ -109,7 +109,7 @@ STRINGS: dict[str, str] = {
         "🤖 Bots — scheduled tasks and other bots, the external watchdog.\n"
         "⚙️ Settings — 🔔 When to write (digests, the ring, a test alert), 🔕 Silence (mute, quiet hours, "
         "maintenance windows), 👥 Helpers, 🔌 Connections (the second vantage point, Google, Yandex, Cloudflare, GitHub, "
-        "the watchdog), 🌍 For visitors (status page, badges, the widget), 💾 Database copy, 🕐 Time zone, 🛠 Fine settings "
+        "the watchdog), 🌍 For visitors (status page, badges), 💾 Database copy, 🕐 Time zone, 🛠 Fine settings "
         "(check interval, the «slow» threshold, reminders, language — what used to live only in .env).\n\n"
         "Five kinds of silence: «🔧 I'm fixing it» — one site for an hour, extendable right under the reply; "
         "«🔕 Mute…» (and /mute) — everything but what rings; «🗓 Maintenance windows» — on a schedule; "
@@ -399,22 +399,9 @@ STRINGS: dict[str, str] = {
     "{status_title} · от {name}{ago}": "{status_title} · from {name}{ago}",
     "Подробности — графики, тревоги, безопасность аккаунтов — в самом {name}.": "The details — charts, alerts, account security — are in {name} itself.",
     "↗️ Открыть {name}": "↗️ Open {name}",
-    # ── handlers/feedback.py ────────────────────────────────────────────────
-    "📩 Сообщения с сайтов ({total}):": "📩 Feedback from the sites ({total}):",
-    "Пока ни одного сообщения.": "No messages yet.",
-    "Дальше пусто.": "Nothing further.",
-    "\n⚠️ Задай PUBLIC_BASE_URL, чтобы ссылки ниже были готовы к вставке.": "\n⚠️ Set PUBLIC_BASE_URL so the links below are ready to paste.",
-    "Подключение виджета на сайт (перед <code>&lt;/body&gt;</code>):\n<code>{widget_snippet}</code>\nЛюбая ссылка с атрибутом <code>data-devops-feedback</code> откроет форму.\nЯзык формы — как у страницы (<code>&lt;html lang&gt;</code>): русский или английский; закрепить — <code>lang:'ru'</code> или <code>lang:'en'</code> в настройке. После обновления бота сниппет может смениться — бот скажет, и его надо заменить на сайтах.\nСтрогий Content-Security-Policy на сайте? Подключение без inline-скрипта и с копией файла у себя — в начале файла {widget_url}":
-        "Adding the widget to a site (before <code>&lt;/body&gt;</code>):\n<code>{widget_snippet}</code>\nAny link with the <code>data-devops-feedback</code> attribute opens the form.\nThe form's language follows the page (<code>&lt;html lang&gt;</code>): Russian or English; pin it with <code>lang:'ru'</code> or <code>lang:'en'</code> in the setup. After a bot update the snippet may change — the bot will say so, and it must be replaced on the sites.\nA strict Content-Security-Policy on the site? Setup without an inline script and with your own copy of the file — at the top of {widget_url}",
-    "← Новее": "← Newer",
-    "Старее →": "Older →",
-    "🗑 Удалить эти {n}": "🗑 Delete these {n}",
     "← Для посетителей": "← For visitors",
-    "Кнопка устарела — открой список заново": "The button is outdated — open the list again",
     "🗑 Да, удалить": "🗑 Yes, delete",
     "← Не надо": "← Don't",
-    "Удалить эти сообщения посетителей? Вернуть их будет нельзя.": "Delete these visitors' messages? They cannot be brought back.",
-    "🗑 Удалил: {n}": "🗑 Deleted: {n}",
     # ── handlers/heartbeats.py ──────────────────────────────────────────────
     "🤖 Это бот или сервис": "🤖 It is a bot or a service",
     "🗓 Это задача по расписанию": "🗓 It is a scheduled job",
@@ -1033,7 +1020,6 @@ STRINGS: dict[str, str] = {
     "Выпустить новую секретную ссылку? Прежняя, которую ты уже раздал, перестанет работать.": "Issue a new secret link? The old one you have handed out stops working.",
     " · 🔕 молчу до {mute}": " · 🔕 quiet until {mute}",
     " · можно: {items}": " · available: {items}",
-    " · сообщений с сайтов: {feedback}": " · messages from the sites: {feedback}",
     "← Настройки": "← Settings",
     "🔗 Перешли эту ссылку тому, кто подстрахует тебя:\n\n{link}\n\nОн откроет её и нажмёт «Start» — и будет получать «сайт лёг» и «снова работает». Ссылка сработает один раз и живёт сутки — до {time}.":
         "🔗 Forward this link to the person who will back you up:\n\n{link}\n\nThey open it and tap «Start» — and get «site is down» and «up again». The link works once and lives a day — until {time}.",
@@ -1042,7 +1028,6 @@ STRINGS: dict[str, str] = {
     "✏️ Другой": "✏️ Other",
     "✅ Часовой пояс: {key}, сейчас у тебя {time}.": "✅ Time zone: {key}, it is {time} for you now.",
     "Включена: {status_page_url}": "On: {status_page_url}",
-    "; пока ни одного.": "; none yet.",
     "🔑 Включить с секретной ссылкой": "🔑 Turn on with a secret link",
     "🌐 Включить открытой": "🌐 Turn on open",
     "🔗 Пригласить помощника": "🔗 Invite a helper",
@@ -1052,8 +1037,8 @@ STRINGS: dict[str, str] = {
     "🌐 Включить": "🌐 Turn on",
     "🔑 Секретная ссылка: выключить": "🔑 Secret link: turn off",
     "🔄 Новая ссылка": "🔄 New link",
-    "🌍 Для посетителей\n\n🌐 Статус-страница — {sp}. Публичная страница «всё работает» с историей простоев — её можно дать посетителям.\n📩 Виджет «нашли опечатку?» — сообщения с сайтов приходят сюда":
-        "🌍 For the sites' visitors\n\n🌐 Status page — {sp}. A public «all systems go» page with the downtime history — you can give it to visitors.\n📩 The «found a typo?» widget — messages from the sites come here",
+    "🌍 Для посетителей\n\n🌐 Статус-страница — {sp}. Публичная страница «всё работает» с историей простоев — её можно дать посетителям.":
+        "🌍 For the sites' visitors\n\n🌐 Status page — {sp}. A public «all systems go» page with the downtime history — you can give it to visitors.",
     " · {name} ⚠️ не отвечает": " · {name} ⚠️ not answering",
     "🔔 Когда писать": "🔔 When to write",
     "🔌 Подключения": "🔌 Connections",
@@ -1065,7 +1050,6 @@ STRINGS: dict[str, str] = {
     "🗓 Плановые работы": "🗓 Planned maintenance",
     "↩︎ Как на сервере ({timezone})": "↩︎ As on the server ({timezone})",
     "🔑 Сделать ссылку секретной": "🔑 Make the link secret",
-    "; получено: {n}.": "; received: {n}.",
     "🔔 Будить: всё критичное": "🔔 Wake me: everything critical",
     "🔔 Только «сайт лёг»": "🔔 «Site is down» only",
     "🌅 Коротко": "🌅 Short",
@@ -1075,7 +1059,6 @@ STRINGS: dict[str, str] = {
     "Отмена": "Cancel",
     "🌙 выкл": "🌙 off",
     "🔕 выкл": "🔕 off",
-    "📩 Сообщения": "📩 Messages",
     "📊 вс {h}:00": "📊 Sun {h}:00",
     "Да": "Yes",
     "Москва": "Moscow", "Калининград": "Kaliningrad", "Самара": "Samara", "Екатеринбург": "Yekaterinburg",
@@ -1097,20 +1080,20 @@ STRINGS: dict[str, str] = {
     "веб-сервер": "web server",
     "не отвечает на localhost:{webhook_port} — перезапусти бота, проверь WEBHOOK_PORT": "does not answer on localhost:{webhook_port} — restart the bot, check WEBHOOK_PORT",
     "публичный адрес без TLS": "public address without TLS",
-    "http:// — секрет heartbeat идёт открытым текстом, а виджет на https-сайтах браузер заблокирует. Нужен reverse proxy с TLS и адрес https://":
-        "http:// — the heartbeat secret travels in plain text, and the browser blocks the widget on https sites. A reverse proxy with TLS and an https:// address are needed",
+    "http:// — секрет heartbeat идёт открытым текстом. Нужен reverse proxy с TLS и адрес https://":
+        "http:// — the heartbeat secret travels in plain text. A reverse proxy with TLS and an https:// address are needed",
     "из PUBLIC_BASE_URL": "from PUBLIC_BASE_URL",
     "домен Railway": "Railway domain",
     "публичный адрес ({src})": "public address ({src})",
     "публичный адрес": "public address",
-    "не задан — ссылки для задач, виджета и статус-страницы будут с заглушкой {PLACEHOLDER_HOST}": "not set — the links for jobs, the widget and the status page carry the {PLACEHOLDER_HOST} placeholder",
+    "не задан — ссылки для задач и статус-страницы будут с заглушкой {PLACEHOLDER_HOST}": "not set — the links for jobs and the status page carry the {PLACEHOLDER_HOST} placeholder",
     "сайты": "sites",
     "пока ни одного — нечего мониторить": "none yet — nothing to monitor",
     "ключи ссылок": "link keys",
-    "в окружении задан {items}, но я его не использую: он совпадает с публичным ключом виджета или был заменён кнопкой 🔑. Удали переменную из окружения — ссылки на карточках задач уже новые":
-        "{items} is set in the environment, but I don't use it: it equals the widget's public key or was replaced with the 🔑 button. Remove the variable from the environment — the links on the job cards are new already",
-    "ключ ссылок для задач совпадает с публичным ключом виджета — любой посетитель сайта сможет выдавать молчащую задачу за живую":
-        "the key of the job links equals the widget's public key — any visitor of the site could pass a silent job off as alive",
+    "в окружении задан {items}, но я его не использую: он совпадает с ключом бывшего виджета обратной связи (тот был виден посетителям) или был заменён кнопкой 🔑. Удали переменную из окружения — ссылки на карточках задач уже новые":
+        "{items} is set in the environment, but I don't use it: it equals the key of the former feedback widget (visitors could see that one) or was replaced with the 🔑 button. Remove the variable from the environment — the links on the job cards are new already",
+    "ключ ссылок для задач совпадает с ключом бывшего виджета обратной связи — он был виден посетителям сайтов, и любой из них сможет выдавать молчащую задачу за живую":
+        "the key of the job links equals the key of the former feedback widget — visitors of the sites could see it, and any of them could pass a silent job off as alive",
     "🔑 Новый ключ ссылок для задач": "🔑 New key for the job links",
     "статус-страница": "status page",
     "публичная страница «всё ли работает» с аптаймом и бейджами для README": "a public «is everything working» page with uptime and badges for the README",
@@ -1221,8 +1204,8 @@ STRINGS: dict[str, str] = {
     "Отключено здесь — значение из .env не использую.": "Disconnected here — the value from .env is not used.",
     "🌍 Публичный адрес на Railway\n\n1. Открой сервис → <b>Settings → Networking → Generate Domain</b>, порт <b>{webhook_port}</b>.\n2. Railway передеплоит бота, и адрес подхватится сам — переменная PUBLIC_BASE_URL не нужна.\n3. Нажми «🔄 Проверить снова».":
         "🌍 Public address on Railway\n\n1. Open the service → <b>Settings → Networking → Generate Domain</b>, port <b>{webhook_port}</b>.\n2. Railway redeploys the bot and the address is picked up by itself — no PUBLIC_BASE_URL variable needed.\n3. Tap «🔄 Check again».",
-    "🌍 Публичный адрес\n\n1. Поставь перед ботом reverse proxy с TLS (Caddy, nginx или Cloudflare Tunnel) на 127.0.0.1:{webhook_port}. Голый проброс порта не подходит: секрет heartbeat пойдёт открытым текстом, а виджет на https-сайте браузер заблокирует.\n2. Пропиши в .env: <code>PUBLIC_BASE_URL=https://bot.example.com</code> и <code>TRUST_PROXY=1</code>.\n3. Перезапусти бота и нажми «🔄 Проверить снова».\n\nПошагово — README.ru.md, раздел «Публичный адрес на своём сервере».":
-        "🌍 Public address\n\n1. Put a reverse proxy with TLS (Caddy, nginx or Cloudflare Tunnel) in front of the bot on 127.0.0.1:{webhook_port}. A bare port forward will not do: the heartbeat secret would travel in plain text, and the browser blocks the widget on an https site.\n2. In .env set <code>PUBLIC_BASE_URL=https://bot.example.com</code> and <code>TRUST_PROXY=1</code>.\n3. Restart the bot and tap «🔄 Check again».\n\nStep by step — README.md, the section «Public address on your own server».",
+    "🌍 Публичный адрес\n\n1. Поставь перед ботом reverse proxy с TLS (Caddy, nginx или Cloudflare Tunnel) на 127.0.0.1:{webhook_port}. Голый проброс порта не подходит: секрет heartbeat пойдёт открытым текстом.\n2. Пропиши в .env: <code>PUBLIC_BASE_URL=https://bot.example.com</code>.\n3. Перезапусти бота и нажми «🔄 Проверить снова».\n\nПошагово — README.ru.md, раздел «Публичный адрес на своём сервере».":
+        "🌍 Public address\n\n1. Put a reverse proxy with TLS (Caddy, nginx or Cloudflare Tunnel) in front of the bot on 127.0.0.1:{webhook_port}. A bare port forward will not do: the heartbeat secret would travel in plain text.\n2. In .env set <code>PUBLIC_BASE_URL=https://bot.example.com</code>.\n3. Restart the bot and tap «🔄 Check again».\n\nStep by step — README.md, the section «Public address on your own server».",
     "🐳 Docker на хосте бота\n\nДаёт автоперезапуск упавших контейнеров из списка. Очистка диска — отдельно и по желанию: с <code>AUTO_CLEANUP=1</code> при переполнении удаляю только висячие образы и кэш сборки старше суток, не чаще раза в 12 ч, и пишу, что удалил. Остановленные контейнеры и образы с тегами не трогаю.\n\n1. В docker-compose.yml раскомментируй строку\n<code>- /var/run/docker.sock:/var/run/docker.sock</code>\n2. В .env перечисли контейнеры: <code>AUTORESTART_CONTAINERS=app,db</code> — кроме контейнера самого бота: его я не перезапускаю\n3. <code>docker compose up -d</code> и «🔄 Проверить снова».\n\nСокет даёт root-доступ к хосту: через него можно сделать с сервером что угодно. Включай только на сервере, который полностью твой. Безопаснее — отфильтрованный доступ через socket-proxy: docs/SETUP.md, «Свой сервер: доступ к Docker».":
         "🐳 Docker on the bot's host\n\nGives auto-restart of the listed containers when they go down. Disk cleanup is separate and optional: with <code>AUTO_CLEANUP=1</code>, when the disk is full I remove only dangling images and build cache older than a day, at most once in 12 h, and say what I removed. Stopped containers and tagged images I leave alone.\n\n1. In docker-compose.yml uncomment the line\n<code>- /var/run/docker.sock:/var/run/docker.sock</code>\n2. In .env list the containers: <code>AUTORESTART_CONTAINERS=app,db</code> — except the bot's own container: I don't restart it\n3. <code>docker compose up -d</code> and «🔄 Check again».\n\nThe socket gives root access to the host: anything can be done to the server through it. Turn it on only on a server that is entirely yours. Safer — filtered access through socket-proxy: docs/SETUP.md, «Own server: access to Docker».",
     "🔗 Вставить ссылку": "🔗 Paste the link",
@@ -1400,17 +1383,6 @@ STRINGS: dict[str, str] = {
     "секрета ссылок задач в этой копии нет (в присланную в Telegram копию он не кладётся) — ссылки задач станут новыми, они будут в карточках задач; оставить прежние можно, задав HEARTBEAT_SECRET в .env до восстановления.":
         "this copy holds no task-link secret (a copy sent through Telegram never does) — the task links will be new, each in its task card; to keep the old ones, set HEARTBEAT_SECRET in .env before restoring.",
     "📋 Все сайты": "📋 All sites",
-    # ── handlers/feedback.py: the widget screen ────────────────────────────
-    "Подключить виджет на сайт — «📩 Подключить виджет» на экране «🌍 Для посетителей».": "To put the widget on a site — «📩 Connect the widget» on the «🌍 For visitors» screen.",
-    "📩 Виджет «нашли опечатку?»": "📩 The «found a typo?» widget",
-    "Вставь на сайт перед <code>&lt;/body&gt;</code>:\n<code>{widget_snippet}</code>\n\nЛюбая ссылка с атрибутом <code>data-devops-feedback</code> откроет форму. Язык формы — как у страницы (<code>&lt;html lang&gt;</code>): русский или английский; закрепить — <code>lang:'ru'</code> или <code>lang:'en'</code> в настройке. После обновления бота сниппет может смениться — скажу, и его надо будет заменить на сайтах.\n\nСтрогий Content-Security-Policy на сайте? Подключение без inline-скрипта и с копией файла у себя — в начале файла {widget_url}":
-        "Paste on the site before <code>&lt;/body&gt;</code>:\n<code>{widget_snippet}</code>\n\nAny link with the <code>data-devops-feedback</code> attribute opens the form. The form's language follows the page (<code>&lt;html lang&gt;</code>): Russian or English; to pin it, <code>lang:'ru'</code> or <code>lang:'en'</code> in the settings. After a bot update the snippet may change — I will say so, and it has to be replaced on the sites.\n\nA strict Content-Security-Policy on the site? Connecting without an inline script and with your own copy of the file — at the top of {widget_url}",
-    "Сообщения посетителей приходят сюда и лежат в «📩 Сообщения». Ключ в сниппете виден любому посетителю — это не пароль, а фильтр от случайных ботов; сменить его можно здесь.": "Visitors' messages arrive here and are kept in «📩 Messages». The key in the snippet is visible to every visitor — it is not a password but a filter against stray bots; it can be replaced here.",
-    "🔑 Сменить ключ виджета": "🔑 Replace the widget key",
-    "📩 Подключить виджет": "📩 Connect the widget",
-    "🔑 Выпустить новый ключ виджета?\n\nСниппет на каждом сайте придётся заменить: со старым ключом сообщения перестанут приниматься. Делай это, если ключ попал туда, где ему не место, или виджет заваливают спамом.":
-        "🔑 Issue a new widget key?\n\nThe snippet on every site will have to be replaced: messages with the old key will no longer be accepted. Do it if the key got somewhere it should not be, or the widget is being flooded with spam.",
-    "🔑 Новый ключ виджета выпущен — замени сниппет на сайтах.\n\n": "🔑 A new widget key is out — replace the snippet on the sites.\n\n",
     # ── handlers/about.py: where things are ────────────────────────────────
     "<b>Где что</b>": "<b>Where things are</b>",
     "🏠 Главная → 🌐 Сайты → карточка: проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность, ⚙️ Настройки сайта.": "🏠 Home → 🌐 Sites → a card: check again, «🔧 I'm fixing it», 🔎 Search & AI, ✉️ Mail, 🛡 Security, ⚙️ Site settings.",
@@ -1507,8 +1479,8 @@ STRINGS: dict[str, str] = {
         "Send the status page's title in one message — up to {n} characters, e.g. «Acme — service status». Send <code>-</code> for no title of its own.",
     "Нужна одна строка до {n} знаков. Попробуй ещё раз:": "One line up to {n} characters, please. Try again:",
     "✅ Сохранил.": "✅ Saved.",
-    "Каждый экран, тревога и отчёт. Язык статус-страницы и виджета для посетителей — отдельно, «🌐 Статус-страница».":
-        "Every screen, alert and report. The language of the status page and the widget for visitors is separate — «🌐 Status page».",
+    "Каждый экран, тревога и отчёт. Язык статус-страницы для посетителей — отдельно, «🌐 Статус-страница».":
+        "Every screen, alert and report. The language of the status page for visitors is separate — «🌐 Status page».",
     "Язык бота: {lang}. Кнопки под полем ввода обновил.": "Bot language: {lang}. The buttons under the input field are updated.",
     # ── handlers/behavior.py: «после обновления я работаю иначе» ───────────
     "ℹ️ После обновления я работаю иначе, хотя в чате и в .env ничего не менялось:":

@@ -296,4 +296,4 @@ async def test_public_url_without_tls_is_a_warning(bot, db, cfg, monkeypatch):
     call = FakeCall("setup:url")
     await setup.cb_guide_url(call)
     text = call.message.texts[-1]
-    assert "проброс порта не подходит" in text and "TRUST_PROXY=1" in text
+    assert "проброс порта не подходит" in text and "PUBLIC_BASE_URL=https://" in text

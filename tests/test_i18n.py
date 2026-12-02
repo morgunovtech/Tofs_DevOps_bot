@@ -16,14 +16,13 @@ from test_auto_actions import StaleCall
 from test_docs import _config_with
 
 import main
-from db.database import heartbeat_ping, queue_notification, save_feedback, save_incident
+from db.database import heartbeat_ping, queue_notification, save_incident
 from handlers import (
     about,
     alerts,
     automation,
     blocks,
     common,
-    feedback,
     incidents,
     menu,
     mute,
@@ -422,7 +421,6 @@ def test_alert_texts():
     english_only(formatter.format_visitors_alert(vis))
     english_only(formatter.format_visitors_recovery(VisitorsResult(url="https://ex.test", site_id=1,
                                                                    values={"lcp": 1800, "inp": 120, "cls": 0.02})))
-    english_only(formatter.format_feedback("https://ex.test", "https://ex.test/p", "hello", 7, "1.2.3.4"))
 
     avail = [_avail(response_time_ms=95, status_code=200), AvailabilityResult(url="tcp://ex.test:25", site_id=2, api=True,
                                                                                 response_time_ms=12),
@@ -665,20 +663,6 @@ async def test_problem_screens(bot, db, monkeypatch):
         screen_english(*await speed.speed_page(await db.get_site(sid)))
     monkeypatch.setattr(speed.crux, "available", lambda: True)
     screen_english(*await speed.speed_page(await db.get_site(sid)))
-
-    call = FakeCall("menu_feedback:0")
-    await feedback.cb_feedback(call)
-    _calls_english(call)
-    await save_feedback("https://ex.test", "https://ex.test/p", "hello", "", "1.1.1.1")
-    call = FakeCall("menu_feedback:0")
-    await feedback.cb_feedback(call)
-    _calls_english(call)
-    call = FakeCall("menu_widget")
-    await feedback.cb_widget(call)
-    _calls_english(call)
-    call = FakeCall("fb_secret")
-    await feedback.cb_widget_secret(call)
-    _calls_english(call)
 
     monkeypatch.setattr(automation.integrations, "deploy_hooks", lambda: {"ex.test": "https://hook.test"})
     screen_english(*await automation.auto_screen())

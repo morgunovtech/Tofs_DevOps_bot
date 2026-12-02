@@ -4,7 +4,7 @@
 
 🇷🇺 [По-русски](README.ru.md) · [Everything it does](docs/FEATURES.en.md) · [Why (RU)](docs/WHY.md) · [Setup click by click (RU)](docs/SETUP.md)
 
-**Speaks Russian or English.** The bot takes the language from your Telegram at the first `/start`: Russian stays Russian, any other becomes English — every screen, alert and report. `BOT_LANG=ru` or `BOT_LANG=en` fixes it beforehand, and «⚙️ Настройки → 🛠 Тонкие настройки» changes it at any time. What your visitors see — the status page, its badges and the feedback widget — has its own switch (`STATUS_PAGE_LANG=en`; the widget follows the language of the page). An English bot starts on UTC instead of Moscow time unless `TIMEZONE` says otherwise. The screenshots below show the Russian bot; the English one says the same with **🏠 Home**, **📖 What I do**, **❓ Icons**.
+**Speaks Russian or English.** The bot takes the language from your Telegram at the first `/start`: Russian stays Russian, any other becomes English — every screen, alert and report. `BOT_LANG=ru` or `BOT_LANG=en` fixes it beforehand, and «⚙️ Настройки → 🛠 Тонкие настройки» changes it at any time. What your visitors see — the status page and its badges — has its own switch (`STATUS_PAGE_LANG=en`). An English bot starts on UTC instead of Moscow time unless `TIMEZONE` says otherwise. The screenshots below show the Russian bot; the English one says the same with **🏠 Home**, **📖 What I do**, **❓ Icons**.
 
 Three buttons under the input field: **🏠 Главная** (the main screen answers «is everything OK?»), **📖 Что я умею**, **❓ Значки**; every site has its own card. Every alert says what happened, what it means for visitors and what to do — with a button per step, written for your hosting (Cloudflare, Vercel, Netlify, GitHub Pages or a plain server).
 
@@ -34,7 +34,7 @@ Three buttons under the input field: **🏠 Главная** (the main screen an
 - **Google Search Console, Yandex.Webmaster and Bing Webmaster** — whether the site is actually in the index; Bing's index is what ChatGPT and Copilot search; with Search Console, Google's remarks on a page's structured data come as a quiet 🟠 and in the Sunday report.
 - **Real visitors' speed** — from Google's Chrome UX Report (one free key, nothing installed on the site): how fast the page appears and how quickly it responds for real Chrome visitors over 28 days, at the 75th percentile; slow by Google's yardstick is a quiet 🟠. Small sites often have no data at Google — the bot says so.
 - **GitHub hygiene** in the Sunday digest (read-only token): stale PRs, extra branches, red CI, repositories that vanished.
-- **Helpers, status page, feedback widget**, a copy of the database (on Sundays to your private chat, without tokens) and restore right from the chat.
+- **Helpers, status page**, a copy of the database (on Sundays to your private chat, without tokens) and restore right from the chat.
 
 ## Install — two ways
 
@@ -78,7 +78,7 @@ volumes:
   bot_data:
 ```
 
-Run `docker compose up -d` and send `/start` in a private chat with the bot — the first `/start` becomes the owner (add `TELEGRAM_ADMIN_USER_ID=<your id>` to `.env` to pin the seat, see [Security](#security)) and adds the first site right in the chat. To update: `docker compose pull && docker compose up -d`; the bot does not tell you that a new image exists, and after the restart it says «🔄 Бот обновился» only when the update brought a new Python or new package versions — a code-only update is silent, its build number is in «⚙️ Настройки → 🔌 Подключения». Every other setting is a line in the same `.env` (the full list is in [.env.example](.env.example); the ones changed more often — the check interval, the «slow» threshold, reminders about a down site, the language of the bot and of the status page — are in the chat too, «⚙️ Настройки → 🛠 Тонкие настройки», and a value chosen there wins over `.env`); the feedback widget, task links and the status page need a public address — see [Public address on your own server](#public-address-on-your-own-server).
+Run `docker compose up -d` and send `/start` in a private chat with the bot — the first `/start` becomes the owner (add `TELEGRAM_ADMIN_USER_ID=<your id>` to `.env` to pin the seat, see [Security](#security)) and adds the first site right in the chat. To update: `docker compose pull && docker compose up -d`; the bot does not tell you that a new image exists, and after the restart it says «🔄 Бот обновился» only when the update brought a new Python or new package versions — a code-only update is silent, its build number is in «⚙️ Настройки → 🔌 Подключения». Every other setting is a line in the same `.env` (the full list is in [.env.example](.env.example); the ones changed more often — the check interval, the «slow» threshold, reminders about a down site, the language of the bot and of the status page — are in the chat too, «⚙️ Настройки → 🛠 Тонкие настройки», and a value chosen there wins over `.env`); task links and the status page need a public address — see [Public address on your own server](#public-address-on-your-own-server).
 
 Building from source — your own changes or a fork: `git clone`, `cp .env.example .env`, put your `TELEGRAM_BOT_TOKEN` into `.env`, `APP_COMMIT=$(git rev-parse --short HEAD) docker compose up -d --build`; the repository's `docker-compose.yml` builds the image (the commit is what «⚙️ Настройки → 🔌 Подключения» shows as the build and what the «new version did not start» check compares with `main`).
 
@@ -90,14 +90,14 @@ Every `.env` integration, the architecture and the development loop: [docs/FEATU
 
 #### Public address on your own server
 
-The feedback widget, the links for your cron jobs and the status page need the bot's web server to be reachable from the internet over **HTTPS**. The bot itself speaks plain HTTP on port 8080 (`WEBHOOK_PORT`; when it is not set, the `PORT` a hosting platform injects), so put a reverse proxy with TLS in front of it and keep the port closed to everyone else:
+The links for your cron jobs and the status page need the bot's web server to be reachable from the internet over **HTTPS**. The bot itself speaks plain HTTP on port 8080 (`WEBHOOK_PORT`; when it is not set, the `PORT` a hosting platform injects), so put a reverse proxy with TLS in front of it and keep the port closed to everyone else:
 
 1. In `docker-compose.yml` publish the port on this machine only:
    ```yaml
        ports:
          - "127.0.0.1:8080:8080"
    ```
-   Not `"8080:8080"`: a port published by Docker bypasses ufw, the heartbeat secret then travels in clear text, and anyone can fake the visitor address the rate limit relies on.
+   Not `"8080:8080"`: a port published by Docker bypasses ufw, and the heartbeat secret then travels in clear text.
 2. Run a reverse proxy with TLS on the same machine — for example Caddy, which gets the certificate by itself. `/etc/caddy/Caddyfile`:
    ```
    bot.example.com {
@@ -105,9 +105,9 @@ The feedback widget, the links for your cron jobs and the status page need the b
    }
    ```
    nginx with a certificate or a Cloudflare Tunnel works too.
-3. In `.env`: `PUBLIC_BASE_URL=https://bot.example.com` and `TRUST_PROXY=1`, then `docker compose up -d`.
+3. In `.env`: `PUBLIC_BASE_URL=https://bot.example.com`, then `docker compose up -d`.
 
-Without TLS the widget does not load on https sites (browsers block mixed content), and the heartbeat secret (it is in the URL path) and the status page's secret slug travel in clear text. The line for your cron is then `curl -fsS https://bot.example.com/api/heartbeat/<job token>/backup` — the exact one is on the job's card («🔗 Как подключена»).
+Without TLS the heartbeat secret (it is in the URL path) and the status page's secret slug travel in clear text. The line for your cron is then `curl -fsS https://bot.example.com/api/heartbeat/<job token>/backup` — the exact one is on the job's card («🔗 Как подключена»).
 
 **The server clock.** The bot lives by the system time. On a home server or a NAS Docker may start before the time is synchronised. The bot notices a clock step and re-arms its schedule by itself, but starting Docker after the sync is safer. On systemd with timesyncd: `sudo systemctl enable systemd-time-wait-sync` and `sudo systemctl edit docker` → in `[Unit]` the line `After=time-sync.target` (with chrony use `chrony-wait.service` instead of time-wait-sync — check your distribution's documentation).
 
@@ -122,7 +122,7 @@ The button carries my Railway referral code: Railway shares with me a part of wh
 
 **What it costs.** For the first 30 days Railway gives $5 and asks for no card. After that the account drops to the Free plan with $1 a month, and the bot needs about $2: without the Hobby plan it stops and nobody is told, and 30 days later Railway deletes the database volume. Hobby is $5 a month and includes $5 of usage — enough for the bot. Paying needs a card; Russian cards are not accepted abroad. The bot reminds you itself: after the first site and around day 25. Railway's terms: [its docs](https://docs.railway.com/pricing/free-trial).
 
-Click by click (RU): [docs/SETUP.md](docs/SETUP.md). Prefer your own fork? Railway → **Deploy from GitHub repo** → variables `TELEGRAM_BOT_TOKEN`, `DB_PATH=/app/data/bot.db`, `TRUST_PROXY=1` (Railway is a proxy in front of the bot) and `PORT=8080`, a volume at `/app/data`, Generate Domain on port 8080 and Healthcheck Path `/health` — as in the template; the bot picks the address up itself. The bot listens on `WEBHOOK_PORT`, without it on `PORT`, without both on 8080; Railway sends its deploy healthcheck to `PORT`, so `PORT=8080` keeps the bot, the healthcheck and the domain on one port.
+Click by click (RU): [docs/SETUP.md](docs/SETUP.md). Prefer your own fork? Railway → **Deploy from GitHub repo** → variables `TELEGRAM_BOT_TOKEN`, `DB_PATH=/app/data/bot.db` and `PORT=8080`, a volume at `/app/data`, Generate Domain on port 8080 and Healthcheck Path `/health` — as in the template; the bot picks the address up itself. The bot listens on `WEBHOOK_PORT`, without it on `PORT`, without both on 8080; Railway sends its deploy healthcheck to `PORT`, so `PORT=8080` keeps the bot, the healthcheck and the domain on one port.
 
 ### Rolling back a version
 
@@ -145,7 +145,7 @@ Railway: roll the deployment back in the Railway panel (Deployments → previous
 - **What the owner gets:** every alert and report, the «🚀 rebuild» and «🧹 purge cache» buttons, container restarts (with the socket), «💾 Скачать копию базы».
 - **The database copy.** On Sundays the bot sends a copy to the owner's private chat — never to a group — without connection tokens, secrets, API-check headers and bodies and visitors' IPs; «⚙️ Настройки → 💾 Копия базы» switches it off. The nightly copies in `data/backups/` are complete and stay on the server (mode 0600): keep the volume like a password store.
 - **docker.sock is root on the host.** Mount it only on a machine where everything is yours. With it the bot restarts the containers listed in `AUTORESTART_CONTAINERS` and, only with `AUTO_CLEANUP=1` (off by default), removes dangling images and build cache unused for a day on the whole host — stopped containers and tagged images are never touched. A filtered socket instead: [docs/SETUP.md, «Свой сервер: доступ к Docker»](docs/SETUP.md#свой-сервер-доступ-к-docker-по-желанию).
-- **Secrets.** The widget secret is public: it is in the code of every page with the widget. The heartbeat secret is always different — a `HEARTBEAT_SECRET` equal to `WEBHOOK_SECRET` is ignored and a generated one is used («🔌 Подключения» says so). Every job gets an address of its own, derived from it; «🔑» in «🔌 Подключения» rotates them all.
+- **Secrets.** Every job gets an address of its own, derived from the heartbeat secret; «🔑» in «🔌 Подключения» rotates them all. A `HEARTBEAT_SECRET` equal to `WEBHOOK_SECRET` — the key of the former feedback widget, which every visitor of the sites could see — is ignored and a generated one is used («🔌 Подключения» says so).
 - **Updates and the supply chain.** The Railway template and `:latest` follow `main`. Dependabot's weekly PRs merge themselves for patch and minor updates of the Python libraries (after a 7-day cooldown) and for a new build of the same base image (Debian's fixes; only the digest changes), once CI is green; a new Python in the base image, the Actions and major versions wait for a human.
 
 ## What leaves your server
@@ -162,7 +162,7 @@ Addresses of your sites go to a few free public services; most lines can be swit
 | api.github.com (the bot's token when there is one) | the repository slug: the newest `main` commit and its statuses, the open PRs | hourly and on Sundays, only with `GITHUB_REPOSITORY` (Railway and GitHub Actions set it) | `DEPENDENCY_WATCH=0`, or leave `GITHUB_REPOSITORY` empty on your own server |
 | GitHub GraphQL, Google Search Console, Yandex.Webmaster, Bing Webmaster, Cloudflare | your repositories (two paginated queries, Sundays); the sites of the property; the deploy hook and the cache purge, the account's audit log (every 15 min), the Pages projects and deployments (when a site goes down), the zone's DNS records, the Worker routes and scripts, the repositories' `homepage` and latest release, the newest commit in the Worker's folder (daily — «merged but not deployed») | only when connected | disconnect in «🔌 Подключения» |
 | the external watchdog (`SELF_HEARTBEAT_URL`, e.g. healthchecks.io) | an empty GET | every 5 min, while the checks run and Telegram answers | remove the link |
-| Telegram (or your `TELEGRAM_API_URL` server) | every message; visitors' widget messages with their IP; the pictures; the Sunday copy of the database | | the copy: «💾 Копия базы» |
+| Telegram (or your `TELEGRAM_API_URL` server) | every message; the pictures; the Sunday copy of the database | | the copy: «💾 Копия базы» |
 | your sites, and every link on their home pages | the bot's address and User-Agent (`… TofsDevOps/3.0`); the home page asked again with the GPTBot, ClaudeBot and PerplexityBot signatures; probes of `/.git/HEAD`, `/.env` and `/__devopsbot-404-probe` | every check; the signatures and the 404 probe daily; `.git`/`.env` every 6 h; the links every 6 h | `LINKS_CHECK_INTERVAL_HOURS=0` stops the crawl |
 | s.morgunov.tech (the fonts of the status page) | nothing from the bot: the browser of a status-page visitor fetches the font files there, so the visitor's IP and User-Agent reach that host | when someone opens `/status` | keep the status page off (`STATUS_PAGE=0`, the default) |
 | 1.1.1.1, 8.8.8.8, 9.9.9.9 and the IPv6 addresses of the first two (Cloudflare, Google, Quad9) | nothing about your sites: a TCP connect on :443, plus a DNS lookup of `one.one.one.one`, `dns.google` and `dns.quad9.net` at the host's resolver | when a site gives no answer at all and no other site has answered in the last 2 min; then every minute until the network is back; once 2 min after a start | `NET_CANARIES=` (empty), or your own list there |
@@ -201,7 +201,7 @@ The project cannot be removed completely without this list.
 | The image `ghcr.io/morgunovtech/tofs_devops_bot` | GitHub → Packages | delete the package |
 | The external watchdog check (`SELF_HEARTBEAT_URL`) | healthchecks.io, or a heartbeat job of another bot | delete the check or the job |
 | Integration tokens: Google Search Console, Yandex.Webmaster, the Bing Webmaster API key (`BING_WEBMASTER_KEY`), Cloudflare (`CLOUDFLARE_API_TOKEN`: Zone → Zone → Read, Zone → Cache Purge, Account → Account Settings → Read, Account → Cloudflare Pages → Read, Zone → DNS → Read, Zone → Workers Routes → Read, Account → Workers Scripts → Read, Zone → Bot Management → Read), the CrUX key, a GitHub token | the consoles of those services | revoke each token; «🔌 Подключения» disconnects them in the bot |
-| Deploy hooks (`DEPLOY_HOOKS`) and the feedback widget on your pages | Cloudflare Pages, your site | delete the hook; remove the widget snippet |
+| Deploy hooks (`DEPLOY_HOOKS`) | Cloudflare Pages | delete the hook |
 | The SonarQube Cloud project `morgunovtech_Tofs_DevOps_bot` and its GitHub App installed on the repository (the «SonarCloud Code Analysis» check in pull requests) | sonarcloud.io; GitHub → Settings → Applications | delete the project; uninstall the app |
 | The GitHub Sponsors listing behind the «Sponsor» button (`.github/FUNDING.yml`) | github.com/sponsors/morgunovtech | unpublish the listing; delete the file |
 | The optional secret `DS_SYNC_TOKEN` (a fine-grained PAT: contents and pull requests write) for the weekly design-system sync PR | GitHub → Settings → Secrets | delete the secret; without it the workflow needs «Allow GitHub Actions to create and approve pull requests» |

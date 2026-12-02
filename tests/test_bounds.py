@@ -21,7 +21,7 @@ from utils.parse import parse_duration
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIELDS = ("links_check_interval_hours", "disk_alert_pct", "escalation_repeat_min", "retention_days",
           "check_interval_minutes", "morning_report_hour", "slow_response_ms", "timezone", "second_opinion",
-          "trust_proxy", "docker_socket", "heartbeat_jobs")
+          "docker_socket", "heartbeat_jobs")
 
 
 def _python(code: str, **env: str) -> subprocess.CompletedProcess:
@@ -50,11 +50,11 @@ def test_env_numbers_out_of_range_fall_back_with_a_warning():
 
 
 def test_env_words_and_paths_are_checked():
-    got, log = _config(TIMEZONE="/etc/localtime", SECOND_OPINION="", TRUST_PROXY="ture", DOCKER_SOCKET="",
+    got, log = _config(TIMEZONE="/etc/localtime", SECOND_OPINION="", AUTO_CLEANUP="ture", DOCKER_SOCKET="",
                        HEARTBEAT_JOBS="db/backup:60,:60,ok-job:60,Nightly_Full:1440,neg:-5")
     assert got["timezone"] == "Europe/Moscow"                       # not a crash at import
     assert got["second_opinion"] is False and "SECOND_OPINION is empty — treated as off" in log
-    assert got["trust_proxy"] is False and "Invalid TRUST_PROXY='ture'" in log
+    assert "Invalid AUTO_CLEANUP='ture'" in log
     assert got["docker_socket"] == "/var/run/docker.sock"
     assert got["heartbeat_jobs"] == {"ok-job": 60, "Nightly_Full": 1440}
 

@@ -153,7 +153,6 @@ from utils.urls import (
     site_label,
 )
 from web.status_page import public_label
-from web.webhook import send_feedback_summary
 
 logger = logging.getLogger(__name__)
 
@@ -3083,7 +3082,6 @@ def setup_scheduler() -> AsyncIOScheduler:
     job(lag.run, lambda: IntervalTrigger(hours=24, start_date=soon + timedelta(minutes=9), timezone=UTC),
         "deploy_lag", misfire_grace_time=3600)
     job(notifier.flush_queue, lambda: IntervalTrigger(minutes=10, timezone=UTC), "quiet_flush")
-    job(send_feedback_summary, lambda: IntervalTrigger(hours=1, timezone=UTC), "feedback_summary")
     if config.on_railway:
         # One reminder around day 25 of Railway's 30-day trial (services.railway).
         job(railway.remind_if_due, lambda: IntervalTrigger(hours=6, start_date=soon, timezone=UTC),

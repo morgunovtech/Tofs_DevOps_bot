@@ -211,14 +211,14 @@ async def build_items(probe: bool = True) -> list[Item]:
                       t("не отвечает на localhost:{webhook_port} — перезапусти бота, проверь WEBHOOK_PORT").format(webhook_port=config.webhook_port)))
     if public_urls.base_url().startswith("http://") and public_urls.is_public():
         items.append(Item("url", "warn", t("публичный адрес без TLS"),
-                          t("http:// — секрет heartbeat идёт открытым текстом, а виджет на https-сайтах браузер заблокирует. Нужен reverse proxy с TLS и адрес https://"),
+                          t("http:// — секрет heartbeat идёт открытым текстом. Нужен reverse proxy с TLS и адрес https://"),
                           (t("🌍 Как задать адрес"), "setup:url")))
     elif public_urls.is_public():
         src = t("из PUBLIC_BASE_URL") if config.public_base_url else t("домен Railway")
         items.append(Item("url", "ok", t("публичный адрес ({src})").format(src=src)))
     else:
         items.append(Item("url", "warn", t("публичный адрес"),
-                          t("не задан — ссылки для задач, виджета и статус-страницы будут с заглушкой {PLACEHOLDER_HOST}").format(PLACEHOLDER_HOST=public_urls.PLACEHOLDER_HOST),
+                          t("не задан — ссылки для задач и статус-страницы будут с заглушкой {PLACEHOLDER_HOST}").format(PLACEHOLDER_HOST=public_urls.PLACEHOLDER_HOST),
                           (t("🌍 Как задать адрес"), "setup:url")))
 
     n_sites = len(await get_all_sites())
@@ -230,12 +230,12 @@ async def build_items(probe: bool = True) -> list[Item]:
 
     if secrets.ignored_env():
         items.append(Item("secrets", "warn", t("ключи ссылок"),
-                          t("в окружении задан {items}, но я его не использую: он совпадает с публичным ключом виджета или был заменён кнопкой 🔑. Удали переменную из окружения — ссылки на карточках задач уже новые").format(items=', '.join(secrets.ignored_env()))))
+                          t("в окружении задан {items}, но я его не использую: он совпадает с ключом бывшего виджета обратной связи (тот был виден посетителям) или был заменён кнопкой 🔑. Удали переменную из окружения — ссылки на карточках задач уже новые").format(items=', '.join(secrets.ignored_env()))))
     elif secrets.webhook_secret() != secrets.heartbeat_secret():
         items.append(Item("secrets", "ok", t("ключи ссылок")))
     else:
         items.append(Item("secrets", "warn", t("ключи ссылок"),
-                          t("ключ ссылок для задач совпадает с публичным ключом виджета — любой посетитель сайта сможет выдавать молчащую задачу за живую"),
+                          t("ключ ссылок для задач совпадает с ключом бывшего виджета обратной связи — он был виден посетителям сайтов, и любой из них сможет выдавать молчащую задачу за живую"),
                           (t("🔑 Новый ключ ссылок для задач"), "setup:hb_regen")))
 
     if settings.status_page_enabled():
@@ -770,7 +770,7 @@ async def cb_guide_url(call: CallbackQuery):
     if config.on_railway:
         text = (t("🌍 Публичный адрес на Railway\n\n1. Открой сервис → <b>Settings → Networking → Generate Domain</b>, порт <b>{webhook_port}</b>.\n2. Railway передеплоит бота, и адрес подхватится сам — переменная PUBLIC_BASE_URL не нужна.\n3. Нажми «🔄 Проверить снова».").format(webhook_port=config.webhook_port))
     else:
-        text = (t("🌍 Публичный адрес\n\n1. Поставь перед ботом reverse proxy с TLS (Caddy, nginx или Cloudflare Tunnel) на 127.0.0.1:{webhook_port}. Голый проброс порта не подходит: секрет heartbeat пойдёт открытым текстом, а виджет на https-сайте браузер заблокирует.\n2. Пропиши в .env: <code>PUBLIC_BASE_URL=https://bot.example.com</code> и <code>TRUST_PROXY=1</code>.\n3. Перезапусти бота и нажми «🔄 Проверить снова».\n\nПошагово — README.ru.md, раздел «Публичный адрес на своём сервере».").format(webhook_port=config.webhook_port))
+        text = (t("🌍 Публичный адрес\n\n1. Поставь перед ботом reverse proxy с TLS (Caddy, nginx или Cloudflare Tunnel) на 127.0.0.1:{webhook_port}. Голый проброс порта не подходит: секрет heartbeat пойдёт открытым текстом.\n2. Пропиши в .env: <code>PUBLIC_BASE_URL=https://bot.example.com</code>.\n3. Перезапусти бота и нажми «🔄 Проверить снова».\n\nПошагово — README.ru.md, раздел «Публичный адрес на своём сервере».").format(webhook_port=config.webhook_port))
     await render(call, text, _guide_kb(recheck=True))
 
 

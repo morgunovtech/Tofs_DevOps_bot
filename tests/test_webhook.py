@@ -22,8 +22,8 @@ async def test_heartbeat_secrets(bot):
         assert (await c.get("/api/heartbeat/wrong/backup")).status == 403
         assert (await c.get(f"/api/heartbeat/{token}/backup")).status == 200
         assert "backup" in await get_heartbeats()
-        # The webhook secret is public (it is in every site's widget code):
-        # it must not keep a job alive.
+        # The webhook secret was public (it sat in the widget's code on
+        # every site until 3.15): it must not keep a job alive.
         assert (await c.get(f"/api/heartbeat/{SECRET}/backup2")).status == 403
         assert "backup2" not in await get_heartbeats()
         # Recovery announcement clears the alerted flag.
@@ -85,8 +85,9 @@ async def test_status_page_and_json_and_badge(bot, db):
         assert (await c.get(f"/status/badge/{sid}.svg")).status == 404
         assert (await c.get(f"/status/badge/{sid}")).status == 404
         assert (await c.get("/health")).status == 200
-        r = await c.get("/feedback-widget.js")
-        assert r.status == 200 and "DevOpsFeedback" in await r.text()
+        # The feedback widget is gone (3.15): its file and its endpoint answer 404/405.
+        assert (await c.get("/feedback-widget.js")).status == 404
+        assert (await c.post("/api/feedback", json={"message": "x"})).status in (404, 405)
         await settings.set_status_page(False)
 
 

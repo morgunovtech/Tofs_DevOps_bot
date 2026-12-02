@@ -32,7 +32,7 @@ from services.humanize import (
 )
 from utils.clock import now_local, to_local
 from utils.i18n import fmt_duration, plural, t
-from utils.text import clean, defang, esc, incident_start, one_line, parse_sqlite_utc
+from utils.text import esc, incident_start, parse_sqlite_utc
 from utils.urls import host_of, is_http_url, is_web_page, owned_domain, registrable_domain, site_label
 
 
@@ -523,18 +523,3 @@ def incident_line(inc: dict, label: str | None = None) -> str:
         label = owned_domain(host_of(inc["url"])) or label
     return humanize.incident_headline(inc["check_type"], inc.get("message"), label or site_label(inc["url"]),
                                       page=is_web_page(inc["url"], inc.get("http_method")))
-
-
-def format_feedback(site_url: str, page_url: str, message: str,
-                    feedback_id: int, ip_address: str, verified: bool = False) -> str:
-    """The visitor's words stay inside a quote; the lines around it are the
-    bot's (utils.text.one_line — the «📩» screen uses the same rule)."""
-    note = "" if verified else t(" (не подтверждено: так написал отправитель)")
-    # The site and page are the owner's own addresses and stay as they are;
-    # a link inside the visitor's words is defanged (hxxps://evil[.]example).
-    text = "\n".join(one_line(defang(line)) for line in clean(message).splitlines())
-    return (t("📩 Сообщение с сайта") + "\n"
-            + t("Сайт: {site}{note}").format(site=one_line(site_url), note=note) + "\n"
-            + t("Страница: {page}").format(page=one_line(page_url)) + "\n"
-            + t("Сообщение:") + f"\n<blockquote>{text}</blockquote>\n"
-            f"🆔 #{feedback_id} · 🌍 {one_line(ip_address)}")
