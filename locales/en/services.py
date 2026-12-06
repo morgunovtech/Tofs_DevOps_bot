@@ -552,6 +552,25 @@ STRINGS: dict[str, str] = {
     "токен не принят (HTTP {status})": "the token was rejected (HTTP {status})",
     "Вебмастер не ответил": "Webmaster did not answer",
     "Вебмастер не ответил ({err_text})": "Webmaster did not answer ({err_text})",
+    # ── services/billing.py ─────────────────────────────────────────────────
+    "каждый месяц": "every month",
+    "раз в 3 месяца": "every 3 months",
+    "раз в полгода": "every 6 months",
+    "раз в год": "every year",
+    "было {date}": "was {date}",
+    "✅ Оплачено": "✅ Paid",
+    "🟠 {name}: {when}, {date}, спишется {amount}": "🟠 {name}: {amount} will be charged {when}, {date}",
+    "🔴 {name}: сегодня спишется {amount}": "🔴 {name}: {amount} will be charged today",
+    "🔴 {name}: {date} должно было списаться {amount}": "🔴 {name}: {amount} was due to be charged {date}",
+    "Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.":
+        "If the balance is short, the hosting will block the server — and it will stop answering.",
+    "Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено».":
+        "Check the balance and top it up if needed. Already paid — tap «✅ Paid».",
+    "💳 Похоже на блокировку за неоплату: {date} за «{name}» должно было списаться {amount}. Проверь баланс{where}.":
+        "💳 Looks like a block for non-payment: {amount} for «{name}» was due {date}. Check the balance{where}.",
+    " в панели: <a href=\"{panel}\">{host}</a>": " in the panel: <a href=\"{panel}\">{host}</a>",
+    "✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}, {amount}.":
+        "✅ {name}: the charge of {was} is past and the server answers — I count it as paid. Next — {next}, {amount}.",
     # ── services/railway.py ─────────────────────────────────────────────────
     "💳 Тариф Railway — пробный период длится 30 дней с регистрации. Потом Railway переводит аккаунт на бесплатный план с $1 в месяц, а мне нужно около $2: я остановлюсь, и никто не напишет. Ещё через 30 дней Railway удалит диск с базой. Перейди на Hobby — $5 в месяц, нужна карта, которой можно платить за рубежом (российские не подойдут).":
         "💳 Railway plan — the trial lasts 30 days from sign-up. Then Railway moves the account to the free plan with $1 a month, and I need about $2: I will stop, and nobody will write. 30 days later Railway deletes the disk with the database. Move to Hobby — $5 a month; a card that can pay abroad is needed (Russian ones will not do).",

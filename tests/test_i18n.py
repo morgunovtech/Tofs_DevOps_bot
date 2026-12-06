@@ -32,6 +32,9 @@ from handlers import (
     start,
 )
 from handlers import (
+    billing as bill_screens,
+)
+from handlers import (
     heartbeats as hb_screens,
 )
 from handlers import (
@@ -75,6 +78,7 @@ from monitors.visitor_checker import VisitorsResult
 from reports import formatter, scheduler, weekly
 from services import (
     actions,
+    billing,
     github,
     heartbeats,
     humanize,
@@ -90,6 +94,7 @@ from services import (
 )
 from services import settings as settings_service
 from utils import i18n
+from utils.clock import now_local
 from utils.i18n import fmt_duration, plural, t
 from utils.text import clip, day_words, fmt_date
 
@@ -989,3 +994,50 @@ async def test_reach_alert_recovery_and_picker(bot, db):
     call = FakeCall("setup:au:tr")
     await setup_screens.cb_audience_pick(call)
     _calls_english(call)
+
+
+async def test_server_payments_in_english(bot, db):
+    """💳 Server payments: the screens, the form, the reminders, the renewal
+    line and the cause in the outage alert."""
+    sid = await db.activate_or_create_site("tcp://194.58.40.90:443")
+    state = FakeState()
+    call = FakeCall("bill:list")
+    await bill_screens.cb_list(call)
+    await bill_screens.cb_add(call, state)
+    _calls_english(call)
+    for handler, raw in ((bill_screens.msg_name, ""), (bill_screens.msg_name, "justhost VPN"),
+                         (bill_screens.msg_amount, "?"), (bill_screens.msg_amount, "¥62.60"),
+                         (bill_screens.msg_due, "?"), (bill_screens.msg_due, "6"),
+                         (bill_screens.msg_panel, "nope")):
+        msg = FakeMessage(raw)
+        if handler is bill_screens.msg_panel:
+            await bill_screens.cb_period(FakeCall("billf:per:3"), state)
+        await handler(msg, state)
+        for text, kb in zip(msg.texts, msg.markups, strict=True):
+            screen_english(text, kb)
+    call = FakeCall("billf:skip")
+    await bill_screens.cb_skip_panel(call, state)
+    (s,) = await billing.services()
+    for data, handler in ((f"bill:tog:{s.id}:{sid}", "cb_toggle"), (f"bill:show:{s.id}", "cb_show"),
+                          (f"bill:chk:{s.id}", "cb_checks"), (f"bill:paid:{s.id}", "cb_paid"),
+                          (f"bill:paid:{s.id}:a", "cb_paid"), (f"bill:del:{s.id}", "cb_del"), ("bill:list", "cb_list")):
+        await getattr(bill_screens, handler)(call := FakeCall(data))
+        _calls_english(call)
+    english_only(await bill_screens.summary())
+
+    s.panel, s.checks = "https://my.justhost.asia/", ["tcp://194.58.40.90:443"]
+    for days in (7, 3, 0, -2):
+        english_only(billing.reminder_text(s, s.due_date - timedelta(days=days)))
+        english_only(billing.when_words(s.due_date, s.due_date - timedelta(days=days)))
+    screen_english("", billing.reminder_kb(s))
+    english_only(billing.period_words(12))
+    s.due = billing.today().isoformat()
+    await billing.save(s)
+    await save_incident(sid, "availability", "Site down: Connection refused", "critical")
+    english_only(await billing.unpaid_line("tcp://194.58.40.90:443", None))
+    s.due = (billing.today() - timedelta(days=1)).isoformat()
+    await billing.save(s)
+    await db.resolve_incident(sid, "availability")
+    await db.save_check(sid, "availability", "ok")
+    await billing.run(now_local().replace(hour=23))
+    english_only(bot.sent[-1]["text"])

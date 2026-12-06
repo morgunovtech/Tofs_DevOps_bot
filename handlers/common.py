@@ -145,7 +145,7 @@ class DropInputOnNavigation(BaseMiddleware):
     the wizards of planned work and tasks, and the step buttons of the
     phrase form); a new button inside a step goes here. The pending
     restore file (handlers.sites) is kept without a state and is not touched."""
-    KEEP = ("fsm_cancel", "hbint:", "sskwf:")
+    KEEP = ("fsm_cancel", "hbint:", "sskwf:", "billf:")
 
     async def __call__(self, handler, event, data):
         state = data.get("state")

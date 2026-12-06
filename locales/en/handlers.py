@@ -1314,6 +1314,68 @@ STRINGS: dict[str, str] = {
     "Логин GitHub — латиница, цифры и дефис, до 39 символов.": "A GitHub login is Latin letters, digits and a hyphen, up to 39 characters.",
     "✅ Сохранено: {gh_state_line}": "✅ Saved: {gh_state_line}",
     "нет ответа": "no answer",
+    # ── handlers/billing.py: «💳 Оплата серверов» ───────────────────────────
+    "💳 Оплата серверов": "💳 Server payments",
+    "← Оплата серверов": "← Server payments",
+    "➕ Сервер или подписка": "➕ Server or subscription",
+    "Хостинг без API не скажет, что на балансе кончаются деньги, — сервер просто перестанет отвечать. "
+    "Запиши сюда, сколько и когда списывается: напомню 🟠 за 7 и 3 дня и 🔴 в день списания.":
+        "A hosting without an API will not say the balance is running out — the server simply stops answering. "
+        "Write down here how much is charged and when: I remind 🟠 7 and 3 days before and 🔴 on the day of the charge.",
+    "{icon} Следующее списание — {date} ({when}), {amount}, {period}.":
+        "{icon} Next charge — {date} ({when}), {amount}, {period}.",
+    "Панель: {host}": "Panel: {host}",
+    "Панель не задана.": "No panel set.",
+    "Проверки этого сервера: {labels}.": "Checks of this server: {labels}.",
+    "Если после даты списания перестанут отвечать все — назову в тревоге причину: похоже на неоплату. "
+    "Отвечают на следующий день после списания — сам сдвину дату на период вперёд.":
+        "If all of them stop answering after the charge date, the alert names the cause: looks like non-payment. "
+        "They answer the day after the charge — I move the date one period on myself.",
+    "Проверки сервера не выбраны: я не узнаю, что его заблокировали, и сам дату не сдвину — "
+    "после оплаты нажми «✅ Оплачено».":
+        "No checks of the server picked: I will not know it was blocked and will not move the date myself — "
+        "after paying, tap «✅ Paid».",
+    "✅ Оплачено — следующее {date}": "✅ Paid — next {date}",
+    "🔗 Проверки сервера": "🔗 Server checks",
+    "Такой записи больше нет": "That entry is gone",
+    "Такого сайта больше нет": "That site is gone",
+    "Следующее списание — {date}": "Next charge — {date}",
+    "✅ {name}: записал оплату. Следующее списание — {date}, {amount}.":
+        "✅ {name}: payment noted. Next charge — {date}, {amount}.",
+    "🗑 Убрать «{name}»? Напоминаний об оплате больше не будет.":
+        "🗑 Remove «{name}»? There will be no more payment reminders.",
+    "🔗 Проверки сервера «{name}»\n\nВыбери, что работает на этом сервере, — например, его порты tcp://. Если "
+    "после даты списания перестанут отвечать все, в тревоге будет причина: похоже на неоплату. Отвечают на "
+    "следующий день после списания — сам сдвину дату на период вперёд.":
+        "🔗 Checks of the server «{name}»\n\nPick what runs on this server — its tcp:// ports, for example. If all "
+        "of them stop answering after the charge date, the alert will name the cause: looks like non-payment. They "
+        "answer the day after the charge — I move the date one period on myself.",
+    "Пока выбирать не из чего: добавь сервер в сайты — например, tcp://адрес:порт.":
+        "Nothing to pick yet: add the server to the sites — tcp://address:port, for example.",
+    "💳 Сервер или подписка\n\n{intro}\n\nКак назвать? Например: <code>justhost VPN</code>.":
+        "💳 Server or subscription\n\n{intro}\n\nWhat to call it? For example: <code>justhost VPN</code>.",
+    "Нужно название до {n} символов. Попробуй ещё раз:": "A name of up to {n} characters is needed. Try again:",
+    "Сколько списывается? С валютой, как в счёте: <code>¥62.60</code>, <code>$5</code>, <code>450 ₽</code>.":
+        "How much is charged? With the currency, as on the invoice: <code>¥62.60</code>, <code>$5</code>, "
+        "<code>450 ₽</code>.",
+    "Нужна сумма с цифрами, до {n} символов. Например: <code>¥62.60</code>.":
+        "A sum with digits, up to {n} characters, is needed. For example: <code>¥62.60</code>.",
+    "Когда следующее списание? Дата — <code>06.01.2027</code> — или день месяца — <code>6</code>.":
+        "When is the next charge? A date — <code>06.01.2027</code> (day.month.year) — or a day of the month — "
+        "<code>6</code>.",
+    "Не понял дату. Нужна дата не в прошлом и не дальше года: <code>06.01.2027</code> или день месяца — <code>6</code>.":
+        "I did not get the date. It must not be in the past or more than a year away: <code>06.01.2027</code> "
+        "(day.month.year) or a day of the month — <code>6</code>.",
+    "Как часто списывается?": "How often is it charged?",
+    "Где пополняется баланс? Пришли адрес панели хостинга — <code>https://…</code> — я поставлю на него кнопку в "
+    "напоминаниях.":
+        "Where is the balance topped up? Send the address of the hosting panel — <code>https://…</code> — I will put "
+        "a button to it in the reminders.",
+    "Без ссылки": "No link",
+    "Нужен адрес, который начинается с https://. Или нажми «Без ссылки».":
+        "An address starting with https:// is needed. Or tap «No link».",
+    "Шаги прервались — начни заново.": "The steps were interrupted — start over.",
+    "✅ Записал «{name}».": "✅ Saved «{name}».",
     # ── handlers/settings.py: the hub, «🔕 Тишина», «💾 Копия базы» ───────────
     "молчу до {mute}": "muted until {mute}",
     "тихие часы {hours}": "quiet hours {hours}",
@@ -1323,8 +1385,8 @@ STRINGS: dict[str, str] = {
     "автодействия остановлены": "auto-actions are stopped",
     "сводка {morning_hour}:00 · будить: {ring}": "digest at {morning_hour}:00 · ring for: {ring}",
     " · по воскресеньям в личку": " · on Sundays in a private message",
-    "⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}":
-        "⚙️ Settings\n\n🔔 When to write — {write}\n🔕 Silence — {silence}\n👥 Helpers — {helpers_now}\n🔌 Connections — {connections}\n🌍 For visitors — {visitors}\n💾 Database copy — {backup}\n🕐 Time zone — {timezone}, now {time}\n🛠 Fine settings — {tune}",
+    "⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}\n💳 Оплата серверов — {billing}":
+        "⚙️ Settings\n\n🔔 When to write — {write}\n🔕 Silence — {silence}\n👥 Helpers — {helpers_now}\n🔌 Connections — {connections}\n🌍 For visitors — {visitors}\n💾 Database copy — {backup}\n🕐 Time zone — {timezone}, now {time}\n🛠 Fine settings — {tune}\n💳 Server payments — {billing}",
     "🔕 Тишина": "🔕 Silence",
     "💾 Копия базы": "💾 Database copy",
     "🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась.\n🔔 Будить: {words5}.":

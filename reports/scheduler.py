@@ -93,6 +93,7 @@ from reports.formatter import (
 from reports.weekly import build_weekly_report
 from services import (
     automation,
+    billing,
     bing,
     causes,
     cf_audit,
@@ -624,7 +625,7 @@ async def _send_availability_alert(r, site: dict):
                  interval_min=_interval_min(site), since=since)
     second = integrations.second_opinion_enabled() and repeatable(site)
     # The owner's text only: what changed on Cloudflare is not the helpers' business.
-    msg = format_availability_alert(r, second, **dials, nearby=await causes.near(r.url, since))
+    msg = format_availability_alert(r, second, **dials, nearby=await causes.likely(r.url, since))
     kb = alert_actions_keyboard(r.url, r.site_id, r.incident_id, hosting=r.hosting, api=r.api)
     # The helpers' copy names the site the public way: no path (a token may
     # live there), no port, no internal address.
@@ -775,6 +776,11 @@ async def _group_down(known: list[int], fresh: list, group: dict | None) -> bool
         return False
     redeploys = [line for line in group.get("redeploys", []) if isinstance(line, str)] if group else []
     text, helper_text = _group_down_texts(down, redeploys)
+    # The server of some of them was due for payment: the owner's text says so.
+    with _isolated("Alert worker: payment of the servers of a group"):
+        unpaid = {await billing.unpaid_line(inc["url"], incident_start(inc)) for inc in down} - {None}
+        if unpaid:
+            text = clip(text + "\n\n" + "\n".join(sorted(unpaid)))
     gid = group["gid"] if group else ids[0]
     kb = group_keyboard(gid)
     if group:
@@ -3094,6 +3100,8 @@ def setup_scheduler() -> AsyncIOScheduler:
     job(lag.run, lambda: IntervalTrigger(hours=24, start_date=soon + timedelta(minutes=9), timezone=UTC),
         "deploy_lag", misfire_grace_time=3600)
     job(notifier.flush_queue, lambda: IntervalTrigger(minutes=10, timezone=UTC), "quiet_flush")
+    # Paid servers: 🟠 7 and 3 days before the charge, 🔴 on the day, the renewal (services.billing).
+    job(billing.run, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC), "billing")
     if config.on_railway:
         # One reminder around day 25 of Railway's 30-day trial (services.railway).
         job(railway.remind_if_due, lambda: IntervalTrigger(hours=6, start_date=soon, timezone=UTC),
