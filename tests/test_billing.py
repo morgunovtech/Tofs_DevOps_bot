@@ -1,0 +1,271 @@
+"""💳 Оплата серверов: a hosting without an API blocked the owner's VPS for
+non-payment (December 2026) and the alert said only «не отвечает». The
+ladder of reminders, the renewal by the server's own checks, the cause in
+the outage alert, the chat form, and the Sunday copy."""
+
+import json
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
+
+from conftest import FakeCall, FakeMessage, FakeState, buttons
+
+from db.database import save_check, save_incident, shareable_copy
+from handlers import billing as screens
+from handlers import settings as settings_screen
+from monitors.base import AvailabilityResult
+from monitors.ladder import step_to_say
+from reports.formatter import format_availability_alert
+from services import billing, causes, settings
+from services.billing import STEPS
+from utils.clock import local_tz
+
+VPN = ["tcp://194.58.40.90:443", "tcp://194.58.40.90:2053"]
+
+
+def _at(day: date, hour: int = 12) -> datetime:
+    return datetime(day.year, day.month, day.day, hour, tzinfo=local_tz())
+
+
+async def _vpn(db, due: date, checks=VPN, panel="https://my.justhost.asia/") -> billing.Service:
+    ids = [await db.activate_or_create_site(url) for url in checks]
+    s = await billing.add("justhost VPN", "¥62.60", due, due.day, 1, panel)
+    s.checks = list(checks)
+    await billing.save(s)
+    return s, ids
+
+
+async def _up(ids):
+    for sid in ids:
+        await save_check(sid, "availability", "ok")
+
+
+async def _down(ids):
+    for sid in ids:
+        await save_check(sid, "availability", "error", details="Connection refused")
+        await save_incident(sid, "availability", "Site down: Connection refused", "critical")
+
+
+# ── Dates ────────────────────────────────────────────────────────────────────
+
+def test_dates_the_owner_types():
+    today = date(2026, 12, 7)
+    assert billing.parse_due("06.01.2027", today) == (date(2027, 1, 6), 6)
+    assert billing.parse_due("2027-01-06", today) == (date(2027, 1, 6), 6)
+    assert billing.parse_due("6.1", today) == (date(2027, 1, 6), 6)          # past this year → next year
+    assert billing.parse_due("6", today) == (date(2027, 1, 6), 6)            # the 6th is past → next month
+    assert billing.parse_due("7", today) == (date(2026, 12, 7), 7)           # today counts
+    assert billing.parse_due("31", date(2027, 2, 1)) == (date(2027, 2, 28), 28)
+    for bad in ("", "завтра", "32", "31.02.2027", "06.12.2026", "06.01.2029", "1.2.3.4"):
+        assert billing.parse_due(bad, today) is None, bad
+
+
+def test_a_period_keeps_the_day_of_the_month():
+    assert billing.shift(date(2027, 1, 6), 6, 1) == date(2027, 2, 6)
+    assert billing.shift(date(2026, 12, 6), 6, 1) == date(2027, 1, 6)
+    assert billing.shift(date(2027, 1, 31), 31, 1) == date(2027, 2, 28)
+    assert billing.shift(date(2027, 2, 28), 31, 1) == date(2027, 3, 31)       # back to the 31st
+    assert billing.shift(date(2027, 1, 6), 6, 12) == date(2028, 1, 6)
+
+
+def test_the_sum_and_the_panel():
+    assert billing.parse_amount("  ¥62.60 ") == "¥62.60"
+    assert billing.parse_amount("сколько-то") is None and billing.parse_amount("9" * 30) is None
+    assert billing.valid_panel("https://my.justhost.asia/") == "https://my.justhost.asia/"
+    for bad in ("http://my.justhost.asia/", "my.justhost.asia", "https://", "https://a b"):
+        assert billing.valid_panel(bad) is None, bad
+
+
+# ── The ladder ───────────────────────────────────────────────────────────────
+
+def test_the_ladder_says_each_step_once():
+    assert step_to_say(30, None, STEPS) is None
+    assert step_to_say(7, None, STEPS) == 7
+    assert step_to_say(5, 7, STEPS) is None
+    assert step_to_say(3, 7, STEPS) == 3
+    assert step_to_say(1, 3, STEPS) is None
+    assert step_to_say(0, 3, STEPS) == 0
+    assert step_to_say(-4, 0, STEPS) is None
+    assert step_to_say(2, None, STEPS) == 3          # added two days before: the nearest step, once
+
+
+async def test_seven_and_three_days_quietly_the_day_itself_rings(bot, db):
+    due = date(2027, 1, 6)
+    s, _ = await _vpn(db, due)
+    await billing.run(_at(due - timedelta(days=8)))
+    assert bot.sent == []
+    await billing.run(_at(due - timedelta(days=7), hour=settings.morning_hour() - 1))
+    assert bot.sent == []                                     # not before the morning report
+    await billing.run(_at(due - timedelta(days=7)))
+    first = bot.sent[-1]
+    assert first["text"].startswith("🟠 justhost VPN: через 7 дн., 6 янв, спишется ¥62.60") and first["silent"]
+    assert buttons(first["reply_markup"]) == ["↗️ my.justhost.asia", "✅ Оплачено"]
+    assert first["reply_markup"].inline_keyboard[0][0].url == "https://my.justhost.asia/"
+    await billing.run(_at(due - timedelta(days=6)))
+    await billing.run(_at(due - timedelta(days=7), hour=23))
+    assert len(bot.sent) == 1                                 # once per step
+    await billing.run(_at(due - timedelta(days=3)))
+    assert bot.sent[-1]["text"].startswith("🟠 justhost VPN: через 3 дн.") and len(bot.sent) == 2
+    await billing.run(_at(due))
+    day = bot.sent[-1]
+    assert day["text"].startswith("🔴 justhost VPN: сегодня спишется ¥62.60") and day["silent"] is False
+    assert "заблокирует сервер" in day["text"] and len(bot.sent) == 3
+    await billing.run(_at(due, hour=20))
+    assert len(bot.sent) == 3
+    assert (await billing.get(s.id)).said == 0
+
+
+# ── The renewal ──────────────────────────────────────────────────────────────
+
+async def test_the_day_after_the_charge_a_live_server_means_paid(bot, db):
+    due = date(2027, 1, 6)
+    s, ids = await _vpn(db, due)
+    s.said = 0
+    await billing.save(s)
+    await _up(ids)
+    await billing.run(_at(due))                                    # the day itself: not yet
+    assert (await billing.get(s.id)).due == "2027-01-06"
+    await billing.run(_at(due + timedelta(days=1)))
+    moved = await billing.get(s.id)
+    assert moved.due == "2027-02-06" and moved.said is None
+    assert bot.sent[-1]["text"] == ("✅ justhost VPN: списание 6 янв прошло, сервер отвечает — считаю, что оплачено. "
+                                    "Следующее — 6 фев 2027, ¥62.60.")
+    await billing.run(_at(due + timedelta(days=1), hour=20))
+    assert len(bot.sent) == 1                                      # one line
+
+
+async def test_a_dark_server_or_none_tied_keeps_the_date(bot, db):
+    due = date(2027, 1, 6)
+    s, ids = await _vpn(db, due)
+    await _up(ids[:1])
+    await _down(ids[1:])
+    await billing.run(_at(due + timedelta(days=2)))
+    assert (await billing.get(s.id)).due == "2027-01-06"           # one port is down: not renewed
+    bare = await billing.add("VPS без проверок", "$5", due, due.day, 1, None)
+    await billing.run(_at(due + timedelta(days=2)))
+    assert (await billing.get(bare.id)).due == "2027-01-06"        # nothing to tell by
+
+
+async def test_paid_by_the_owner_moves_past_today(db):
+    s = await billing.add("VPS", "$5", date(2027, 1, 6), 6, 1, None)
+    assert (await billing.mark_paid(s, date(2027, 1, 2))).due == "2027-02-06"
+    s = await billing.add("VPS", "$5", date(2027, 1, 6), 6, 1, None)
+    assert (await billing.mark_paid(s, date(2027, 3, 10))).due == "2027-04-06"
+
+
+# ── The cause in the outage alert ────────────────────────────────────────────
+
+async def test_the_cause_only_once_the_date_has_come_and_the_whole_server_is_down(bot, db):
+    today = billing.today()
+    s, ids = await _vpn(db, today + timedelta(days=1))
+    await _down(ids)
+    since = datetime.now(UTC) - timedelta(minutes=5)
+    assert await billing.unpaid_line(VPN[0], since) is None        # the date has not come
+    s.due = today.isoformat()
+    await billing.save(s)
+    words = await billing.unpaid_line(VPN[0], since)
+    assert words.startswith("💳 Похоже на блокировку за неоплату:") and "«justhost VPN»" in words
+    assert "¥62.60" in words and '<a href="https://my.justhost.asia/">my.justhost.asia</a>' in words
+    assert await causes.likely(VPN[0], since) == words             # Cloudflare is not connected
+    assert await billing.unpaid_line("tcp://10.0.0.9:22", since) is None   # not tied to it
+
+    s.due = (today - timedelta(days=3)).isoformat()
+    await billing.save(s)
+    assert await billing.unpaid_line(VPN[1], since) is not None    # past the date — still the cause
+    await save_check(ids[1], "availability", "ok")                 # the other port answers after the fall
+    await db.resolve_incident(ids[1], "availability")
+    assert await billing.unpaid_line(VPN[0], since) is None        # not the whole server: not the bill
+
+
+async def test_a_lone_tied_check_not_yet_rechecked_does_not_hide_the_cause(bot, db):
+    """The checks of one interval are spread over its minutes: the other
+    port's last «ok» from before the fall says nothing about now."""
+    s, ids = await _vpn(db, billing.today())
+    await _up(ids[1:])
+    assert await billing.unpaid_line(VPN[0], datetime.now(UTC) + timedelta(minutes=1)) is not None
+
+
+async def test_the_alert_says_it_on_a_line_of_its_own(bot, db):
+    s, ids = await _vpn(db, billing.today(), panel=None)
+    await _down(ids)
+    r = AvailabilityResult(url=VPN[0], site_id=ids[0], status="error", error="Connection refused")
+    text = format_availability_alert(r, False, nearby=await causes.likely(VPN[0], None))
+    assert text.startswith("🔴 194.58.40.90:443 не отвечает")
+    assert "\n💳 Похоже на блокировку за неоплату:" in text
+    assert "Проверь баланс." in text                               # no panel — no link
+
+
+# ── The chat ─────────────────────────────────────────────────────────────────
+
+async def test_the_form_from_name_to_the_checks(bot, db):
+    await db.activate_or_create_site(VPN[0])
+    state = FakeState()
+    call = FakeCall("bill:add")
+    await screens.cb_add(call, state)
+    assert "Как назвать?" in call.message.texts[-1]
+    for handler, raw in ((screens.msg_name, "justhost VPN"), (screens.msg_amount, "¥62.60")):
+        await handler(FakeMessage(raw), state)
+    bad = FakeMessage("вчера")
+    await screens.msg_due(bad, state)
+    assert bad.texts[-1].startswith("Не понял дату")
+    msg = FakeMessage((billing.today() + timedelta(days=30)).strftime("%d.%m.%Y"))
+    await screens.msg_due(msg, state)
+    assert buttons(msg.reply_markup)[:4] == ["каждый месяц", "раз в 3 месяца", "раз в полгода", "раз в год"]
+    await screens.cb_period(FakeCall("billf:per:1"), state)
+    wrong = FakeMessage("http://my.justhost.asia")
+    await screens.msg_panel(wrong, state)
+    assert wrong.texts[-1].startswith("Нужен адрес")
+    done = FakeMessage("https://my.justhost.asia/")
+    await screens.msg_panel(done, state)
+    assert state.state is None and done.texts[-1].startswith("✅ Записал «justhost VPN».")
+    assert buttons(done.reply_markup) == ["194.58.40.90:443", "Готово"]
+
+    (s,) = await billing.services()
+    assert (s.name, s.amount, s.months, s.panel) == ("justhost VPN", "¥62.60", 1, "https://my.justhost.asia/")
+    site_id = done.reply_markup.inline_keyboard[0][0].callback_data.split(":")[3]
+    call = FakeCall(f"bill:tog:{s.id}:{site_id}")
+    await screens.cb_toggle(call)
+    assert (await billing.get(s.id)).checks == [VPN[0]] and buttons(call.message.reply_markup)[0] == "✅ 194.58.40.90:443"
+
+    call = FakeCall(f"bill:show:{s.id}")
+    await screens.cb_show(call)
+    text = call.message.texts[-1]
+    assert "через 30 дн." in text and "¥62.60, каждый месяц" in text and "Проверки этого сервера: 194.58.40.90:443" in text
+    assert buttons(call.message.reply_markup)[0] == "↗️ my.justhost.asia"
+
+
+async def test_paid_from_the_reminder_answers_in_its_place(bot, db):
+    s = await billing.add("VPS", "$5", billing.today() + timedelta(days=3), 6, 1, None)
+    call = FakeCall(f"bill:paid:{s.id}:a")
+    await screens.cb_paid(call)
+    moved = await billing.get(s.id)
+    assert moved.due_date > billing.today() + timedelta(days=3)
+    assert call.message.texts[-1].startswith("✅ VPS: записал оплату. Следующее списание —")
+    call = FakeCall(f"bill:paid:{s.id}")
+    await screens.cb_paid(call)
+    assert call.message.texts[-1].startswith("💳 VPS")             # from the card — the card
+
+
+async def test_removal_asks_first_and_settings_show_the_nearest(bot, db):
+    s = await billing.add("justhost VPN", "¥62.60", date(2027, 1, 6), 6, 1, None)
+    assert "💳 Оплата серверов — justhost VPN — 6 янв" in await settings_screen.hub_text()
+    call = FakeCall(f"bill:del:{s.id}")
+    await screens.cb_del(call)
+    assert call.message.texts[-1].startswith("🗑 Убрать «justhost VPN»?") and await billing.get(s.id)
+    await screens.cb_rm(FakeCall(f"bill:rm:{s.id}"))
+    assert await billing.get(s.id) is None
+    assert "💳 Оплата серверов — нет" in await settings_screen.hub_text()
+    gone = FakeCall(f"bill:show:{s.id}")
+    await screens.cb_show(gone)
+    assert gone.answers == ["Такой записи больше нет"]
+
+
+async def test_the_sunday_copy_keeps_the_services(db, tmp_path):
+    await billing.add("justhost VPN", "¥62.60", date(2027, 1, 6), 6, 1, "https://my.justhost.asia/")
+    dest = str(tmp_path / "share.db")
+    await shareable_copy(dest)
+    con = sqlite3.connect(dest)
+    try:
+        (raw,) = con.execute("SELECT value FROM bot_state WHERE key = 'billing:1'").fetchone()
+    finally:
+        con.close()
+    assert json.loads(raw)["due"] == "2027-01-06"

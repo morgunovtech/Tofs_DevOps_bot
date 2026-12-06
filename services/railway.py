@@ -11,15 +11,17 @@ the one failure a monitor must never have.
 
 The bot cannot read the plan, so it asks: once among the first-site steps,
 once more around day 25 after the owner claimed it, and never again after
-«✅ Уже на Hobby». The same line sits in «🔌 Подключения»."""
+«✅ Уже на Hobby». The same line sits in «🔌 Подключения». A one-time
+question, not a charge that repeats: the paid servers with a monthly date
+are services.billing, whose reminder buttons (pay_row) this one shares."""
 
 from datetime import datetime
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup
 
 from config import config
 from db.database import get_state, set_state
-from services import notifier
+from services import billing, notifier
 from services.notifier import Priority
 from utils.clock import utcnow
 from utils.i18n import t
@@ -49,9 +51,8 @@ GUIDE = ("💳 Тариф Railway\n\n"
 
 
 def keyboard(paid_cb: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=t("💳 Тарифы Railway"), url=PRICING_URL),
-        InlineKeyboardButton(text=t("✅ Уже на Hobby"), callback_data=paid_cb)]])
+    return InlineKeyboardMarkup(inline_keyboard=[billing.pay_row(PRICING_URL, t("💳 Тарифы Railway"),
+                                                                 t("✅ Уже на Hobby"), paid_cb)])
 
 
 def reminder_text(days_left: int) -> str:

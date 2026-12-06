@@ -1,6 +1,7 @@
 """Incident bookkeeping shared by monitors: the alert ladder of SSL and
 domain expiry (notify once per threshold crossing, 14 → 7 → 3 → 1 → 0
-days, never daily about the same band) and the plain open / keep / close
+days, never daily about the same band; step_to_say is the same rule for a
+date without an incident — a payment, services.billing) and the plain open / keep / close
 of mail and security findings — where a finding the owner has not heard
 of yet, inside an incident already open, is said again (told_before,
 told_after, apply_findings)."""
@@ -22,6 +23,14 @@ def current_threshold(days_left: int, thresholds: list[int]) -> int | None:
         if days_left <= t:
             return t
     return None
+
+
+def step_to_say(days_left: int, last: int | None, thresholds: list[int]) -> int | None:
+    """The step to say now — the first one crossed, or one lower than the
+    step already said — else None. Below the bottom (days_left < 0) is the
+    bottom. For a ladder without an incident behind it (services.billing)."""
+    current = current_threshold(days_left, thresholds)
+    return current if current is not None and (last is None or current < last) else None
 
 
 async def apply_ladder(result: CheckResult, check_type: str,

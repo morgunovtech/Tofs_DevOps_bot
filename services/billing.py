@@ -1,0 +1,307 @@
+"""Paid servers and subscriptions whose balance the bot cannot read. A
+hosting panel without an API (justhost, December 2026) blocks a VPS when
+the monthly charge finds too little on the balance — and the outage alert
+said only «не открывается». The owner tells the bot in the chat what is
+paid, how much and when the next charge is (handlers.billing); the bot
+reminds on the ladder of monitors.ladder — 🟠 quietly 7 and 3 days before,
+🔴 on the day — and, once the date has come and every check tied to the
+server stopped answering, names «похоже на блокировку за неоплату» in the
+outage alert (services.causes).
+
+A day after the charge, when every tied check answers, the period counts
+as renewed: the date moves one period forward by itself and one line says
+so. Without tied checks the bot cannot tell — «✅ Оплачено» moves it.
+
+Nothing is said before the morning-report hour: the 🔴 of the day must not
+ring at midnight. State: bot_state «billing:<n>», one JSON per service — in
+the nightly copy and the Sunday file (a name, a sum, a date and the panel's
+address; no secret). Railway's own trial is a one-time question with its
+own words (services.railway); it shares the reminder's buttons (pay_row)."""
+
+import calendar
+import json
+import logging
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from db.database import (
+    get_all_sites,
+    get_last_check,
+    get_open_incident,
+    get_state,
+    get_states_like,
+    set_state,
+)
+from monitors.ladder import step_to_say
+from services import notifier, settings
+from services.notifier import Priority
+from utils.clock import now_local
+from utils.i18n import t
+from utils.text import day_words, esc, parse_sqlite_utc
+from utils.urls import host_of, site_label
+
+logger = logging.getLogger(__name__)
+
+PREFIX = "billing:"
+STEPS = [0, 3, 7]            # the ladder: days before the charge
+MAX_SERVICES = 10
+MAX_NAME = 40
+MAX_AMOUNT = 24
+PERIODS = {1: "каждый месяц", 3: "раз в 3 месяца", 6: "раз в полгода", 12: "раз в год"}
+AHEAD_DAYS = 400             # a date further than this is a typo
+
+
+@dataclass
+class Service:
+    id: int
+    name: str
+    amount: str                     # as the owner typed it: «¥62.60»
+    due: str                        # the next charge, ISO date in the owner's zone
+    day: int                        # the day of the month it falls on (31 → the month's last)
+    months: int = 1
+    panel: str | None = None        # https:// only
+    checks: list[str] = field(default_factory=list)   # addresses of the sites of this server
+    said: int | None = None         # the ladder step already said for this date
+
+    @property
+    def due_date(self) -> date:
+        return date.fromisoformat(self.due)
+
+
+def today() -> date:
+    return now_local().date()
+
+
+def _on_day(year: int, month: int, day: int) -> date:
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+def shift(due: date, day: int, months: int) -> date:
+    """The charge `months` later on the same day of the month (31 → 28 Feb → 31 Mar)."""
+    index = due.month - 1 + months
+    return _on_day(due.year + index // 12, index % 12 + 1, day)
+
+
+_DATE = re.compile(r"(\d{1,2})(?:[./-](\d{1,2})(?:[./-](\d{4}|\d{2}))?)?")
+
+
+def parse_due(raw: str, now: date) -> tuple[date, int] | None:
+    """(the next charge, its day of the month) from «06.01.2027», «6.1»,
+    «2027-01-06» or a bare day of the month «6» — the next such day. None
+    for anything else, a past date or one more than AHEAD_DAYS away."""
+    raw = (raw or "").strip()
+    try:
+        found = date.fromisoformat(raw)
+    except ValueError:
+        m = _DATE.fullmatch(raw)
+        if not m:
+            return None
+        day, month, year = int(m[1]), m[2] and int(m[2]), m[3] and int(m[3])
+        try:
+            if not month:
+                if not 1 <= day <= 31:
+                    return None
+                found = _on_day(now.year, now.month, day)
+                found = found if found >= now else shift(found, day, 1)
+            elif not year:
+                found = date(now.year, month, day)
+                found = found if found >= now else date(now.year + 1, month, day)
+            else:
+                found = date(year + 2000 if year < 100 else year, month, day)
+        except ValueError:
+            return None
+    if not now <= found <= now + timedelta(days=AHEAD_DAYS):
+        return None
+    return found, found.day
+
+
+def parse_amount(raw: str) -> str | None:
+    """The sum with its currency, as typed — something with a digit in it."""
+    raw = " ".join((raw or "").split())
+    return raw if raw and len(raw) <= MAX_AMOUNT and any(c.isdigit() for c in raw) else None
+
+
+def valid_panel(raw: str) -> str | None:
+    raw = (raw or "").strip()
+    return raw if raw.startswith("https://") and host_of(raw) and len(raw) <= 300 and " " not in raw else None
+
+
+# ── Storage ──────────────────────────────────────────────────────────────────
+
+def _load(raw: str | None) -> Service | None:
+    try:
+        data = json.loads(raw or "")
+        s = Service(**{k: data[k] for k in Service.__dataclass_fields__ if k in data})
+        date.fromisoformat(s.due)       # a date that does not parse is a broken row
+    except (ValueError, TypeError, KeyError):
+        return None
+    return s
+
+
+async def services() -> list[Service]:
+    found = [_load(v) for v in (await get_states_like(PREFIX)).values()]
+    return sorted((s for s in found if s), key=lambda s: (s.due, s.id))
+
+
+async def get(sid: int) -> Service | None:
+    return _load(await get_state(f"{PREFIX}{sid}"))
+
+
+async def save(s: Service):
+    await set_state(f"{PREFIX}{s.id}", json.dumps(asdict(s), ensure_ascii=False))
+
+
+async def remove(sid: int):
+    await set_state(f"{PREFIX}{sid}", None)
+
+
+async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None) -> Service:
+    known = await services()
+    s = Service(id=max((x.id for x in known), default=0) + 1, name=name, amount=amount, due=due.isoformat(),
+                day=day, months=months, panel=panel)
+    await save(s)
+    return s
+
+
+async def mark_paid(s: Service, now: date | None = None) -> Service:
+    """«✅ Оплачено»: the next charge, one period on — and past today."""
+    now = now or today()
+    due = shift(s.due_date, s.day, s.months)
+    while due < now:
+        due = shift(due, s.day, s.months)
+    s.due, s.said = due.isoformat(), None
+    await save(s)
+    return s
+
+
+# ── Words ────────────────────────────────────────────────────────────────────
+
+def period_words(months: int) -> str:
+    return t(PERIODS.get(months, "каждый месяц"))
+
+
+def when_words(due: date, now: date) -> str:
+    days = (due - now).days
+    if days < 0:
+        return t("было {date}").format(date=day_words(due))
+    if days == 0:
+        return t("сегодня")
+    return t("завтра") if days == 1 else t("через {days} дн.").format(days=days)
+
+
+def icon(s: Service, now: date) -> str:
+    days = (s.due_date - now).days
+    return "🔴" if days <= 0 else "🟠" if days <= STEPS[-1] else "✅"
+
+
+def line(s: Service, now: date) -> str:
+    """«✅ justhost VPN — 6 янв 2027, ¥62.60»"""
+    return f"{icon(s, now)} {esc(s.name)} — {day_words(s.due_date, year=True)}, {esc(s.amount)}"
+
+
+def pay_row(panel: str | None, panel_label: str, paid_text: str, paid_cb: str) -> list[InlineKeyboardButton]:
+    """Where to pay, and «it is paid» — the buttons of every payment reminder."""
+    row = [InlineKeyboardButton(text=panel_label, url=panel)] if panel else []
+    return [*row, InlineKeyboardButton(text=paid_text, callback_data=paid_cb)]
+
+
+def reminder_kb(s: Service) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[pay_row(
+        s.panel, f"↗️ {host_of(s.panel)}" if s.panel else "", t("✅ Оплачено"), f"bill:paid:{s.id}:a")])
+
+
+def reminder_text(s: Service, now: date) -> str:
+    days = (s.due_date - now).days
+    if days > 0:
+        head = t("🟠 {name}: {when}, {date}, спишется {amount}").format(
+            name=esc(s.name), when=when_words(s.due_date, now), date=day_words(s.due_date), amount=esc(s.amount))
+    elif days == 0:
+        head = t("🔴 {name}: сегодня спишется {amount}").format(name=esc(s.name), amount=esc(s.amount))
+    else:
+        head = t("🔴 {name}: {date} должно было списаться {amount}").format(
+            name=esc(s.name), date=day_words(s.due_date), amount=esc(s.amount))
+    return (head + "\n" + t("Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.")
+            + "\n" + t("Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено»."))
+
+
+# ── The tied checks ──────────────────────────────────────────────────────────
+
+async def _tied(s: Service) -> dict[str, int]:
+    """url → site id of the active sites tied to s."""
+    active = {site["url"]: site["id"] for site in await get_all_sites()}
+    return {url: active[url] for url in s.checks if url in active}
+
+
+async def _answers(site_id: int, after: datetime | None = None) -> bool:
+    """The last availability verdict is «answers» (and came after `after`)."""
+    last = await get_last_check(site_id, "availability")
+    if not last or last["status"] != "ok" or await get_open_incident(site_id, "availability"):
+        return False
+    at = parse_sqlite_utc(last.get("checked_at"))
+    return after is None or (at is not None and at >= after)
+
+
+async def unpaid_line(url: str, since: datetime | None) -> str | None:
+    """«💳 Похоже на блокировку за неоплату…» for the outage alert of url —
+    when url is tied to a service whose charge was today or earlier and no
+    other check of that server has answered since url went down. None
+    otherwise: before the date it is not the cause."""
+    now = today()
+    for s in await services():
+        tied = await _tied(s)
+        if url not in tied or s.due_date > now:
+            continue
+        if any([await _answers(sid, since) for u, sid in tied.items() if u != url]):
+            continue
+        where = (t(" в панели: <a href=\"{panel}\">{host}</a>").format(panel=esc(s.panel), host=esc(host_of(s.panel)))
+                 if s.panel else "")
+        return t("💳 Похоже на блокировку за неоплату: {date} за «{name}» должно было списаться {amount}. "
+                 "Проверь баланс{where}.").format(date=day_words(s.due_date), name=esc(s.name),
+                                                  amount=esc(s.amount), where=where)
+    return None
+
+
+async def tied_labels(s: Service) -> list[str]:
+    return [site_label(url) for url in await _tied(s)]
+
+
+# ── The scheduled run ────────────────────────────────────────────────────────
+
+async def _renewed(s: Service, now: date) -> bool:
+    """After the charge day every tied check answers: the period is paid.
+    The date moves past today, one line says so."""
+    tied = await _tied(s)
+    if s.due_date >= now or not tied or not all([await _answers(sid) for sid in tied.values()]):
+        return False
+    was = s.due_date
+    await mark_paid(s, now)
+    await notifier.send(t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
+                          "Следующее — {next}, {amount}.").format(
+        name=esc(s.name), was=day_words(was), next=day_words(s.due_date, year=True), amount=esc(s.amount)),
+        Priority.NORMAL)
+    return True
+
+
+async def run(now: datetime | None = None):
+    """Hourly: the renewals and the ladder of every service, from the
+    morning-report hour on."""
+    now = now or now_local()
+    if now.hour < settings.morning_hour():
+        return
+    for s in await services():
+        try:
+            if await _renewed(s, now.date()):
+                continue
+            step = step_to_say((s.due_date - now.date()).days, s.said, STEPS)
+            if step is None:
+                continue
+            sent = await notifier.send(reminder_text(s, now.date()), Priority.CRITICAL if step == 0 else Priority.NORMAL,
+                                       reply_markup=reminder_kb(s))
+            if sent:
+                s.said = step
+                await save(s)
+        except Exception:
+            logger.exception("Payment reminder of service %s failed", s.id)

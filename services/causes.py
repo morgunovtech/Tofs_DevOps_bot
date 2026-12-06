@@ -9,6 +9,10 @@ Only with Cloudflare connected; the deployments need «Account → Cloudflare
 Pages → Read», the changes «Account → Account Settings → Read». Nothing found,
 nothing asked in BUDGET, Cloudflare refused: no line — the alert never
 waits longer than that and never guesses.
+
+likely() puts before it the one cause the bot knows without asking anyone:
+the server's charge was due and every check of it is down — «похоже на
+блокировку за неоплату» (services.billing). Said only in the fall's alert.
 """
 
 import asyncio
@@ -17,7 +21,7 @@ from datetime import datetime, timedelta
 
 import aiohttp
 
-from services import cf_audit, cloudflare, integrations
+from services import billing, cf_audit, cloudflare, integrations
 from services.cloudflare import CloudflareError
 from utils.clock import to_local
 from utils.i18n import t
@@ -107,6 +111,18 @@ async def near(url: str, start: datetime | None) -> str | None:
     if not found:
         return None
     return t("Рядом по времени: {found}.").format(found="; ".join(found))
+
+
+async def likely(url: str, start: datetime | None) -> str | None:
+    """The lines of the fall's alert about its cause: an unpaid server
+    first, then what happened on Cloudflare — or None."""
+    try:
+        unpaid = await billing.unpaid_line(url, start)
+    except Exception:
+        logger.exception("The payment of the server of %s not read", url)
+        unpaid = None
+    found = [line for line in (unpaid, await near(url, start)) if line]
+    return "\n".join(found) or None
 
 
 async def _fresh_changes() -> None:

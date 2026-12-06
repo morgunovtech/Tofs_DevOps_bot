@@ -15,6 +15,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from config import config
 from db.database import get_all_sites
+from handlers import billing as billing_screen
 from handlers.blocks import backup_state
 from handlers.common import STALE_TAP, ack, back_button, cancel_kb, cb_int, mark, render
 from handlers.menu import mute_until_local
@@ -84,9 +85,10 @@ async def silence_summary() -> str:
 
 
 async def hub_text() -> str:
-    """Eight questions, each answered in one line: when to write, what is
+    """Nine questions, each answered in one line: when to write, what is
     silent, who else hears it, what is connected, what visitors see, is
-    there a copy, which clock, which dials differ from the server."""
+    there a copy, which clock, which dials differ from the server, which
+    server is paid until when."""
     ring = t("только «сайт лёг»") if settings.ring_only_down() else t("всё критичное")
     write = t("сводка {morning_hour}:00 · будить: {ring}").format(morning_hour=settings.morning_hour(), ring=ring)
     silence = await silence_summary()
@@ -109,7 +111,7 @@ async def hub_text() -> str:
     visitors = sp
     helpers_now = ", ".join(h["name"] for h in await helpers.helpers()) or t("нет")
     backup = backup_state()[1] + (t(" · по воскресеньям в личку") if settings.weekly_backup() else "")
-    return (t("⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}").format(write=esc(write), silence=esc(silence), helpers_now=esc(helpers_now), connections=esc(connections), visitors=esc(visitors), backup=esc(backup), timezone=esc(settings.timezone()), time=now_local().strftime('%H:%M'), tune=esc(hub_summary())))
+    return (t("⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}\n💳 Оплата серверов — {billing}").format(write=esc(write), silence=esc(silence), helpers_now=esc(helpers_now), connections=esc(connections), visitors=esc(visitors), backup=esc(backup), timezone=esc(settings.timezone()), time=now_local().strftime('%H:%M'), tune=esc(hub_summary()), billing=esc(await billing_screen.summary())))
 
 
 def hub_kb() -> InlineKeyboardMarkup:
@@ -122,6 +124,7 @@ def hub_kb() -> InlineKeyboardMarkup:
          InlineKeyboardButton(text=t("💾 Копия базы"), callback_data="menu_backup")],
         [InlineKeyboardButton(text=t("🕐 Часовой пояс"), callback_data="menu_tz"),
          InlineKeyboardButton(text=t("🛠 Тонкие настройки"), callback_data="menu_tune")],
+        [InlineKeyboardButton(text=t("💳 Оплата серверов"), callback_data="bill:list")],
         [InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]])
 
 
