@@ -13,6 +13,9 @@
      - Volume: /app/data. Public domain: HTTP, target port 8080.
      - Healthcheck Path: /health (asked once per deploy, with the Host header
        healthcheck.railway.app; the bot answers it like any other Host).
+     - Deploy settings live in `railway.json` at the repo root (config as code, wins over
+       the dashboard): Dockerfile builder, one replica, no overlap, 20 s draining,
+       restart on failure (10 tries), healthcheck /health with a 60 s timeout.
      - Service icon (transparent, for Railway's dark UI):
        https://raw.githubusercontent.com/morgunovtech/Tofs_DevOps_bot/main/docs/images/template-icon-transparent.svg
        (docs/images/template-icon.png is the same mark on a background). -->
