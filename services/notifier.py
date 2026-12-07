@@ -414,7 +414,7 @@ async def send_to(chat_id: str, text: str) -> bool:
         await _bot.send_message(chat_id=chat_id, text=text)
         return True
     except Exception as e:
-        logger.warning("Could not tell %s: %s", chat_id, e)
+        logger.warning("Could not tell a helper: %s", e)
         return False
 
 
@@ -450,9 +450,9 @@ async def _tell_helpers(text: str, ring: bool = True):
     text = clip(text, SAFE_LIMIT - len(footer)) + footer
     results = await asyncio.gather(*(_tell_helper(h["chat_id"], text, ring) for h in targets),
                                    return_exceptions=True)
-    for h, result in zip(targets, results, strict=True):
+    for result in results:
         if isinstance(result, Exception):
-            logger.warning("Helper %s did not get the alert: %s", h["chat_id"], result)
+            logger.warning("A helper did not get the alert: %s", result)
 
 
 async def _defer(priority: Priority) -> bool:

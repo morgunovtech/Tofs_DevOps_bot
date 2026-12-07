@@ -7,6 +7,7 @@
 !config.py
 !entrypoint.sh
 !requirements.txt
+!pyproject.toml
 !LICENSE
 !db
 !handlers
