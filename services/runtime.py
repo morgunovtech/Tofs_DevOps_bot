@@ -169,5 +169,5 @@ async def claim(chat_id: int, user_id: int) -> bool:
     _chat_id, _user_id = str(chat_id), str(user_id)
     await set_state("admin_chat_id", _chat_id)
     await set_state("admin_user_id", _user_id)
-    logger.info("Admin claimed by user %s in chat %s", user_id, chat_id)
+    logger.info("Admin claimed by the first /start")
     return True

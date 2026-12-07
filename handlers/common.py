@@ -300,15 +300,15 @@ async def on_handler_error(event: ErrorEvent):
             try:
                 await call.answer(t("Telegram просит подождать {sec} с — нажми ещё раз чуть позже")
                                   .format(sec=event.exception.retry_after), show_alert=True)
-            except Exception:
+            except TelegramAPIError:
                 pass   # the tap was already answered: there is nothing else to say it with
         return True
     if "message is not modified" in str(event.exception):
         if call:
             try:
                 await call.answer()
-            except Exception:
-                pass
+            except TelegramAPIError:
+                pass   # the tap was already answered or is too old
         return True
     logger.exception("Handler error: %s", event.exception)
     try:
@@ -337,8 +337,8 @@ async def on_handler_error(event: ErrorEvent):
         if call:  # message too old to edit (48h+) — at least acknowledge the tap
             try:
                 await call.answer(t(STALE_BUTTON), show_alert=True)
-            except Exception:
-                pass
+            except TelegramAPIError:
+                pass   # the tap is too old to answer as well
     return True
 
 
@@ -416,7 +416,7 @@ async def deny(message: Message, text: str = DENIED) -> None:
         await message.answer(t(text))
         return
     if deny_due(who):
-        logger.info("Refused user %s in chat %s", who, message.chat.id)
+        logger.info("Refused a stranger: not the admin, not a helper")
         await message.answer(t(text))
 
 

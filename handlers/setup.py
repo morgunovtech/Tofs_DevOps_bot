@@ -9,6 +9,7 @@ stored in the DB (services.integrations); .env stays a fallback.
 
 import asyncio
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -63,6 +64,8 @@ from utils.geo import region_words
 from utils.i18n import plural, t
 from utils.text import esc
 from utils.urls import host_of, is_http_url, proxy_label
+
+logger = logging.getLogger(__name__)
 
 router = Router(name="setup")
 
@@ -119,7 +122,7 @@ async def _web_ok() -> bool:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as s:
             async with s.get(f"http://127.0.0.1:{config.webhook_port}/health") as resp:
                 return resp.status == 200
-    except Exception:
+    except (aiohttp.ClientError, TimeoutError):
         return False
 
 
@@ -127,7 +130,8 @@ async def _db_ok() -> bool:
     try:
         await set_state("diag_ping", now_local().isoformat())
         return True
-    except Exception:
+    except Exception as e:
+        logger.warning("Diagnosis: the database write failed: %s: %s", type(e).__name__, e)
         return False
 
 

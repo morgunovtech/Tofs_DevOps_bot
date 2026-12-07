@@ -68,8 +68,10 @@ async def check_deep(url: str) -> DeepResult:
                             return page, resp.status
                 except (TimeoutError, aiohttp.ClientConnectionError):
                     return page, NO_ANSWER     # a page that hangs is not a healthy one
-                except Exception:
+                except aiohttp.ClientError:
                     pass  # anything else is the availability checker's job
+                except Exception as e:
+                    logger.warning("Deep check: unexpected %s: %s", type(e).__name__, e)
                 return None
 
         r.errors = [p for p in await asyncio.gather(*(probe(p) for p in sample)) if p]

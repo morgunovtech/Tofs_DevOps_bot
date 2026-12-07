@@ -288,7 +288,10 @@ async def answer_text(site: dict) -> str | None:
                 if not code_accepted(resp.status, parse_accepted_codes(site.get("accepted_codes"))):
                     return None
                 return decode_body(await read_capped(resp, KEYWORD_BODY_LIMIT), resp.charset)
-    except Exception:   # a timeout or a refused connection is «cannot tell»
+    except (aiohttp.ClientError, TimeoutError):   # a timeout or a refused connection is «cannot tell»
+        return None
+    except Exception as e:
+        logger.warning("Keyword fetch: unexpected %s: %s", type(e).__name__, e)
         return None
 
 

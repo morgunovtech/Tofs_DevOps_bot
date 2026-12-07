@@ -35,10 +35,17 @@ def secret_values() -> list[str]:
             *_template_secrets(config.screenshot_template)]
 
 
+def log_level() -> int:
+    """LOG_LEVEL from the environment (DEBUG, INFO, WARNING, ERROR); INFO when
+    it is empty or not a level name — a typo must not stop the bot."""
+    level = logging.getLevelName((os.getenv("LOG_LEVEL") or "INFO").strip().upper())
+    return level if isinstance(level, int) else logging.INFO
+
+
 def setup_logging() -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(RedactingFormatter(LOG_FORMAT, secret_values))
-    logging.basicConfig(level=logging.INFO, handlers=[handler])
+    logging.basicConfig(level=log_level(), handlers=[handler])
 
 
 # Before `config`: it warns about junk .env values while it is imported, and
@@ -163,7 +170,8 @@ async def _step(name: str, coro) -> None:
 async def on_startup(bot: Bot):
     username = await whoami(bot)
     runtime.set_bot_username(username)
-    logger.info("Bot started: @%s — TofsDevOps on duty 🐕", username)
+    logger.info("Bot started: @%s — TofsDevOps %s (commit %s) on duty 🐕",  # log-ok: the bot's own @username
+                username, config.app_version, config.app_commit or "unknown")
     # No ☰ menu: its doors are the buttons under the input field. The
     # commands are not registered with Telegram either — typed /menu, /help,
     # /mute and /unmute still work, and the help («❓ Значки») names them.
