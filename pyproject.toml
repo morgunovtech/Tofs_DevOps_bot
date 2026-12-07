@@ -43,6 +43,16 @@ testpaths = ["tests"]
 # rule first, the exception for aiogram last.
 filterwarnings = ["default::DeprecationWarning", "error::DeprecationWarning:aiogram"]
 
+# Coverage for SonarQube Cloud: CI runs `pytest -q --cov --cov-report=xml` and
+# the scan reads coverage.xml (sonar-project.properties). Paths stay relative
+# to the repo root, the way the scanner looks the files up.
+[tool.coverage.run]
+# The repo root as the one source, so every path in coverage.xml is relative to it.
+source = ["."]
+omit = ["tests/*", ".venv/*", "venv/*"]
+relative_files = true
+branch = true
+
 # Logical lines of code (python -m botkit.loc): the ceiling per group, checked in CI.
 # It only goes down — a PR that removes code lowers its number here.
 [tool.loc.paths]

@@ -20,11 +20,16 @@ jobs:
     name: lint · test · audit
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Empty for Dependabot and fork PRs (no secrets): the scan is skipped there.
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     strategy:
       matrix:
         python: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # SonarQube Cloud needs the history for blame and new code
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -43,7 +48,12 @@ jobs:
       - run: ruff check .
       # The code may shrink, not grow: logical lines against [tool.loc.budget].
       - run: python -m botkit.loc --check
-      - run: pytest -q
+      - run: pytest -q --cov --cov-report=xml
+      # SonarQube Cloud (Automatic Analysis is off: this is the only analysis),
+      # once per run, with the coverage of the leg the image is built on.
+      - if: matrix.python == '3.13' && env.SONAR_TOKEN != ''
+        name: SonarQube Cloud scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
       # Known vulnerabilities fail the build. Usually a Dependabot bump is the
       # fix; when aiogram's upper bounds keep the fixed version out, the step
       # below says so (and docs/DEVELOPMENT.md, «Зависимости», has the

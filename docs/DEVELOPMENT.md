@@ -198,8 +198,8 @@ python3.12 -m venv /tmp/piptools && /tmp/piptools/bin/pip install pip-tools
 /tmp/piptools/bin/pip-compile --generate-hashes --strip-extras --output-file=requirements.txt requirements.in
 ```
 
-Дев-инструменты (pytest, pytest-asyncio, ruff, pip-audit) устроены так же: 4 пина
-в `requirements-dev.in`, а `requirements-dev.txt` — такой же lock с хешами (33 пакета),
+Дев-инструменты (pytest, pytest-asyncio, pytest-cov, ruff, pip-audit) устроены так же: 5 пинов
+в `requirements-dev.in`, а `requirements-dev.txt` — такой же lock с хешами (35 пакетов),
 собранный под Python 3.12. Один lock служит всем трём версиям матрицы: у этих пакетов
 нет зависимостей, которые нужны только на 3.13 или 3.14, а `pip check` в CI на каждой
 версии скажет, если такая появится. В образ дев-инструменты не попадают. Команда та же:
