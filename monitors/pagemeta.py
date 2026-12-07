@@ -1,6 +1,8 @@
 """Small look at a page when a site is added: a phrase worth watching
 (title or h1) and whether the www / non-www twin behaves."""
 
+import logging
+
 import aiohttp
 from bs4 import BeautifulSoup
 
@@ -9,6 +11,8 @@ from monitors.base import decode_body, phrase_found, read_capped
 from utils.i18n import t
 from utils.net import owner_connector
 from utils.urls import USER_AGENT, host_of, registrable_domain
+
+logger = logging.getLogger(__name__)
 
 TIMEOUT = aiohttp.ClientTimeout(total=10, connect=5)
 MAX_BYTES = 512 * 1024
@@ -26,7 +30,10 @@ async def suggest_keyword(url: str) -> str | None:
                 if resp.status != 200 or "html" not in (resp.content_type or ""):
                     return None
                 html = decode_body(await read_capped(resp, MAX_BYTES), resp.charset)
-    except Exception:
+    except (aiohttp.ClientError, TimeoutError):
+        return None                                   # no answer: no phrase to offer
+    except Exception as e:
+        logger.warning("Page phrase: unexpected %s: %s", type(e).__name__, e)
         return None
     try:
         return await parse_worker.phrase(html)
@@ -74,6 +81,9 @@ async def alt_host_note(url: str) -> str | None:
         # The twin answers, but with a certificate for another name: whoever
         # types the address that way meets the browser's warning page.
         return (t("⚠️ {alt} открывается с ошибкой сертификата — кто наберёт адрес так, увидит предупреждение браузера. Выпусти сертификат и на {alt} или настрой редирект на {host}.").format(alt=alt, host=host))
-    except Exception:
+    except (aiohttp.ClientError, TimeoutError):
         return None                                   # no twin — nothing to say
+    except Exception as e:
+        logger.warning("www twin check: unexpected %s: %s", type(e).__name__, e)
+        return None
     return None

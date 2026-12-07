@@ -15,7 +15,7 @@ def main() -> int:
     try:
         with opener.open(f"http://127.0.0.1:{port}/health", timeout=4) as resp:
             return 0 if resp.status == 200 else 1
-    except Exception:
+    except OSError:
         return 1      # refused, 503 (stale) or timed out — all the same: not healthy
 
 

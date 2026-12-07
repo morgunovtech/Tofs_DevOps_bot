@@ -6,6 +6,7 @@ import io
 import logging
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -67,6 +68,26 @@ def test_main_logs_through_the_mask(tmp_path):
                          capture_output=True, text=True, timeout=120)
     assert "doc.json" in out.stderr
     assert TOKEN.split(":")[1] not in out.stderr
+
+
+def test_log_level_comes_from_the_environment(monkeypatch):
+    for raw, want in (("", logging.INFO), ("debug", logging.DEBUG), (" WARNING ", logging.WARNING),
+                      ("loud", logging.INFO), ("Level 7", logging.INFO)):
+        monkeypatch.setenv("LOG_LEVEL", raw)
+        assert main.log_level() == want, raw
+
+
+def test_no_log_line_names_a_chat_or_a_user_by_id():
+    """Ids are personal data of the owner and of strangers who write to the
+    bot: a log line says the role («the admin», «a stranger», «a helper»)."""
+    rx = re.compile(r"logger\.\w+\([^\n]*\b(chat_id|user_id|from_user\.id|chat\.id|who)\b")
+    code = [p for p in ROOT.rglob("*.py")
+            if not {"tests", "probe", "scripts"} & set(p.relative_to(ROOT).parts)
+            and not any(part.startswith(".") for part in p.relative_to(ROOT).parts)]
+    assert len(code) > 20
+    hits = [f"{p.relative_to(ROOT)}:{n}" for p in code
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if rx.search(line)]
+    assert not hits, hits
 
 
 async def test_crux_key_goes_in_a_header_and_never_into_the_log(db, monkeypatch, caplog):
