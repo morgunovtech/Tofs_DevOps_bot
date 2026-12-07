@@ -128,12 +128,13 @@ async def handle_shot(request: web.Request) -> web.StreamResponse:
 async def handle_health(request: web.Request) -> web.Response:
     """200 only while the bot does its job: the availability tick finishes,
     Telegram answers, the database takes writes (services.health). The list
-    of what is wrong goes to the log, not to whoever asks: the page is public."""
+    of what is wrong goes to the log, not to whoever asks: the page is public.
+    The version (pyproject.toml) is there so a deploy can be proven from outside."""
     problems = health.problems()
     if problems:
         logger.warning("/health: stale — %s", ", ".join(problems))
-        return web.json_response({"status": "stale"}, status=503)
-    return web.json_response({"status": "ok"})
+        return web.json_response({"status": "stale", "version": config.app_version}, status=503)
+    return web.json_response({"status": "ok", "version": config.app_version})
 
 
 # ── Public status page ───────────────────────────────────────────────────────

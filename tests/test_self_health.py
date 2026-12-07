@@ -36,15 +36,17 @@ def _ago(seconds: float) -> float:
 
 
 async def test_health_is_503_when_checks_stall_and_says_why_only_in_the_log(db, caplog):
+    # /health names the version (pyproject.toml): it must be the top CHANGELOG entry, «## X.Y.Z — date».
+    with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+        top = f.read().split("\n## ", 1)[1].split(" — ", 1)[0]
     async with TestClient(TestServer(create_app())) as c:
-        assert (await c.get("/health")).status == 200
+        assert await (await c.get("/health")).json() == {"status": "ok", "version": top}
         health._tick_done = _ago(6 * 60)
         r = await c.get("/health")
-        assert r.status == 503 and await r.json() == {"status": "stale"}   # the public page keeps the details
+        assert r.status == 503 and await r.json() == {"status": "stale", "version": top}   # the public page keeps the details
         assert "checks stalled" in caplog.text
         health.tick_done()
-        assert (await c.get("/health")).status == 200
-        # Railway asks at deploy time under its own name, not the service's domain.
+        # Back to 200. Railway asks at deploy time under its own name, not the service's domain.
         assert (await c.get("/health", headers={"Host": "healthcheck.railway.app"})).status == 200
 
 
@@ -70,8 +72,7 @@ async def test_the_watchdog_is_not_marked_while_the_bot_cannot_work(db, monkeypa
     assert pings == []
     health.telegram_ok()
     await scheduler.run_self_heartbeat()
-    assert pings == ["https://hc-ping.com/abc"]
-    await integrations.set_value("self_heartbeat_url", None)
+    assert pings == ["https://hc-ping.com/abc"]               # the next test's db fixture reloads integrations
 
 
 async def test_in_process_watchdog_gives_a_reason_to_exit():

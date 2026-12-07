@@ -88,6 +88,8 @@ jobs:
           docker build --quiet --tag devops-bot-ci .
           test "$(docker run --rm devops-bot-ci id -u)" = 10001
           docker run --rm devops-bot-ci python -c "import main"
+          # The version is read from pyproject.toml in the image: the start line, /health and «Бот обновился» name it.
+          test "$(docker run --rm devops-bot-ci python -c 'import config; print(config._app_version())')" = "$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
       # And started for real: database, web server, getMe, polling — against a
       # stand-in for Telegram on a network with no way out (no token, no
       # secrets). GET /health must answer 200 within 90 s; otherwise the step
