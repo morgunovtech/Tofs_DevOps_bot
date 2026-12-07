@@ -10,7 +10,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from db.database import get_all_sites
-from handlers.common import CANCEL, ack, cancel_kb, cb_args, cb_int, mark, render
+from handlers.common import CANCEL, STALE_TAP, ack, cancel_kb, cb_args, cb_int, mark, render
 from services import billing
 from services.billing import Service
 from utils.i18n import t
@@ -75,7 +75,7 @@ async def card(s: Service) -> tuple[str, InlineKeyboardMarkup]:
                        "после оплаты нажми «✅ Оплачено»."))
     nxt = billing.shift(s.due_date, s.day, s.months)
     rows = [billing.pay_row(s.panel, f"↗️ {host_of(s.panel)}" if s.panel else "",
-                            t("✅ Оплачено — следующее {date}").format(date=day_words(nxt)), f"bill:paid:{s.id}"),
+                            t("✅ Оплачено — следующее {date}").format(date=day_words(nxt)), billing.paid_cb(s)),
             [InlineKeyboardButton(text=t("🔗 Проверки сервера"), callback_data=f"bill:chk:{s.id}"),
              InlineKeyboardButton(text=t("🗑 Убрать"), callback_data=f"bill:del:{s.id}")],
             _back_to_list()]
@@ -87,6 +87,18 @@ async def _service(call: CallbackQuery, arg: str | None) -> Service | None:
     if s is None:
         await ack(call, t("Такой записи больше нет"), show_alert=True)
     return s
+
+
+async def _to_change(call: CallbackQuery, arg: str | None) -> Service | None:
+    """The service a tap is about to change: answered first — a tap queued
+    while the bot was down changes nothing — and read after the answer, so
+    nothing awaits between this read and the caller's save."""
+    if not await _service(call, arg):
+        return None
+    if not await ack(call):
+        await call.message.answer(t(STALE_TAP))
+        return None
+    return await billing.get(cb_int(arg))
 
 
 @router.callback_query(F.data == LIST)
@@ -105,13 +117,14 @@ async def cb_show(call: CallbackQuery):
 @router.callback_query(F.data.startswith("bill:paid:"))
 async def cb_paid(call: CallbackQuery):
     """From the card — the card again; from a reminder («:a») — one line in
-    its place: the reminder has done its job."""
+    its place: the reminder has done its job. Only the charge the button was
+    shown for moves the date: an old one finds it moved already."""
     args = call.data.split(":")
-    if not (s := await _service(call, args[2])):
+    if not (s := await _to_change(call, args[2])):
         return
-    s = await billing.mark_paid(s)
+    if len(args) > 3 and args[3] == s.due.replace("-", ""):
+        s = await billing.mark_paid(s)
     when = day_words(s.due_date, year=True)
-    await ack(call, t("Следующее списание — {date}").format(date=when))
     if args[-1] == "a":
         await render(call, t("✅ {name}: записал оплату. Следующее списание — {date}, {amount}.").format(
             name=esc(s.name), date=when, amount=esc(s.amount)))
@@ -131,9 +144,8 @@ async def cb_del(call: CallbackQuery):
 
 @router.callback_query(F.data.startswith("bill:rm:"))
 async def cb_rm(call: CallbackQuery):
-    if s := await _service(call, call.data.split(":")[2]):
+    if s := await _to_change(call, call.data.split(":")[2]):
         await billing.remove(s.id)
-        await ack(call, t("Убрал"))
         await render(call, *await list_screen())
 
 
@@ -162,16 +174,15 @@ async def cb_checks(call: CallbackQuery):
 
 @router.callback_query(F.data.startswith("bill:tog:"))
 async def cb_toggle(call: CallbackQuery):
-    args = cb_args(call, 3)
-    if not (s := await _service(call, args[1] if args else None)):
-        return
+    args = cb_args(call, 3) or [None] * 3
     site = next((x for x in await get_all_sites() if x["id"] == cb_int(args[2])), None)
     if site is None:
         await ack(call, t("Такого сайта больше нет"), show_alert=True)
         return
+    if not (s := await _to_change(call, args[1])):
+        return
     s.checks = [u for u in s.checks if u != site["url"]] if site["url"] in s.checks else [*s.checks, site["url"]]
     await billing.save(s)
-    await ack(call)
     await render(call, *await checks_screen(s))
 
 
@@ -258,7 +269,9 @@ async def msg_panel(message: Message, state: FSMContext):
 
 @router.callback_query(BillingForm.panel, F.data == "billf:skip")
 async def cb_skip_panel(call: CallbackQuery, state: FSMContext):
-    await ack(call)
+    if not await ack(call):
+        await call.message.answer(t(STALE_TAP))
+        return
     await _finish(call, state, None)
 
 
