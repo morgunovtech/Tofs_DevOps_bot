@@ -776,11 +776,13 @@ async def _group_down(known: list[int], fresh: list, group: dict | None) -> bool
         return False
     redeploys = [line for line in group.get("redeploys", []) if isinstance(line, str)] if group else []
     text, helper_text = _group_down_texts(down, redeploys)
-    # The server of some of them was due for payment: the owner's text says so.
+    # The server of some of them was due for payment: the owner's text says
+    # so — in every version of it, the rebuild with the hooks' lines too.
+    unpaid = set()
     with _isolated("Alert worker: payment of the servers of a group"):
         unpaid = {await billing.unpaid_line(inc["url"], incident_start(inc)) for inc in down} - {None}
-        if unpaid:
-            text = clip(text + "\n\n" + "\n".join(sorted(unpaid)))
+    paid_tail = "\n\n" + "\n".join(sorted(unpaid)) if unpaid else ""
+    text = clip(text + paid_tail)
     gid = group["gid"] if group else ids[0]
     kb = group_keyboard(gid)
     if group:
@@ -821,7 +823,7 @@ async def _group_down(known: list[int], fresh: list, group: dict | None) -> bool
         return True
     if new_lines:
         redeploys += new_lines
-        text, _ = _group_down_texts(down, redeploys)
+        text = clip(_group_down_texts(down, redeploys)[0] + paid_tail)
         await notifier.edit(message_id, text, reply_markup=kb)
     await set_state(GROUP_OPEN, json.dumps(
         {"gid": gid, "message_id": message_id, "at": at, "ids": ids, "redeploys": redeploys}))

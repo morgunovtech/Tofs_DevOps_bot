@@ -23,7 +23,7 @@ import json
 import logging
 import re
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -38,7 +38,7 @@ from db.database import (
 from monitors.ladder import step_to_say
 from services import notifier, settings
 from services.notifier import Priority
-from utils.clock import now_local
+from utils.clock import local_tz, now_local
 from utils.i18n import t
 from utils.text import day_words, esc, parse_sqlite_utc
 from utils.urls import host_of, site_label
@@ -92,7 +92,7 @@ def parse_due(raw: str, now: date) -> tuple[date, int] | None:
     """(the next charge, its day of the month) from «06.01.2027», «6.1»,
     «2027-01-06» or a bare day of the month «6» — the next such day. None
     for anything else, a past date or one more than AHEAD_DAYS away."""
-    raw = (raw or "").strip()
+    raw, anchor = (raw or "").strip(), None
     try:
         found = date.fromisoformat(raw)
     except ValueError:
@@ -104,6 +104,8 @@ def parse_due(raw: str, now: date) -> tuple[date, int] | None:
             if not month:
                 if not 1 <= day <= 31:
                     return None
+                # «31» in February: the 28th now, the 31st again in March.
+                anchor = day
                 found = _on_day(now.year, now.month, day)
                 found = found if found >= now else shift(found, day, 1)
             elif not year:
@@ -115,7 +117,7 @@ def parse_due(raw: str, now: date) -> tuple[date, int] | None:
             return None
     if not now <= found <= now + timedelta(days=AHEAD_DAYS):
         return None
-    return found, found.day
+    return found, anchor or found.day
 
 
 def parse_amount(raw: str) -> str | None:
@@ -208,9 +210,15 @@ def pay_row(panel: str | None, panel_label: str, paid_text: str, paid_cb: str) -
     return [*row, InlineKeyboardButton(text=paid_text, callback_data=paid_cb)]
 
 
+def paid_cb(s: Service, tail: str = "") -> str:
+    """«✅ Оплачено» names the charge it was shown for: a tap on an old
+    reminder after the date moved on must not skip the next charge."""
+    return f"bill:paid:{s.id}:{s.due.replace('-', '')}{tail}"
+
+
 def reminder_kb(s: Service) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[pay_row(
-        s.panel, f"↗️ {host_of(s.panel)}" if s.panel else "", t("✅ Оплачено"), f"bill:paid:{s.id}:a")])
+        s.panel, f"↗️ {host_of(s.panel)}" if s.panel else "", t("✅ Оплачено"), paid_cb(s, ":a"))])
 
 
 def reminder_text(s: Service, now: date) -> str:
@@ -271,10 +279,11 @@ async def tied_labels(s: Service) -> list[str]:
 # ── The scheduled run ────────────────────────────────────────────────────────
 
 async def _renewed(s: Service, now: date) -> bool:
-    """After the charge day every tied check answers: the period is paid.
-    The date moves past today, one line says so."""
-    tied = await _tied(s)
-    if s.due_date >= now or not tied or not all([await _answers(sid) for sid in tied.values()]):
+    """After the charge day every tied check answers — a verdict of the day
+    after, not one from before the charge: the period is paid. The date
+    moves past today, one line says so."""
+    tied, after = await _tied(s), datetime.combine(s.due_date + timedelta(days=1), time(), local_tz())
+    if s.due_date >= now or not tied or not all([await _answers(sid, after) for sid in tied.values()]):
         return False
     was = s.due_date
     await mark_paid(s, now)

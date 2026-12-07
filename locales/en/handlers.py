@@ -1339,7 +1339,6 @@ STRINGS: dict[str, str] = {
     "🔗 Проверки сервера": "🔗 Server checks",
     "Такой записи больше нет": "That entry is gone",
     "Такого сайта больше нет": "That site is gone",
-    "Следующее списание — {date}": "Next charge — {date}",
     "✅ {name}: записал оплату. Следующее списание — {date}, {amount}.":
         "✅ {name}: payment noted. Next charge — {date}, {amount}.",
     "🗑 Убрать «{name}»? Напоминаний об оплате больше не будет.":

@@ -6,14 +6,19 @@ the outage alert, the chat form, and the Sunday copy."""
 import json
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.methods import AnswerCallbackQuery
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
-from db.database import save_check, save_incident, shareable_copy
+from db.database import get_active_incidents, save_check, save_incident, shareable_copy
+from db.database import get_db as db_conn
 from handlers import billing as screens
 from handlers import settings as settings_screen
 from monitors.base import AvailabilityResult
 from monitors.ladder import step_to_say
+from reports import scheduler
 from reports.formatter import format_availability_alert
 from services import billing, causes, settings
 from services.billing import STEPS
@@ -34,9 +39,22 @@ async def _vpn(db, due: date, checks=VPN, panel="https://my.justhost.asia/") -> 
     return s, ids
 
 
-async def _up(ids):
+async def _up(ids, at: datetime | None = None):
+    """«Answers» — now, or recorded at `at` (a check of the day after)."""
     for sid in ids:
         await save_check(sid, "availability", "ok")
+    if at:
+        conn = await db_conn()
+        await conn.execute("UPDATE checks SET checked_at = ?", (at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S"),))
+        await conn.commit()
+
+
+class StaleCall(FakeCall):
+    """A tap that waited in Telegram's queue while the bot was down."""
+
+    async def answer(self, text=None, show_alert=False):
+        raise TelegramBadRequest(method=AnswerCallbackQuery(callback_query_id="1"),
+                                 message="Bad Request: query is too old and response timeout expired")
 
 
 async def _down(ids):
@@ -54,7 +72,7 @@ def test_dates_the_owner_types():
     assert billing.parse_due("6.1", today) == (date(2027, 1, 6), 6)          # past this year → next year
     assert billing.parse_due("6", today) == (date(2027, 1, 6), 6)            # the 6th is past → next month
     assert billing.parse_due("7", today) == (date(2026, 12, 7), 7)           # today counts
-    assert billing.parse_due("31", date(2027, 2, 1)) == (date(2027, 2, 28), 28)
+    assert billing.parse_due("31", date(2027, 2, 1)) == (date(2027, 2, 28), 31)    # the 31st again in March
     for bad in ("", "завтра", "32", "31.02.2027", "06.12.2026", "06.01.2029", "1.2.3.4"):
         assert billing.parse_due(bad, today) is None, bad
 
@@ -121,13 +139,16 @@ async def test_the_day_after_the_charge_a_live_server_means_paid(bot, db):
     s, ids = await _vpn(db, due)
     s.said = 0
     await billing.save(s)
-    await _up(ids)
+    await _up(ids, _at(due))
     await billing.run(_at(due))                                    # the day itself: not yet
     assert (await billing.get(s.id)).due == "2027-01-06"
+    await billing.run(_at(due + timedelta(days=1)))                # a verdict from the charge day: not yet either
+    assert (await billing.get(s.id)).due == "2027-01-06"
+    await _up(ids, _at(due + timedelta(days=1), hour=0))
     await billing.run(_at(due + timedelta(days=1)))
     moved = await billing.get(s.id)
     assert moved.due == "2027-02-06" and moved.said is None
-    assert bot.sent[-1]["text"] == ("✅ justhost VPN: списание 6 янв прошло, сервер отвечает — считаю, что оплачено. "
+    assert len(bot.sent) == 1 and bot.sent[-1]["text"] == ("✅ justhost VPN: списание 6 янв прошло, сервер отвечает — считаю, что оплачено. "
                                     "Следующее — 6 фев 2027, ¥62.60.")
     await billing.run(_at(due + timedelta(days=1), hour=20))
     assert len(bot.sent) == 1                                      # one line
@@ -148,6 +169,8 @@ async def test_a_dark_server_or_none_tied_keeps_the_date(bot, db):
 async def test_paid_by_the_owner_moves_past_today(db):
     s = await billing.add("VPS", "$5", date(2027, 1, 6), 6, 1, None)
     assert (await billing.mark_paid(s, date(2027, 1, 2))).due == "2027-02-06"
+    end = await billing.add("VPS", "$5", *billing.parse_due("31", date(2027, 2, 1)), 1, None)
+    assert (await billing.mark_paid(end, date(2027, 2, 1))).due == "2027-03-31"
     s = await billing.add("VPS", "$5", date(2027, 1, 6), 6, 1, None)
     assert (await billing.mark_paid(s, date(2027, 3, 10))).due == "2027-04-06"
 
@@ -235,14 +258,50 @@ async def test_the_form_from_name_to_the_checks(bot, db):
 
 async def test_paid_from_the_reminder_answers_in_its_place(bot, db):
     s = await billing.add("VPS", "$5", billing.today() + timedelta(days=3), 6, 1, None)
-    call = FakeCall(f"bill:paid:{s.id}:a")
+    old = billing.reminder_kb(s).inline_keyboard[0][-1].callback_data
+    call = FakeCall(old)
     await screens.cb_paid(call)
     moved = await billing.get(s.id)
     assert moved.due_date > billing.today() + timedelta(days=3)
     assert call.message.texts[-1].startswith("✅ VPS: записал оплату. Следующее списание —")
-    call = FakeCall(f"bill:paid:{s.id}")
+    await screens.cb_paid(FakeCall(old))                           # the same reminder again — or an old one
+    assert (await billing.get(s.id)).due == moved.due              # does not skip the next charge
+    call = FakeCall(billing.paid_cb(moved))
     await screens.cb_paid(call)
     assert call.message.texts[-1].startswith("💳 VPS")             # from the card — the card
+    assert (await billing.get(s.id)).due_date > moved.due_date
+
+
+async def test_a_tap_queued_while_the_bot_was_down_changes_nothing(bot, db):
+    s, ids = await _vpn(db, date(2027, 1, 6))
+    for data, handler in ((billing.paid_cb(s, ":a"), screens.cb_paid), (f"bill:rm:{s.id}", screens.cb_rm),
+                          (f"bill:tog:{s.id}:{ids[0]}", screens.cb_toggle)):
+        call = StaleCall(data)
+        await handler(call)
+        assert call.message.texts[-1].startswith("⌛ Это нажатие пришло")
+    kept = await billing.get(s.id)
+    assert (kept.due, kept.checks) == ("2027-01-06", VPN)
+    state = FakeState(bill_name="VPS", bill_amount="$5", bill_due="2027-01-06", bill_day=6, bill_months=1)
+    await state.set_state(screens.BillingForm.panel)
+    await screens.cb_skip_panel(StaleCall("billf:skip"), state)
+    assert len(await billing.services()) == 1
+
+
+async def test_the_group_alert_keeps_the_bill_after_the_rebuild_line(bot, db, monkeypatch):
+    third = "tcp://194.58.40.90:22"
+    s, ids = await _vpn(db, billing.today(), checks=[*VPN, third])
+    await _down(ids)
+    monkeypatch.setattr(scheduler, "deploy_hook_for", lambda url: True)
+
+    async def rebuild(url, site_id, incident_id):
+        return "🤖 Пересобираю"
+
+    monkeypatch.setattr(scheduler.automation, "auto_redeploy", rebuild)
+    fresh = [SimpleNamespace(incident_id=inc["id"], url=inc["url"], site_id=inc["site_id"])
+             for inc in await get_active_incidents()]
+    assert await scheduler._group_down([], fresh, None)
+    assert "💳 Похоже на блокировку за неоплату" in bot.sent[0]["text"]
+    assert "🤖" in bot.edited[-1]["text"] and "💳 Похоже на блокировку за неоплату" in bot.edited[-1]["text"]
 
 
 async def test_removal_asks_first_and_settings_show_the_nearest(bot, db):
