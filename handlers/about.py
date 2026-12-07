@@ -173,15 +173,17 @@ async def modules_page(from_setup: bool = False) -> tuple[str, InlineKeyboardMar
     so does «➕ Подключить ещё» on «🔌 Подключения» (from_setup: the way back
     and the wizards' «←» lead there)."""
     on = await _connected()
-    # Connected, but its key is refused or it has not answered for a day.
-    silent = {key for key in ("gsc", "yandex", "crux", "github") if on.get(key) and await integrations.broken(key)}
+    # Connected, but its key is refused (🟠) or it has not answered for a day (⚠️).
+    health = {key: await integrations.health(key) for key in ("gsc", "yandex", "crux", "github", "bing") if on.get(key)}
+    silent = {key: h.get("refused") for key, h in health.items() if integrations.is_broken(h)}
     lines = [t("🔌 <b>Что можно подключить</b> — всё необязательно, я работаю и без этого."),
              t("<i>Что даёт → кому нужно</i>")]
     off = []
     for key, m in MODULES:
         if key == "docker" and config.on_railway:   # no Docker of its own there
             continue
-        mark = (t(" ⚠️ подключено, но не отвечает") if key in silent else t(" ✅ подключено")) if on.get(key) else ""
+        mark = ((t(" 🟠 подключено, но не работает") if silent[key] else t(" ⚠️ подключено, но не отвечает")) if key in silent
+                else t(" ✅ подключено")) if on.get(key) else ""
         gives = t(m.gives)
         lines += ["", f"<b>{t(m.title)}</b>{mark}", f"{gives[:1].upper()}{gives[1:]} → <i>{t(m.who)}</i>."]
         label = t(m.button[0])
