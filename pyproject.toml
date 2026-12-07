@@ -1,6 +1,6 @@
 [project]
 name = "tofsdevops"
-version = "3.18.1"
+version = "3.19.0"
 description = "Website monitoring in Telegram for people who have never heard of DNS or a 502 (Russian or English UI): uptime, SEO/GEO visibility, self-healing"
 # <3.15: aiogram allows Python 3.15 and pydantic 2.14, but the lock still
 # holds pydantic 2.13, whose pydantic-core 2.46 has no 3.15 wheels — lift once
@@ -51,6 +51,6 @@ locales = ["locales"]
 tests = ["tests"]
 
 [tool.loc.budget]
-code = 20845
-locales = 3244
-tests = 15218
+code = 20855
+locales = 3245
+tests = 15245

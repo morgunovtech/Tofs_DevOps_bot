@@ -109,6 +109,7 @@ class Item:
     detail: str = ""           # what is wrong / what it gives (HTML-escaped)
     button: tuple[str, str] | None = None   # (label, callback_data)
     manage: tuple[str, str] | None = None   # shown while it works: switch off, settings
+    unsure: bool = False       # warn only because the service did not answer: ⚠️, not 🟠
 
 
 # ── Probes ───────────────────────────────────────────────────────────────────
@@ -246,7 +247,8 @@ async def build_items(probe: bool = True) -> list[Item]:
         h = await integrations.health("checkhost")
         if integrations.is_broken(h):
             items.append(Item("second_opinion", "warn", t("вторая точка проверки (check-host.net)"),
-                              t("check-host.net не отвечает ({v}): тревога «сайт лёг» уходит без перепроверки извне").format(v=h.get('reason') or t("нет ответа")), (t("🌐 Вторая точка"), "setup:so")))
+                              t("check-host.net не отвечает ({v}): тревога «сайт лёг» уходит без перепроверки извне").format(v=h.get('reason') or t("нет ответа")), (t("🌐 Вторая точка"), "setup:so"),
+                              unsure=not h.get("refused")))
         else:
             items.append(Item("second_opinion", "ok", t("вторая точка проверки (check-host.net)"),
                               manage=(t("🌐 Вторая точка: выключить"), "setup:so")))
@@ -280,7 +282,7 @@ async def build_items(probe: bool = True) -> list[Item]:
             items.append(Item("yandex", "ok", t("Яндекс.Вебмастер")))
         else:
             items.append(Item("yandex", "warn", t("Яндекс.Вебмастер"),
-                              t("сейчас не ответил — проверю позже, токен не виноват")))
+                              t("сейчас не ответил — проверю позже, токен не виноват"), unsure=True))
     else:
         items.append(Item("yandex", "off", t("🔎 Яндекс.Вебмастер")))
 
@@ -289,7 +291,8 @@ async def build_items(probe: bool = True) -> list[Item]:
         if integrations.is_broken(h):
             items.append(Item("bing", "warn", "Bing Webmaster",
                               t("Bing не отвечает на ключ ({v}): индекс и ошибки обхода не проверяются").format(
-                                  v=esc(t(h.get("reason") or "нет ответа"))), (t("🔎 Bing: проверить"), "setup:bing")))
+                                  v=esc(t(h.get("reason") or "нет ответа"))), (t("🔎 Bing: проверить"), "setup:bing"),
+                              unsure=not h.get("refused")))
         else:
             items.append(Item("bing", "ok", "Bing Webmaster"))
     else:
@@ -299,7 +302,8 @@ async def build_items(probe: bool = True) -> list[Item]:
         h = await integrations.health("crux")
         if integrations.is_broken(h):
             items.append(Item("crux", "warn", t("скорость у посетителей Chrome (Google)"),
-                              t("Google не отвечает на ключ ({v}): строка «у посетителей» не обновляется").format(v=h.get('reason') or t("нет ответа")), (t("⚡ Заменить ключ"), "setup:crux")))
+                              t("Google не отвечает на ключ ({v}): строка «у посетителей» не обновляется").format(v=h.get('reason') or t("нет ответа")), (t("⚡ Заменить ключ"), "setup:crux"),
+                              unsure=not h.get("refused")))
         else:
             items.append(Item("crux", "ok", t("скорость у посетителей Chrome (Google)")))
     else:
@@ -309,7 +313,8 @@ async def build_items(probe: bool = True) -> list[Item]:
     if integrations.cf_purge_configured() and integrations.is_broken(h):
         items.append(Item("cloudflare", "warn", "Cloudflare",
                           t("журнал изменений не читается ({v}): об опасных изменениях в аккаунте не узнаю").format(
-                              v=esc(t(h.get("reason") or "нет ответа"))), (t("☁️ Cloudflare"), "setup:cf")))
+                              v=esc(t(h.get("reason") or "нет ответа"))), (t("☁️ Cloudflare"), "setup:cf"),
+                              unsure=not h.get("refused")))
     elif integrations.deploy_hooks() or integrations.cf_purge_configured():
         items.append(Item("cloudflare", "ok", "Cloudflare"))
     else:
@@ -324,7 +329,7 @@ async def build_items(probe: bool = True) -> list[Item]:
         elif answer[0] is Probe.OK or not probe:
             items.append(Item("github", "ok", "GitHub"))
         else:
-            items.append(Item("github", "warn", "GitHub", t("сейчас не ответил — проверю позже, токен не виноват")))
+            items.append(Item("github", "warn", "GitHub", t("сейчас не ответил — проверю позже, токен не виноват"), unsure=True))
     else:
         items.append(Item("github", "off", "🐙 GitHub"))
 
@@ -359,7 +364,8 @@ async def build_items(probe: bool = True) -> list[Item]:
 # without hunting for it in «➕ Подключить ещё».
 _CONFIGURE = {"gsc": ("⚙️ Google", "setup:gsc"), "yandex": ("⚙️ Яндекс", "setup:yx"),
               "crux": ("⚙️ Скорость Chrome", "setup:crux"), "cloudflare": ("⚙️ Cloudflare", "setup:cf"),
-              "github": ("⚙️ GitHub", "setup:gh"), "watchdog": ("⚙️ Сторож", "setup:watchdog")}
+              "github": ("⚙️ GitHub", "setup:gh"), "watchdog": ("⚙️ Сторож", "setup:watchdog"),
+              "bing": ("⚙️ Bing", "setup:bing")}
 
 
 def _button_rows(items: list[Item]) -> list[list[InlineKeyboardButton]]:
@@ -373,25 +379,39 @@ def _button_rows(items: list[Item]) -> list[list[InlineKeyboardButton]]:
     return rows + [row] if row else rows
 
 
+# The bot's own parts: one line at the end while they work — the owner
+# came for what he connected, and each connection has a line of its own.
+CORE = frozenset({"telegram", "db", "railway", "web", "url", "sites", "secrets"})
+
+
+def _name(title: str) -> str:
+    """A screen line carries only its status icon: «🔎 Bing» → «Bing», «внешний сторож» → «Внешний сторож»."""
+    plain = title.split(" ", 1)[-1] if title and not title[0].isalnum() else title
+    return esc(plain[:1].upper() + plain[1:])
+
+
 async def render_checklist() -> tuple[str, InlineKeyboardMarkup]:
-    """What works is one line, not a list of components; what is broken
-    comes with its fix; what could be connected waits behind one button."""
+    """Every connection on a line of its own, its icon first, by the one
+    legend: ✅ works, 🟠 connected but not working (needs the owner),
+    ⚠️ connected but did not answer (not its key's fault), ➖ not
+    connected. What is broken comes first with its fix; the bot's own
+    parts are one line at the end unless one of them is broken."""
     items = await build_items()
     warn = [i for i in items if i.status == "warn"]
     off = [i for i in items if i.status == "off"]
     deploy = await updates.deploy_problem()
     ok = [i for i in items if i.status == "ok"]
-    lines = [t("🔌 Подключения"), ""]
-    if warn or deploy:
-        lines.append(t("Нужна твоя помощь:"))
-        lines += [f"⚠️ {esc(i.title)}: {esc(i.detail)}" for i in warn]
-        if deploy:
-            lines.append(t("🟠 Новая версия ({sha}) не запустилась — работаю на прежней. Лог сборки — в сообщении «Новая версия бота не запустилась».").format(sha=esc(deploy['sha'])))
-        lines.append("")
-    if ok:
-        lines.append(t("✅ Работает: ") + ", ".join(esc(i.title) for i in ok))
-    if off:
-        lines.append(t("➕ Можно подключить: ") + ", ".join(esc(i.title) for i in off))
+    bad = [i for i in warn if not i.unsure] + ([None] if deploy else [])
+    unsure = [i for i in warn if i.unsure]
+    head = [t(text).format(n=len(of)) for text, of in (("🟠 Нужна твоя помощь: {n}", bad), ("⚠️ Не ответило: {n}", unsure)) if of]
+    lines = [t("🔌 Подключения"), " · ".join(head) if head else t("✅ Всё подключённое работает"), ""]
+    lines += [f"{'⚠️' if i.unsure else '🟠'} {_name(i.title)}: {esc(i.detail)}" for i in warn]
+    if deploy:
+        lines.append(t("🟠 Новая версия ({sha}) не запустилась — работаю на прежней. Лог сборки — в сообщении «Новая версия бота не запустилась».").format(sha=esc(deploy['sha'])))
+    lines += [f"✅ {_name(i.title)}" for i in ok if i.key not in CORE] + [f"➖ {_name(i.title)}" for i in off]
+    core = [esc(i.title) for i in ok if i.key in CORE]
+    if core:
+        lines += ["", t("✅ Сам бот: ") + ", ".join(core)]
 
     rows = _button_rows(warn)
     # What works has a way into its wizard too (to switch off, replace a key) — three to a row.

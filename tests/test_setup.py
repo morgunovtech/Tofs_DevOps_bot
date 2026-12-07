@@ -47,14 +47,16 @@ async def test_checklist_groups_and_buttons(bot, db, cfg, monkeypatch):
     assert "docker" not in items                       # not applicable on Railway
     assert items["watchdog"].status == "off"
 
-    # «🔌 Подключения» is a full screen: what is broken first, with its fix;
-    # then what works and what could be added, a line each — the details of
-    # each optional one wait behind one button.
+    # «🔌 Подключения» is a full screen: what is broken first, with its fix
+    # and a count above the list; every connection a line with its icon;
+    # the bot's own parts one line at the end — the details of each
+    # optional one wait behind one button.
     call = FakeCall("menu_diag")
     await setup.cb_checklist(call, FakeState())
     text = call.message.texts[-1]
-    assert text.startswith("🔌 Подключения\n\nНужна твоя помощь:") and "⚠️ сайты: пока ни одного" in text
-    assert "\n✅ Работает: " in text and "\n➕ Можно подключить: " in text and "aiogram" not in text
+    assert text.startswith("🔌 Подключения\n🟠 Нужна твоя помощь: ") and "\n🟠 Сайты: пока ни одного" in text
+    assert "\n➖ Статус-страница\n" in text and "\n➖ Внешний сторож\n" in text and "🌐" not in text
+    assert "\n✅ Сам бот: Telegram @mrgdvpbot, " in text and "aiogram" not in text
     labels = buttons(call.message.reply_markup)
     assert "➕ Добавить сайт" not in labels and "🌐 Включить статус-страницу" not in labels
     assert "🔄 Проверить снова" in labels and "← Настройки" in labels   # the test alert: «🔔 Когда писать»
@@ -62,6 +64,37 @@ async def test_checklist_groups_and_buttons(bot, db, cfg, monkeypatch):
     assert "Python" not in text and "сборка" not in text
     more = next(b for row in call.message.reply_markup.inline_keyboard for b in row if b.text.startswith("➕ Подключить ещё ("))
     assert more.callback_data == "about:modules:setup"          # the one list, «📖 Что я умею» opens the same
+
+
+async def test_each_connection_has_its_line_and_icon(bot, db, cfg, monkeypatch):
+    """The three states read at a glance: ✅ works, 🟠 the service refused
+    the key, ⚠️ it did not answer, ➖ not connected — never one comma line
+    where the connected ones get lost among the bot's own parts."""
+    cfg(on_railway=True, railway_public_domain="devops.up.railway.app", public_base_url="")
+    await db.activate_or_create_site("https://ex.test")
+    await integrations.set_value("yandex_token", "y" * 40)
+    await integrations.set_value("github_token", "g" * 40)
+    await integrations.set_value("bing_key", "b" * 32)
+    await integrations.record_result("bing", ok=False, reason="timeout")
+    h = await integrations.health("bing")
+    h["fail_since"] = "2026-01-01T00:00:00+00:00"   # a day and more without one answer
+    await integrations._save_health("bing", h)
+    monkeypatch.setattr(runtime, "db_on_persistent_disk", lambda: True)   # the test's base is a temp file
+    monkeypatch.setattr(setup, "_probe_all", lambda: _const({"web": True, "yandex": Probe.REJECTED,
+                                                              "github": (Probe.OK, "me")}))
+    try:
+        text, kb = await setup.render_checklist()
+        lines = text.split("\n")
+        assert lines[1] == "🟠 Нужна твоя помощь: 1 · ⚠️ Не ответило: 1"
+        assert any(x.startswith("🟠 Яндекс.Вебмастер: токен есть, но Яндекс его не принял") for x in lines)
+        assert any(x.startswith("⚠️ Bing Webmaster: Bing не отвечает на ключ") for x in lines)
+        assert "✅ GitHub" in lines and "➖ Google Search Console" in lines
+        assert lines.index("✅ GitHub") < lines.index("➖ Google Search Console")   # working first, then the rest
+        assert "✅ GitHub" not in lines[-1] and lines[-1].startswith("✅ Сам бот: ")
+        assert ("⚙️ GitHub", "setup:gh") in [(b.text, b.callback_data) for row in kb.inline_keyboard for b in row]
+    finally:
+        for key in ("yandex_token", "github_token", "bing_key"):
+            await integrations.set_value(key, None)
 
 
 async def test_public_url_warning_and_docker_on_self_host(bot, db, cfg, monkeypatch):
