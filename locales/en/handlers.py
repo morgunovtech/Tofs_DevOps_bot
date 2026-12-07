@@ -293,6 +293,7 @@ STRINGS: dict[str, str] = {
         "🔌 <b>What can be connected</b> — all optional, I work without it.",
     "<i>Что даёт → кому нужно</i>": "<i>What it gives → who needs it</i>",
     " ⚠️ подключено, но не отвечает": " ⚠️ connected, but not answering",
+    " 🟠 подключено, но не работает": " 🟠 connected, but not working",
     " ✅ подключено": " ✅ connected",
     "← Что я умею": "← What I do",
     "перед тревогой «сайт лёг» перепроверю с серверов check-host.net в других странах; по желанию — "
@@ -1057,6 +1058,7 @@ STRINGS: dict[str, str] = {
     "🌍 Для посетителей\n\n🌐 Статус-страница — {sp}. Публичная страница «всё работает» с историей простоев — её можно дать посетителям.":
         "🌍 For the sites' visitors\n\n🌐 Status page — {sp}. A public «all systems go» page with the downtime history — you can give it to visitors.",
     " · {name} ⚠️ не отвечает": " · {name} ⚠️ not answering",
+    " · {name} 🟠 не работает": " · {name} 🟠 not working",
     "🔔 Когда писать": "🔔 When to write",
     "🔌 Подключения": "🔌 Connections",
     "🌍 Для посетителей": "🌍 For visitors",

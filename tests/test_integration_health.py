@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from db import database
 from db.database import get_active_incidents, save_incident, set_state
+from handlers import about
 from handlers import settings as settings_screen
 from monitors import visitor_checker
 from reports import scheduler, weekly
@@ -95,12 +96,29 @@ async def test_a_refused_key_is_said_once_and_its_return_too(bot, db):
         said = [m for m in bot.sent if m["text"].startswith("🟠 Google Search Console")]
         assert len(said) == 1 and "invalid_grant" in said[0]["text"]
         assert "🔌 Проверить подключение" in buttons(said[0]["reply_markup"])
-        assert "Google ⚠️ не отвечает" in await settings_screen.hub_text()
+        # A refused key needs the owner's hand: 🟠, the same icon as on «🔌 Подключения».
+        assert "Google 🟠 не работает" in await settings_screen.hub_text()
+        assert "Search Console</b> 🟠 подключено, но не работает" in (await about.modules_page())[0]
         google.token_status = 200
         gsc.reset_token_cache()
         assert (await gsc.search_totals("2026-11-01", "2026-11-07"))["clicks"] == 120
         await scheduler.run_integration_health()
         assert bot.sent[-1]["text"] == "✅ Google Search Console: снова работает."
+
+
+async def test_a_day_without_an_answer_is_not_the_keys_fault(bot, db):
+    """Silence for a day is ⚠️ «не отвечает», never 🟠 «не работает»: only
+    a refusal is the key's fault."""
+    await integrations.set_value("github_token", "g" * 40)
+    try:
+        await integrations.record_result("github", ok=False, reason="timeout")
+        h = await integrations.health("github")
+        h["fail_since"] = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+        await set_state("int_health:github", json.dumps(h))
+        assert "GitHub ⚠️ не отвечает" in await settings_screen.hub_text()
+        assert "GitHub</b> ⚠️ подключено, но не отвечает" in (await about.modules_page())[0]
+    finally:
+        await integrations.set_value("github_token", None)
 
 
 async def test_a_new_key_gets_a_new_token(bot, db):

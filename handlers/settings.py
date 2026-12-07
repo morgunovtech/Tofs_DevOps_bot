@@ -98,14 +98,17 @@ async def hub_text() -> str:
              (t("Яндекс"), yandex_webmaster.available()),
              ("Cloudflare", bool(integrations.cf_api_token() or integrations.deploy_hooks())),
              ("GitHub", github.available())]
-    # A key the service refused, or a day without one answer, is not «✅»:
-    # the record is kept by every call (services.integrations), no probe here.
-    broken = [name for name, key in (("Google", "gsc"), (t("Яндекс"), "yandex"), ("GitHub", "github"))
-              if dict(known)[name] and await integrations.broken(key)]
+    # A key the service refused (🟠, the owner's hand) or a day without one
+    # answer (⚠️, not the key's fault) is not «✅»: the record is kept by
+    # every call (services.integrations), no probe here.
+    health = {name: await integrations.health(key) for name, key in
+              (("Google", "gsc"), (t("Яндекс"), "yandex"), ("GitHub", "github"), ("Cloudflare", "cf_audit")) if dict(known)[name]}
+    broken = {name: h.get("refused") for name, h in health.items() if integrations.is_broken(h)}
     on = [name for name, ok in known if ok and name not in broken]
     off = [name for name, ok in known if not ok]
     connections = ((f"{', '.join(on)} ✅" if on else t("ничего не подключено"))
-                   + "".join(t(" · {name} ⚠️ не отвечает").format(name=name) for name in broken)
+                   + "".join(t(" · {name} 🟠 не работает" if refused else " · {name} ⚠️ не отвечает").format(name=name)
+                             for name, refused in broken.items())
                    + (t(" · можно: {items}").format(items=', '.join(off)) if off else ""))
     sp = t("статус-страница вкл.") if settings.status_page_enabled() else t("статус-страница выкл.")
     visitors = sp
