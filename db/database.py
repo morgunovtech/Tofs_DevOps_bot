@@ -21,7 +21,7 @@ import aiosqlite
 from config import config
 from db import migrations as _migrations
 from db.migrations import SchemaTooNew, migrate, schema_version
-from utils.urls import host_key, is_api_check, is_http_url, is_web_page
+from utils.urls import NAMES, host_key, is_api_check, is_http_url, is_web_page
 from utils.validate import CHECK_INTERVAL_MIN
 
 logger = logging.getLogger(__name__)
@@ -109,6 +109,20 @@ async def init_db():
     async with _write_lock:
         await migrate(db)
         await db.commit()
+    await load_names()
+
+
+async def load_names():
+    """The owner's names for hosts into utils.urls.NAMES (site_label)."""
+    names = await get_states_like("name:")
+    NAMES.clear()
+    NAMES.update({k.removeprefix("name:"): v for k, v in names.items()})
+
+
+async def set_name(host: str, name: str | None):
+    """A name for a host («VPN»); None removes it."""
+    await set_state(f"name:{host}", name)
+    await load_names()
 
 
 def migrated_without_copy() -> str | None:

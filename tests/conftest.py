@@ -69,6 +69,7 @@ from services import (  # noqa: E402
     sitestatus,
     updates,
 )
+from utils.urls import NAMES  # noqa: E402
 from web import status_page  # noqa: E402
 
 # ── No network in tests ──────────────────────────────────────────────────────
@@ -138,6 +139,15 @@ def _no_network(monkeypatch):
     if _net_attempts:
         pytest.fail("the test tried to reach the network: " + ", ".join(sorted(set(_net_attempts)))
                     + " — stub the call (monkeypatch) or use aiohttp TestServer", pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_names_left():
+    """utils.urls.NAMES lives in the module: a name one test gave a host
+    must not rename it in the next."""
+    NAMES.clear()
+    yield
+    NAMES.clear()
 
 
 @pytest.fixture(autouse=True)

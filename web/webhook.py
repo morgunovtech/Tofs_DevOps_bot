@@ -15,6 +15,7 @@ from aiohttp import web
 
 from config import config
 from db.database import get_heartbeats, get_state, heartbeat_ping, set_state
+from reports import scheduler
 from services import health, heartbeats, integrations, notifier, public_urls, screenshots, secrets, settings
 from services.notifier import Priority
 from utils.i18n import fmt_duration, t
@@ -201,12 +202,31 @@ async def _harden(request: web.Request, response: web.StreamResponse) -> None:
                                     "font-src https://s.morgunov.tech; frame-ancestors 'none'")
 
 
+async def handle_backup(request: web.Request) -> web.Response:
+    """GET /api/backup/<token>: a fresh copy of the database without tokens
+    and secrets (db.database.shareable_copy) for the owner's server that
+    keeps it — Zima takes it every night and sends it on to B2. The bot
+    remembers when, and says so on «💾 Копия базы» and the main screen."""
+    if not _secret_ok(request.match_info.get("token", ""), secrets.backup_token()):
+        return web.Response(status=403, text="Forbidden")
+    try:
+        data = await scheduler.shareable_bytes()
+    except Exception:
+        logger.exception("Copy for the server failed")
+        return web.Response(status=503, text="no copy now, try later")
+    await set_state("backup_pulled_at", datetime.now(UTC).isoformat(timespec="seconds"))
+    return web.Response(body=data, content_type="application/vnd.sqlite3", headers={
+        "Content-Disposition": f'attachment; filename="tofsdevops-{datetime.now(UTC):%Y%m%d}.db"',
+        "Cache-Control": "no-store"})
+
+
 def create_app() -> web.Application:
     app = web.Application(client_max_size=MAX_BODY_BYTES)
     app.on_response_prepare.append(_harden)   # runs before aiohttp sets its own Server header
     # No HEAD: link checkers and chat previews send it — a look is not a run.
     app.router.add_get("/api/heartbeat/{token}/{job}", handle_heartbeat, allow_head=False)
     app.router.add_post("/api/heartbeat/{token}/{job}", handle_heartbeat)
+    app.router.add_get("/api/backup/{token}", handle_backup, allow_head=False)
     app.router.add_get("/health", handle_health)
     app.router.add_get("/shot/{sig}/{sid}", handle_shot)
     app.router.add_get(r"/badge/{sid:\d{1,9}}-{tok:[0-9a-f]{16}}.svg", handle_badge)

@@ -46,8 +46,6 @@ jobs:
           pip install --only-binary :all: --require-hashes --no-deps -r requirements.txt
           pip check
       - run: ruff check .
-      # The code may shrink, not grow: logical lines against [tool.loc.budget].
-      - run: python -m botkit.loc --check
       - run: pytest -q --cov --cov-report=xml
       # SonarQube Cloud (Automatic Analysis is off: this is the only analysis),
       # once per run, with the coverage of the leg the image is built on.

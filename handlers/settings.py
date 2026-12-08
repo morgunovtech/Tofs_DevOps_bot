@@ -113,7 +113,7 @@ async def hub_text() -> str:
     sp = t("статус-страница вкл.") if settings.status_page_enabled() else t("статус-страница выкл.")
     visitors = sp
     helpers_now = ", ".join(h["name"] for h in await helpers.helpers()) or t("нет")
-    backup = backup_state()[1] + (t(" · по воскресеньям в личку") if settings.weekly_backup() else "")
+    backup = (await backup_state())[1] + (t(" · по воскресеньям в личку") if settings.weekly_backup() else "")
     return (t("⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}\n💳 Оплата серверов — {billing}").format(write=esc(write), silence=esc(silence), helpers_now=esc(helpers_now), connections=esc(connections), visitors=esc(visitors), backup=esc(backup), timezone=esc(settings.timezone()), time=now_local().strftime('%H:%M'), tune=esc(hub_summary()), billing=esc(await billing_screen.summary())))
 
 
@@ -301,10 +301,15 @@ async def cb_quiet(call: CallbackQuery):
 
 # ── The database copy ────────────────────────────────────────────────────────
 
-def backup_text() -> str:
+async def backup_text(private: bool = True) -> str:
+    """private: the screen is in the owner's private chat — the address the
+    server takes the copy from is shown only there."""
     weekly = settings.weekly_backup()
+    where = (t("🔗 Адрес для своего сервера — по нему он забирает копию без секретов, например, ночью на Zima "
+               "и дальше в B2:\n<code>{url}</code>\nОн меняется вместе с адресами задач — кнопкой «🔑 Адрес мог утечь — сменить» в карточке задачи.").format(url=esc(public_urls.backup_url()))
+             if private else t("🔗 Адрес, по которому свой сервер забирает копию, показываю только в личке со мной."))
     return "\n".join([
-        t("💾 Копия базы"), "", backup_state()[2], "",
+        t("💾 Копия базы"), "", (await backup_state())[2], "", where, "",
         t("В копии — сайты, настройки, история проверок, задачи и боты; ключей подключений и секретов ссылок в ней нет."),
         t("Восстановить из копии — пришли мне файл .db прямо в этот чат: скажу, что изменится, и заменю базу только после твоего «да». Прежняя база сохранится рядом."),
         "", t("🗄 По воскресеньям в личку: {state}.").format(state=t("присылаю") if weekly else t("не присылаю"))])
@@ -322,7 +327,12 @@ def backup_kb() -> InlineKeyboardMarkup:
 @router.callback_query(F.data == "menu_backup")
 async def cb_backup(call: CallbackQuery):
     await ack(call)
-    await render(call, backup_text(), backup_kb())
+    await render(call, await backup_text(_private(call)), backup_kb())
+
+
+def _private(call: CallbackQuery) -> bool:
+    chat = getattr(call.message, "chat", None)
+    return getattr(chat, "type", None) == "private"
 
 
 @router.callback_query(F.data == "menu_reports")
@@ -371,7 +381,7 @@ async def cb_settings_pick(call: CallbackQuery):
     elif kind == "set_q":
         await render(call, await quiet_text(), await quiet_kb())
     elif kind == "set_wb":
-        await render(call, backup_text(), backup_kb())
+        await render(call, await backup_text(_private(call)), backup_kb())
     else:
         await render(call, _reports_text(), _reports_kb())
 

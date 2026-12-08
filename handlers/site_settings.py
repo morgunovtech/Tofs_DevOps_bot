@@ -8,7 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
-from db.database import get_active_page_urls, update_site_settings
+from db.database import get_active_page_urls, set_name, update_site_settings
 from handlers.common import ack, back_button, cancel_kb, cb_args, forget_secret, render, site_by_cb
 from monitors.availability import CONSECUTIVE_FAILURE_THRESHOLD, HTTP_METHODS, phrase_state
 from reports.scheduler import PAGE_CHECKS, close_inapplicable, reset_site_schedule
@@ -16,7 +16,7 @@ from services import public_urls, settings
 from utils.i18n import t
 from utils.parse import parse_accepted_codes, parse_header_lines
 from utils.text import esc
-from utils.urls import is_api_check, is_http_url, is_web_page, site_label
+from utils.urls import MAX_NAME, NAMES, host_of, is_api_check, is_http_url, is_web_page, site_label
 
 router = Router(name="site_settings")
 
@@ -41,6 +41,10 @@ class SiteHeadersForm(StatesGroup):
 
 class SiteBodyForm(StatesGroup):
     body = State()
+
+
+class SiteNameForm(StatesGroup):
+    name = State()
 
 
 async def advanced_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
@@ -118,6 +122,9 @@ async def sset_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
     how_often = t(_SIMPLE_INTERVALS.get(interval, "раз в {interval} мин")).format(interval=interval)
     lines = [t("⚙️ Настройки сайта: {label}").format(label=esc(site_label(site['url']))) + "\n",
              t("⏱ Проверяю {how_often}.").format(how_often=how_often)]
+    host = host_of(site["url"])
+    if NAMES.get(host):
+        lines.append(t("✏️ Название «{name}» — вместо адреса {host} на всех экранах.").format(name=esc(NAMES[host]), host=esc(host)))
     if http:
         kw = (site.get("keyword") or "").strip()
         if kw and _is_head(site):
@@ -139,6 +146,8 @@ async def sset_screen(site: dict) -> tuple[str, InlineKeyboardMarkup]:
     # «📸 Как выглядит сайт» is gone: the card shows the page itself.
     if is_web_page(site["url"], site.get("http_method")):
         rows.append([InlineKeyboardButton(text=t("⚡ Скорость у посетителей"), callback_data=f"spd:{sid}")])
+    if host:
+        rows.append([InlineKeyboardButton(text=t("✏️ Название"), callback_data=f"snm:{sid}")])
     rows.append([InlineKeyboardButton(text=t("🛠 Для продвинутых"), callback_data=f"ssetx:{sid}")])
     rows.append([InlineKeyboardButton(text=t("🗑 Убрать из мониторинга"), callback_data=f"delsite:{sid}")])
     rows.append([InlineKeyboardButton(text=t("← К сайту"), callback_data=f"check_site:{sid}")])
@@ -455,3 +464,35 @@ async def msg_site_body(message: Message, state: FSMContext):
     await state.clear()
     await update_site_settings(site["id"], http_body=None if raw.strip() == "-" else raw)
     await _show(message, site["id"], advanced=True)
+
+
+@router.callback_query(F.data.startswith("snm:"))
+async def cb_site_name(call: CallbackQuery, state: FSMContext):
+    """✏️ A name for the site's host: every check of that host shows it."""
+    args = cb_args(call, 1)
+    site = await site_by_cb(args[0]) if args else None
+    if not site or not host_of(site["url"]):
+        await ack(call, t("Сайт не найден"), show_alert=True)
+        return
+    await ack(call)
+    await state.set_state(SiteNameForm.name)
+    await state.update_data(sset_site_id=site["id"])
+    await render(call, t("✏️ Как назвать {host}? Например, «VPN» или «Домашний сервер» — до {n} символов. Название увидишь вместо адреса везде, где он есть: в списках, тревогах и отчётах.\n\nПришли <code>-</code>, чтобы вернуть адрес.").format(host=esc(host_of(site["url"])), n=MAX_NAME),
+                 cancel_kb(f"sset:{site['id']}"))
+
+
+@router.message(SiteNameForm.name)
+async def msg_site_name(message: Message, state: FSMContext):
+    site = await _form_site(message, state)
+    if not site:
+        return
+    name = " ".join((message.text or "").split())
+    # No <, >, &: a name stands where a host stood, and not every screen
+    # escaped a host — it could not hold them.
+    if name != "-" and (not 1 <= len(name) <= MAX_NAME or set(name) & set("<>&")):
+        await message.answer(t("Нужно название до {n} символов, без &lt;, &gt; и &amp;. Попробуй ещё раз:").format(n=MAX_NAME),
+                             reply_markup=cancel_kb(f"sset:{site['id']}"))
+        return
+    await state.clear()
+    await set_name(host_of(site["url"]), None if name == "-" else name)
+    await _show(message, site["id"])

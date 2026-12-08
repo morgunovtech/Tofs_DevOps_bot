@@ -108,6 +108,19 @@ def host_key(url: str) -> str:
         return url
 
 
+def is_server_check(url: str) -> bool:
+    """A tcp:// or ping:// check watches a machine, not a site: it is shown
+    under «Серверы», grouped by host (services/servers.py)."""
+    return url.startswith(("tcp://", "ping://"))
+
+
+def port_of(url: str) -> int | None:
+    try:
+        return urlparse(url).port
+    except ValueError:
+        return None
+
+
 def host_of(url: str) -> str:
     """Lower-cased hostname, '' when the URL has none."""
     try:
@@ -126,6 +139,12 @@ def bare_host(host: str) -> str:
 
 
 _USERINFO_RE = re.compile(r"//[^/?#@]*@")
+
+# Names the owner gave to hosts («VPN», «Домашний сервер»): lower-cased
+# host → name. Filled from bot_state «name:<host>» by db.database.load_names
+# at start and after every change; site_label shows the name for the host.
+NAMES: dict[str, str] = {}
+MAX_NAME = 30
 
 
 def site_label(url: str) -> str:
@@ -148,9 +167,10 @@ def site_label(url: str) -> str:
 def _label(url: str) -> str:
     p = urlparse(url)
     port = p.port
-    host = display_host(p.hostname or "")
+    name = NAMES.get((p.hostname or "").lower())
+    host = name or display_host(p.hostname or "")
     if p.scheme == "tcp":
-        shown = f"[{host}]" if ":" in host else host
+        shown = f"[{host}]" if ":" in host and not name else host
         return f"{shown}:{port}" if host and port else (shown or url)
     if p.scheme == "ping":
         return f"ping {host}" if host else url

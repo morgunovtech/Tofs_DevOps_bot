@@ -703,6 +703,15 @@ STRINGS: dict[str, str] = {
         "other sites', and a ban will be 🔴 again.\n"
         "If that was the plan — nothing to do. If the ban went by accident (with a deploy, say) — put it back "
         "and tap «{button}» again.",
+    "отвечает на ping": "answers ping",
+    "{ok} из {n} в порядке": "{ok} of {n} fine",
+    "новая версия бота не запустилась, работаю на прежней": "the new version of the bot did not start, running the previous one",
+    "диск почти заполнен": "the disk is almost full",
+    "здесь работает бот · копия базы {when}": "the bot runs here · database copy {when}",
+    "{n} {checks} в порядке": "{n} {checks} fine",
+    "порт {port} открыт": "port {port} open",
+    "порты {ports} открыты": "ports {ports} open",
+    "копия базы: {words}": "database copy: {words}",
 }
 
 # Russian singular → (English singular, English plural).
