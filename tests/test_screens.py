@@ -29,6 +29,7 @@ from services import integrations, notifier, screenshots, search_closed, secrets
 from services import maintenance as maint_service
 from services import settings as settings_service
 from services.actions import heartbeat_keyboard
+from utils.clock import to_local
 
 NOW = datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -411,10 +412,12 @@ def test_seo_headline_asserts_only_what_was_measured():
     assert "🔴 <b>В Google сайта нет</b>. С моей стороны помех нет" in text
     assert "📇 Google: главной нет в индексе 🔴 (просканирована, но не проиндексирована — Google обошёл" in text
 
-    old = dict(gone, at=(datetime.now(UTC) - timedelta(days=4)).isoformat(timespec="seconds"))
+    then = datetime.now(UTC) - timedelta(days=4)
+    old = dict(gone, at=then.isoformat(timespec="seconds"))
     text = seo.seo_text(url, _snap(google=old), google_on=True)
     assert "✅ Сайт открыт" in text and "свежих нет" in text         # old data is dated, not asserted
-    assert f"📇 Google: по данным на {search_closed.day((datetime.now(UTC) - timedelta(days=4)).date().isoformat())} главная не была в индексе 🔴" in text
+    # The owner's day, not UTC's: from 21:00 UTC they differ in Moscow.
+    assert f"📇 Google: по данным на {search_closed.day(to_local(then).date().isoformat())} главная не была в индексе 🔴" in text
 
     text = seo.seo_text(url, _snap(), google_on=True, yandex_on=True)
     assert "📇 Google: подключён, данные появятся после утренней проверки" in text and "📇 Яндекс: подключён, данные появятся" in text
