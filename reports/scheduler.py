@@ -2043,9 +2043,10 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
             text = "\n".join([
                 t("🔴 {title} · {state}").format(title=esc(title), state=esc(job.state)),
                 t("«{job}» на связи, но пока в его отчёте 🔴, он не говорит, что всё в порядке — нужно сделать то, о чём строка.").format(job=esc(job.name)),
+                *closed,    # above the rest of the report: clip() cuts from the end, and this is said once
                 *([""] + [t("Ещё в отчёте:")] + [f"{heartbeats.STATUS_ICONS[i['level']]} {esc(i['name'])} — {esc(i['text'])}" for i in others]
                   if others else []),
-                "", t("Починишь — следующий отчёт придёт без 🔴, и я напишу."), *closed])
+                "", t("Починишь — следующий отчёт придёт без 🔴, и я напишу.")])
             priority = Priority.CRITICAL
             kb = (InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
                       text=t("📋 Отчёт {name}").format(name=title), callback_data=f"blk:seen:{job.name}")]])

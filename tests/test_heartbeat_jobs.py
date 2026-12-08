@@ -4,6 +4,7 @@ clean, only known jobs with their own token are marked, and what a bot
 sends is checked and shown with its age."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -341,8 +342,21 @@ async def test_under_mute_another_red_line_rings_with_the_end_of_the_first(bot, 
     assert len(bot.sent) == 2 and not bot.sent[1]["silent"]
     lines = bot.sent[1]["text"].split("\n")
     assert lines[0] == "🔴 Zima · RAID: один диск выпал"
-    assert lines[-1].startswith("✅ Zima · Time Machine Nastya: снова не 🔴 — последняя копия сегодня.")
+    assert lines[3].startswith("✅ Zima · Time Machine Nastya: снова не 🔴 — последняя копия сегодня.")
     assert await peek_notifications() == []                     # nothing left to arrive after it
+    # The longest reports there can be (& is five characters escaped): the end still arrives whole.
+    def amp(red):
+        return {"title": "&" * 40, "kind": "server", "heartbeat": False, "items": [
+            {"name": "&" * 39 + n, "level": "critical" if n == red else "warning", "text": "&" * 120} for n in "abcde"]}
+    async with await _client() as c:
+        await c.post(f"/api/heartbeat/{token}/zima", json=amp("a"))
+    await scheduler.run_heartbeat_watch()
+    async with await _client() as c:
+        await c.post(f"/api/heartbeat/{token}/zima", json=amp("b"))
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 4 and bot.sent[3]["text"].endswith("(обрезано)")      # it was cut, and
+    assert re.search(r"^✅ (&amp;){40} · (&amp;){39}a: снова не 🔴 — (&amp;){120}\. Было: (&amp;){120} — длилось .+, с .+\.$",
+                     bot.sent[3]["text"], re.M)                               # not where the end is
 
 
 async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, db):
