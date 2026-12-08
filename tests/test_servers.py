@@ -1,0 +1,157 @@
+"""🖥 Servers on the main screen, names the owner gives to hosts, payments
+on the main screen."""
+
+import os
+from datetime import UTC, datetime, timedelta
+
+from aiohttp.test_utils import TestClient, TestServer
+from conftest import FakeCall, FakeMessage, FakeState, buttons
+
+from db.database import heartbeat_ping, set_name, set_state
+from handlers import blocks, menu, site_settings
+from handlers import settings as settings_screen
+from reports import scheduler
+from services import billing, public_urls, sitestatus
+from services import heartbeats as heartbeats_service
+from services import settings as settings_service
+from utils.urls import site_label
+from web.webhook import create_app
+
+
+async def _reporting(job: str, payload: dict):
+    await settings_service.add_heartbeat_job(job, 60)
+    await set_state(f"hb_added:{job}", (datetime.now(UTC) - timedelta(days=10)).isoformat())
+    await heartbeat_ping(job)
+    await heartbeats_service.save_status(job, heartbeats_service.parse_status(payload))
+
+
+async def test_a_name_stands_for_the_host_everywhere(db):
+    assert site_label("tcp://194.0.2.9:443") == "194.0.2.9:443"
+    await set_name("194.0.2.9", "VPN")
+    assert site_label("tcp://194.0.2.9:443") == "VPN:443"
+    assert site_label("ping://194.0.2.9") == "ping VPN"
+    await set_name("ex.test", "Сайт")
+    assert site_label("https://ex.test/api") == "Сайт/api"
+    await set_name("194.0.2.9", None)
+    assert site_label("tcp://194.0.2.9:443") == "194.0.2.9:443"
+
+
+async def test_the_name_form_on_the_site_settings(bot, db):
+    sid = await db.activate_or_create_site("tcp://194.0.2.9:443")
+    text, kb = await site_settings.sset_screen(await db.get_site(sid))
+    assert f"snm:{sid}" in [b.callback_data for row in kb.inline_keyboard for b in row]
+    state = FakeState()
+    await site_settings.cb_site_name(FakeCall(f"snm:{sid}"), state)
+    assert state.data["sset_site_id"] == sid
+    msg = FakeMessage("<b>x</b>")
+    await site_settings.msg_site_name(msg, state)
+    assert "без &lt;" in msg.texts[-1] and site_label("tcp://194.0.2.9:443") == "194.0.2.9:443"
+    msg = FakeMessage("  VPN   на  justhost ")
+    await site_settings.msg_site_name(msg, state)
+    assert site_label("tcp://194.0.2.9:443") == "VPN на justhost:443"
+    text, _ = await site_settings.sset_screen(await db.get_site(sid))
+    assert "Название «VPN на justhost» — вместо адреса 194.0.2.9" in text
+    await site_settings.cb_site_name(FakeCall(f"snm:{sid}"), state)
+    await site_settings.msg_site_name(FakeMessage("-"), state)
+    assert site_label("tcp://194.0.2.9:443") == "194.0.2.9:443"
+
+
+async def test_ports_and_the_report_of_one_host_are_one_server(bot, db):
+    """The VPN box: two port checks and the report of its collector are one
+    line under «Серверы», not three — and not under «Сайты»."""
+    web_id = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(web_id, "avail", status="ok", ms=90, error=None)
+    for port in (443, 2053):
+        sid = await db.activate_or_create_site(f"tcp://194.0.2.9:{port}")
+        await sitestatus.update(sid, "avail", status="ok", ms=1, error=None)
+    await _reporting("vpn", {"title": "🛡 VPN", "kind": "server", "host": "194.0.2.9", "items": [
+        {"name": "xray", "level": "ok", "text": "работает"},
+        {"name": "Диск", "level": "warning", "text": "88 %"}]})
+    await _reporting("zima", {"title": "🖥 Zima", "kind": "server", "items": [
+        {"name": f"Проверка {n}", "level": "ok", "text": "ок"} for n in range(13)]})
+    header, kb = await menu.build_main_menu()
+    sites_part = header.split("<b>Серверы</b>")[0]
+    assert "194.0.2.9" not in sites_part and "✅ ex.test" in sites_part
+    assert ("<b>Серверы</b>\n🟠 VPN · порты 443, 2053 открыты · 1 из 2 в порядке\n"
+            "   ↳ 🟠 Диск · 88 %\n✅ Zima · 13 проверок в порядке") in header
+    assert header.startswith("🟠 1 проблема")
+    assert "vpn" not in header.split("<b>Боты и задачи</b>")[1]   # said once, under «Серверы»
+    assert "🖥 Серверы" in buttons(kb)
+
+    await set_name("194.0.2.9", "VPN justhost")
+    call = FakeCall("blk:servers")
+    await menu.cb_servers(call)
+    page = call.message.texts[-1]
+    assert "🟠 <b>VPN justhost</b> · порты 443, 2053 открыты" in page and "✅ xray — работает" in page
+    data = [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row]
+    assert "blk:seen:vpn" in data and "blk:seen:zima" in data and sum(d.startswith("check_site:") for d in data) == 2
+
+
+async def test_a_port_down_is_said_on_its_server_line(bot, db):
+    up = await db.activate_or_create_site("tcp://198.51.100.7:443")
+    await sitestatus.update(up, "avail", status="ok", ms=1, error=None)
+    down = await db.activate_or_create_site("tcp://198.51.100.7:2053")
+    await sitestatus.update(down, "avail", status="down", ms=None, error="connection refused")
+    header, _ = await menu.build_main_menu()
+    line = next(x for x in header.split("\n") if x.startswith("🔴 198.51.100.7"))
+    assert line.startswith("🔴 198.51.100.7 · 2053: ") and line.endswith("порт 443 открыт")
+    assert "<b>Сайты</b>" not in header
+
+
+async def test_payments_are_on_the_main_screen(bot, db):
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
+    header, kb = await menu.build_main_menu()
+    assert "<b>Оплаты</b>\nПока не заведены" in header and "💳 Оплаты" in buttons(kb)
+    await billing.add("VPN", "500 ₽", billing.today() + timedelta(days=3), 1, 1, None)
+    await billing.add("Proton", "€4", billing.today() + timedelta(days=40), 1, 1, None)
+    header, _ = await menu.build_main_menu()
+    part = header.split("<b>Оплаты</b>\n")[1].split("\n\n")[0].split("\n")
+    assert part[0].startswith("🟠 VPN · ") and part[0].endswith(", 500 ₽") and part[1].startswith("✅ Proton · ")
+    assert header.startswith("🟠 1 проблема")
+
+
+async def test_the_railway_host_is_a_server(bot, db, cfg):
+    cfg(on_railway=True)
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
+    header, _ = await menu.build_main_menu()
+    assert "<b>Серверы</b>\n⏳ Railway · копия базы: первая — сегодня ночью" in header
+    assert "резервная копия" not in header          # said once, on the Railway line
+    await set_state("disk_alerted", "critical")
+    header, _ = await menu.build_main_menu()
+    assert "🔴 Railway · диск почти заполнен, копия базы" in header
+
+
+async def test_a_server_takes_the_copy_without_secrets(bot, db, cfg, tmp_path):
+    """Zima takes the copy every night by its address; the bot remembers
+    when, and the Sunday file in the chat is not needed then."""
+    cfg(db_path=str(tmp_path / "bot.db"))
+    await set_state("secret:heartbeat", "x" * 32)
+    async with TestClient(TestServer(create_app())) as c:
+        assert (await c.get("/api/backup/wrong")).status == 403
+        assert await scheduler.pulled_at() is None
+        r = await c.get("/" + public_urls.backup_url().split("/", 3)[3])
+        assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
+        body = await r.read()
+    assert body.startswith(b"SQLite format 3") and b"x" * 32 not in body
+    assert await scheduler.pulled_at() is not None
+    assert not [n for n in os.listdir(scheduler._backups_dir()) if n.startswith("pull-")]   # nothing left
+    await scheduler.send_db_backup_to_telegram()
+    assert not [m for m in bot.sent if "document" in m]
+
+
+async def test_the_backup_line_knows_the_server(db, monkeypatch):
+    monkeypatch.setattr(blocks, "backup_info", lambda: ("bot-1.db", datetime.now(UTC) - timedelta(hours=2)))
+    assert (await blocks.backup_state())[0] == "✅" and "сервер" not in (await blocks.backup_state())[1]
+    await set_state("backup_pulled_at", (datetime.now(UTC) - timedelta(hours=1)).isoformat())
+    icon, words, line = await blocks.backup_state()
+    assert icon == "✅" and "сервер забрал в" in words and "не присылаю, пока он забирает" in line
+    await set_state("backup_pulled_at", (datetime.now(UTC) - timedelta(hours=40)).isoformat())
+    icon, words, line = await blocks.backup_state()
+    assert icon == "🟠" and words.startswith("сервер не забирает с") and "backup.sh" in line
+
+
+async def test_the_copy_address_is_shown_in_the_private_chat_only(db):
+    assert public_urls.backup_url() in await settings_screen.backup_text(private=True)
+    assert "/api/backup/" not in await settings_screen.backup_text(private=False)

@@ -55,6 +55,11 @@ def badge_url(site_id: int) -> str:
     return f"{base_url()}/badge/{site_id}-{badge_token(site_id)}.svg"
 
 
+def backup_url() -> str:
+    """Where a server takes the database copy without secrets every night."""
+    return f"{base_url()}/api/backup/{secrets.backup_token()}"
+
+
 def heartbeat_url(job: str) -> str:
     """The job's own address: its token, not the shared secret (services.secrets)."""
     return f"{base_url()}/api/heartbeat/{secrets.heartbeat_token(job)}/{_seg(job)}"

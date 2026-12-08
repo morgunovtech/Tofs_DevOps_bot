@@ -1,10 +1,10 @@
 """The main screen answers «is everything OK?» without a tap: blocks —
-🌐 web services, what other bots see (📣 Соцсети), 🤖 bots and systems —
-a line per thing with its key number, problems right in the text. One
-button per block opens its full page; nothing else on the screen."""
+🌐 sites, 🖥 servers, mail, 💳 payments, 🤖 bots and what they report —
+a line per thing with its key number, problems right in the text, at
+most three lines of one report. One button per block opens its full page
+or card; the summary itself stays short."""
 
 
-import re
 from datetime import datetime, timedelta
 
 from aiogram import Bot, Dispatcher, F, Router
@@ -12,10 +12,12 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 
+from config import config
 from db.database import (
     get_active_host_urls,
     get_active_incidents,
     get_all_sites,
+    get_state,
 )
 from handlers import seo as seo_screen
 from handlers.blocks import backup_state
@@ -23,12 +25,13 @@ from handlers.common import ack, render
 from handlers.mail import mail_brief
 from monitors import domain_checker, ssl_checker
 from monitors.mail_checker import MAIL_CHECKS, carriers
-from services import heartbeats, humanize, maintenance, notifier, settings, sitestatus, updates
+from services import billing, heartbeats, humanize, maintenance, notifier, settings, sitestatus, updates
+from services import servers as servers_mod
 from services.heartbeats import Job, Watchdog, job_states
 from utils.clock import stamp, to_local, utcnow
 from utils.i18n import plural, t
-from utils.text import esc
-from utils.urls import is_api_check, is_web_page, site_label, ssl_applies
+from utils.text import day_words, esc
+from utils.urls import is_api_check, is_server_check, is_web_page, site_label, ssl_applies
 
 router = Router(name="menu")
 
@@ -39,7 +42,10 @@ FRESH_REGION_MINUTES = 7 * 60
 # The sites block shows this many lines, the worst first; the rest are a
 # count with how many of them are problems.
 MAIN_SITES = 10
-_RANK = {"🔴": 0, "🟠": 1, "⚠️": 2, "🔧": 3, "⏳": 4, "✅": 5}
+_RANK = servers_mod.RANK
+# A server or a report shows at most this many of its bad lines.
+MAIN_PROBLEMS = 3
+plain_title = servers_mod.plain_title
 
 
 async def mute_until_local() -> str | None:
@@ -132,7 +138,10 @@ async def site_state(site: dict, incidents: list[dict] | None = None) -> tuple[s
         icon = humanize.level_icon(humanize.worst_severity(sev for _, sev, _ in notes))
         return icon, paused + ", ".join(words for *_, words in notes), age
     ms = best_ms(st)[0]
-    word = humanize.fmt_seconds(ms) if ms is not None else t("открывается")
+    if is_server_check(site["url"]):   # a port that connects in 0.00 s says only that it is open
+        word = t("отвечает") if site["url"].startswith("ping://") else t("открыт")
+    else:
+        word = humanize.fmt_seconds(ms) if ms is not None else t("открывается")
     return ("🔧" if paused else "✅"), paused + word, age
 
 
@@ -141,11 +150,6 @@ def main_job_lines(jobs: list[Job]) -> list[str]:
     things were checked; the time is said only when it is late."""
     return [f"{j.icon} {esc(j.name)}" if j.icon == "✅" else f"{j.icon} {esc(j.name)} · {esc(j.state)}"
             for j in jobs]
-
-
-def plain_title(title: str) -> str:
-    """A block title as words: «📣 Соцсети · 6 227» → «Соцсети · 6 227»."""
-    return re.sub(r"^\W+", "", title) or title
 
 
 async def mail_rows(sites: list[dict]) -> list[tuple[str, str, str]]:
@@ -187,33 +191,78 @@ def headline(problem_icons: list[str], checked: str) -> str:
     return f"{worst} {n} {plural(n, 'проблема', 'проблемы', 'проблем')}{checked}"
 
 
-async def status_blocks(jobs: list[Job]) -> list[tuple[Job, str, list[tuple[str, str, str]]]]:
-    """(job, title, [(icon, name, text)]) for every bot that reports what it
-    sees; a late bot's block is one «не знаю» line."""
+async def reports(jobs: list[Job]) -> list[servers_mod.Report]:
+    """What every bot that reports says; a late bot's report is one «не знаю» line."""
     out = []
     for j in jobs:
         status = await heartbeats.job_status(j.name)
         if status:
-            out.append((j, heartbeats.status_title(j, status), heartbeats.status_items(j, status)))
+            out.append(servers_mod.Report(j, heartbeats.status_title(j, status), heartbeats.status_items(j, status),
+                                          status.get("host"), bool(status.get("server"))))
     return out
 
 
 async def system_lines(watchdog: Watchdog | None) -> list[tuple[str, str, str]]:
     """(icon, name, state) of the bot's own systems: the watchdog that would
-    tell if it died, its database backup, a deploy that did not start."""
+    tell if it died, its database backup, a deploy that did not start — on
+    Railway the last two are on its line under «Серверы»."""
     out = []
     if watchdog:
         out.append((watchdog.icon, t("сторож {name}").format(name=watchdog.name),
                     "" if watchdog.icon == "✅" else watchdog.state))
     else:
         out.append(("", t("Внешнего сторожа нет"), t("подключи в «🤖 Боты и задачи»")))
-    icon, words, _ = backup_state()
+    if config.on_railway:
+        return out
+    icon, words, _ = await backup_state()
     if icon != "✅":
         out.append((icon, t("резервная копия"), words))
-    deploy = await updates.deploy_problem()
-    if deploy:
+    if await updates.deploy_problem():
         out.append(("🟠", t("новая версия бота"), t("не запустилась, работаю на прежней")))
     return out
+
+
+async def all_servers(states: list[tuple[dict, str, str]], reported: list[servers_mod.Report]) -> list[servers_mod.Server]:
+    """The servers, the bot's own Railway host first when it runs there."""
+    out = servers_mod.servers(states, reported)
+    if config.on_railway:
+        out.insert(0, servers_mod.own_host(await backup_state(), bool(await updates.deploy_problem()),
+                                           await get_state("disk_alerted")))
+    return out
+
+
+def server_lines(srv: list[servers_mod.Server], limit: int | None = MAIN_PROBLEMS) -> list[str]:
+    """A line per server; under it the lines of its report that are not ✅,
+    at most limit of them."""
+    lines = []
+    for s in srv:
+        lines.append(f"{s.icon} {esc(s.name)} · {esc(s.words)}")
+        shown = s.problems if limit is None else s.problems[:limit]
+        lines += [f"   ↳ {icon} {esc(name)} · {esc(text)}" for icon, name, text in shown]
+        if len(s.problems) > len(shown):
+            lines.append("   ↳ " + t("… и ещё {n}").format(n=len(s.problems) - len(shown)))
+    return lines
+
+
+def report_lines(r: servers_mod.Report) -> list[str]:
+    """A bot's report under «Боты и задачи»: its title with the key number
+    when all is well, else the lines that are not ✅ under it."""
+    icon, words, bad = servers_mod.report_line(r)
+    title = servers_mod.plain_title(r.title)
+    if icon == "✅":
+        return [f"✅ {esc(title)}" + ("" if " · " in title else f" · {esc(words)}")]
+    lines = [f"{icon} {esc(title)} · {esc(words)}"]
+    lines += [f"   ↳ {i} {esc(name)} · {esc(text)}" for i, name, text in bad[:MAIN_PROBLEMS]]
+    if len(bad) > MAIN_PROBLEMS:
+        lines.append("   ↳ " + t("… и ещё {n}").format(n=len(bad) - MAIN_PROBLEMS))
+    return lines
+
+
+async def billing_lines() -> list[tuple[str, str]]:
+    """(icon, line) per paid service, the nearest date first."""
+    now = billing.today()
+    return [(billing.icon(s, now), f"{billing.icon(s, now)} {esc(s.name)} · {day_words(s.due_date)}, {esc(s.amount)}")
+            for s in sorted(await billing.services(), key=lambda s: s.due_date)]
 
 
 async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
@@ -231,12 +280,17 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     incidents = await get_active_incidents()
     # Problems first (a stable sort: within a level the sites keep their
     # order), so a down site is never below the fold of the first ten.
-    states = [(s, *await site_state(s, incidents)) for s in sites]
-    states.sort(key=lambda t: _RANK.get(t[1], 9))
+    all_states = [(s, *await site_state(s, incidents)) for s in sites]
+    all_states.sort(key=lambda t: _RANK.get(t[1], 9))
+    states = [x for x in all_states if not is_server_check(x[0]["url"])]
     avail = [(await sitestatus.get(s["id"])).get("avail") for s in sites]
     newest = max((a for a in avail if a and a.get("at")), key=lambda a: a["at"], default=None)
     mail = await mail_rows(sites)
-    reported = await status_blocks(jobs)
+    reported = await reports(jobs)
+    srv = await all_servers([(s, icon, state) for s, icon, state, _ in all_states], reported)
+    server_jobs = {r.job.name for r in reported if r.server}
+    others = {r.job.name: r for r in reported if not r.server}
+    bills = await billing_lines()
     systems = await system_lines(watchdog)
 
     lines: list[str] = []
@@ -248,22 +302,31 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
             bad = sum(1 for _, icon, _, _ in hidden if icon in PROBLEM_ICONS)
             lines.append(t("… и ещё {n}").format(n=len(hidden))
                          + (t(", из них с проблемами: {bad}").format(bad=bad) if bad else ""))
+    if srv:
+        lines += ["", t("<b>Серверы</b>"), *server_lines(srv)]
     if mail:
         lines += ["", t("<b>Почта</b>"), *(f"{icon} {esc(domain)} · {esc(words)}" for icon, domain, words in mail)]
-    for _, title, rows in reported:
-        lines += ["", f"<b>{esc(plain_title(title))}</b>",
-                  *(f"{icon} {esc(name)} · {esc(text)}" for icon, name, text in rows)]
-    lines += ["", t("<b>Боты и задачи</b>"), *main_job_lines(jobs),
-              *(f"{icon} {esc(name)}{f' · {esc(state)}' if state else ''}".lstrip()
-                for icon, name, state in systems)]
+    lines += ["", t("<b>Оплаты</b>"), *(line for _, line in bills)] if bills else \
+             ["", t("<b>Оплаты</b>"), t("Пока не заведены — кнопка «💳 Оплаты»: напомню за неделю до списания.")]
+    lines += ["", t("<b>Боты и задачи</b>")]
+    for j in jobs:
+        if j.name in others:
+            lines += report_lines(others[j.name])
+        elif j.name not in server_jobs:
+            lines += main_job_lines([j])
+    lines += [f"{icon} {esc(name)}{f' · {esc(state)}' if state else ''}".lstrip() for icon, name, state in systems]
 
     # Counted by the things themselves, not by the lines on the screen: a
-    # site below the fold still counts, and a silent bot's «не знаю» block
-    # is the same problem as its line under «Боты и задачи».
+    # site below the fold still counts, a server with two bad lines in its
+    # report is two, a silent bot is one.
     problems = [icon for _, icon, _, _ in states if icon in PROBLEM_ICONS]
+    problems += [icon for s in srv if s.icon in PROBLEM_ICONS for icon in ([i for i, _, _ in s.problems] or [s.icon])]
     problems += [icon for icon, _, _ in mail if icon in PROBLEM_ICONS]
-    problems += [icon for j, _, rows in reported if j.icon == "✅" for icon, _, _ in rows if icon in PROBLEM_ICONS]
-    problems += [j.icon for j in jobs if j.icon in PROBLEM_ICONS]
+    problems += [icon for icon, _ in bills if icon in PROBLEM_ICONS]
+    for r in others.values():
+        icon, _, bad = servers_mod.report_line(r)
+        problems += [i for i, _, _ in bad if i in PROBLEM_ICONS] or ([icon] if icon in PROBLEM_ICONS else [])
+    problems += [j.icon for j in jobs if j.icon in PROBLEM_ICONS and j.name not in others and j.name not in server_jobs]
     problems += [icon for icon, _, _ in systems if icon in PROBLEM_ICONS]
     if not newest and not any(j.ago is not None for j in jobs):
         head = t("⏳ Первая проверка через минуту") if sites else t("⏳ Жду первой связи")
@@ -290,11 +353,14 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     blocks = []
     if states:
         blocks.append(InlineKeyboardButton(text=t("🌐 Сайты"), callback_data="blk:sites"))
-    else:   # tasks without sites: the way to the first site stays on the screen
+    else:   # no sites: the way to the first one stays on the screen
         blocks.append(InlineKeyboardButton(text=t("➕ Сайт"), callback_data="site_add"))
-    blocks += [InlineKeyboardButton(text=title.split(" · ")[0], callback_data=f"blk:seen:{j.name}")
-               for j, title, _ in reported if len(f"blk:seen:{j.name}".encode()) <= 64]
+    if srv:
+        blocks.append(InlineKeyboardButton(text=t("🖥 Серверы"), callback_data="blk:servers"))
+    blocks += [InlineKeyboardButton(text=r.title.split(" · ")[0], callback_data=f"blk:seen:{name}")
+               for name, r in others.items() if len(f"blk:seen:{name}".encode()) <= 64]
     blocks.append(InlineKeyboardButton(text=t("🤖 Боты и задачи"), callback_data="blk:bots"))
+    blocks.append(InlineKeyboardButton(text=t("💳 Оплаты"), callback_data="bill:list"))
     rows += [blocks[i:i + 3] for i in range(0, len(blocks), 3)]
     # Silence is one tap from the main screen: a pause when the owner is
     # about to work on something, and the way out of it while it lasts.
@@ -302,6 +368,32 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
                  InlineKeyboardButton(text=t("🔔 Снова писать"), callback_data="mute:off") if mute_until
                  else InlineKeyboardButton(text=t("🔕 Помолчать…"), callback_data="menu_mute")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == "blk:servers")
+async def cb_servers(call: CallbackQuery):
+    """🖥 Every server with every line of its report; a button to each
+    report's card and to each port or ping check."""
+    await ack(call)
+    incidents = await get_active_incidents()
+    states = [(s, *(await site_state(s, incidents))[:2]) for s in await get_all_sites()]
+    srv = await all_servers(states, await reports(await job_states()))
+    icons = {site["id"]: icon for site, icon, _ in states}
+    lines = [t("🖥 Серверы"), ""]
+    rows = []
+    for s in srv:
+        lines.append(f"{s.icon} <b>{esc(s.name)}</b> · {esc(s.words)}")
+        lines += [f"   {icon} {esc(name)} — {esc(text)}" for icon, name, text in s.items]
+        if s.job and len(f"blk:seen:{s.job}".encode()) <= 64:
+            rows.append([InlineKeyboardButton(text=t("📋 Отчёт {name}").format(name=s.name), callback_data=f"blk:seen:{s.job}")])
+        rows += [[InlineKeyboardButton(text=f"{icons.get(site['id'], '')} {site_label(site['url'])}".lstrip(),
+                                       callback_data=f"check_site:{site['id']}")] for site in s.sites]
+    if not srv:
+        lines.append(t("Серверов пока нет. Сервер — это проверка порта (tcp://адрес:порт) или ping, "
+                       "либо бот или задача, чей отчёт помечен как сервер."))
+    lines += ["", t("Своё название серверу — в карточке его проверки: «⚙️ Настройки сайта → ✏️ Название».")]
+    rows.append([InlineKeyboardButton(text=t("➕ Проверка порта"), callback_data="site_add"), InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
+    await render(call, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 async def send_main_menu(target: Message | CallbackQuery):

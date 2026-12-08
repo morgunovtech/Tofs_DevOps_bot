@@ -105,6 +105,7 @@ from utils.urls import (
     is_api_check,
     is_api_url,
     is_http_url,
+    is_server_check,
     is_web_page,
     owned_domain,
     registrable_domain,
@@ -667,8 +668,8 @@ def _short(text: str, n: int) -> str:
 async def cb_sites_block(call: CallbackQuery):
     """«🌐 Сайты» on the main screen: one site — its card at once; more — a
     list, the sites that need a look first, SITES_PAGE per page
-    (blk:sites:<page>)."""
-    sites = await get_all_sites()
+    (blk:sites:<page>). Ports and ping are servers (blk:servers)."""
+    sites = [s for s in await get_all_sites() if not is_server_check(s["url"])]
     if not sites:
         await ack(call, t("Сайтов пока нет"), show_alert=True)
         return

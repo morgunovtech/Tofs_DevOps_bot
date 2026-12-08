@@ -14,6 +14,7 @@ import sqlite3
 import time
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MAX_INSTANCES
@@ -2599,11 +2600,39 @@ async def send_copy_to_owner(caption: str) -> str | None:
                 os.remove(path)
 
 
+async def shareable_bytes() -> bytes:
+    """The same copy as send_copy_to_owner, as bytes: for the server that
+    takes it by its address (web.webhook handle_backup)."""
+    async with _share_lock:
+        os.makedirs(_backups_dir(), mode=0o700, exist_ok=True)
+        path = os.path.join(_backups_dir(), f"pull-{datetime.now(UTC):%Y%m%d-%H%M%S}.db")
+        try:
+            await shareable_copy(path)
+            return await asyncio.to_thread(Path(path).read_bytes)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+
+
+# A server that took the copy this recently keeps it off the bot's host:
+# the Sunday file in the chat is not needed then.
+PULLED_FRESH_HOURS = 36
+
+
+async def pulled_at() -> datetime | None:
+    """When a server last took the copy by its address (handle_backup)."""
+    return parse_iso_utc(await get_state("backup_pulled_at"))
+
+
 async def send_db_backup_to_telegram():
     """Weekly: a copy of the database for the owner's private chat — the
     off-host copy with zero extra infrastructure. Without tokens and
-    secrets, never into a group; it can be switched off in «🔔 Когда писать»."""
+    secrets, never into a group; it can be switched off in «🔔 Когда писать».
+    Skipped while a server takes the copy every night (handle_backup)."""
     if not settings.weekly_backup():
+        return
+    pulled = await pulled_at()
+    if pulled and datetime.now(UTC) - pulled < timedelta(hours=PULLED_FRESH_HOURS):
         return
     problem = await send_copy_to_owner(
         t("🗄 Еженедельная копия базы бота: сайты, настройки, история. Ключей подключений и секретов в ней "

@@ -47,7 +47,7 @@ async def test_main_menu_header_states(bot, db):
     assert "🟠 ex.test · чинится, expiring" in header               # on its site's line, said once
     labels = [b.text for row in kb.inline_keyboard for b in row]
     # «Что не так» first, then a button per block — not one per site.
-    assert labels == ["🟠 Что не так", "🌐 Сайты", "🤖 Боты и задачи", "⚙️ Настройки", "🔕 Помолчать…"]
+    assert labels == ["🟠 Что не так", "🌐 Сайты", "🤖 Боты и задачи", "💳 Оплаты", "⚙️ Настройки", "🔕 Помолчать…"]
     assert kb.inline_keyboard[1][0].callback_data == "blk:sites"
     await maint_service.pause_site(sid, None)
     await save_incident(sid, "availability", "Site down: HTTP 502", "critical")
@@ -233,8 +233,8 @@ async def test_main_menu_header_is_short_when_all_is_well(bot, db):
     labels = [b.text for row in kb.inline_keyboard for b in row]
     # A button per block, not per site; no «Что не так» on a good day, no
     # «Проверить всё сейчас» — the screen is never older than a minute or two.
-    assert labels == ["🌐 Сайты", "🤖 Боты и задачи", "⚙️ Настройки", "🔕 Помолчать…"]
-    assert [len(row) for row in kb.inline_keyboard] == [2, 2]       # blocks; settings + mute
+    assert labels == ["🌐 Сайты", "🤖 Боты и задачи", "💳 Оплаты", "⚙️ Настройки", "🔕 Помолчать…"]
+    assert [len(row) for row in kb.inline_keyboard] == [3, 2]       # blocks; settings + mute
 
 
 async def _long_standing(*jobs):
@@ -283,7 +283,7 @@ async def test_tasks_and_bots_sit_on_the_main_screen(bot, db):
     header, kb = await menu.build_main_menu()
     assert "Пока ни за чем не слежу" not in header and "<b>Боты и задачи</b>" in header
     assert "<b>Сайты</b>" not in header
-    assert buttons(kb) == ["➕ Сайт", "🤖 Боты и задачи", "⚙️ Настройки", "🔕 Помолчать…"]
+    assert buttons(kb) == ["➕ Сайт", "🤖 Боты и задачи", "💳 Оплаты", "⚙️ Настройки", "🔕 Помолчать…"]
 
 
 async def test_main_screen_shows_the_watchdog(bot, db, monkeypatch):
@@ -586,9 +586,9 @@ async def test_a_task_from_the_server_variable_can_be_removed_in_the_bot(bot, db
 
 
 async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
-    """«Соцсети живы, подписчики подписываются» next to the sites: a block
-    per reporting bot; a problem line spoils the headline; a silent bot's
-    old lines turn into one «не знаю»."""
+    """«Соцсети живы, подписчики подписываются» under «Боты и задачи»: one
+    line per reporting bot, its bad lines under it; a problem line spoils
+    the headline; a silent bot is its silence, not its old lines."""
     sid = await db.activate_or_create_site("https://a.test")
     await sitestatus.update(sid, "avail", status="ok", ms=100)
     await settings_service.add_heartbeat_job("socialtracker", 1440)
@@ -600,8 +600,11 @@ async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
                   {"name": "LinkedIn", "level": "warning", "text": "cookie истекает через 3 дн."}]}))
     header, _ = await menu.build_main_menu()
     assert header.startswith("🟠 1 проблема")
-    # The block title as words: another bot's emoji does not reach the screen.
-    assert "<b>Соцсети</b>\n✅ Telegram-канал · 12 340, +18 за сутки\n🟠 LinkedIn · cookie истекает через 3 дн." in header
+    # The block title as words: another bot's emoji does not reach the screen;
+    # a line that is fine stays in the card.
+    assert ("<b>Боты и задачи</b>\n🟠 Соцсети · 1 из 2 в порядке\n"
+            "   ↳ 🟠 LinkedIn · cookie истекает через 3 дн.") in header
+    assert "Telegram-канал" not in header
     assert "blk:seen:socialtracker" in [b.callback_data for row in _.inline_keyboard for b in row]
     call = FakeCall("blk:seen:socialtracker")
     await blocks.cb_seen(call)
@@ -620,7 +623,7 @@ async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
     await conn.execute("UPDATE heartbeats SET last_ping = datetime('now', '-3 days') WHERE job = 'socialtracker'")
     await conn.commit()
     header, _ = await menu.build_main_menu()
-    assert "<b>Соцсети</b>\n⚠️ socialtracker · молчит — не знаю, что сейчас" in header and "LinkedIn" not in header
+    assert "\n🟠 Соцсети · молчит" in header and "LinkedIn" not in header
 
     call = FakeCall("hb_del_ok:socialtracker")
     await heartbeats.cb_hb_del_ok(call)
@@ -857,7 +860,13 @@ async def test_the_silence_screen_names_what_is_quiet_and_lifts_it(bot, db):
 
 async def test_a_fine_backup_is_not_on_the_main_screen(bot, db, monkeypatch):
     await db.activate_or_create_site("https://a.test")
-    monkeypatch.setattr(menu, "backup_state", lambda: ("✅", "сегодня 03:00", ""))
+    async def fine():
+        return "✅", "сегодня 03:00", ""
+
+    async def stale():
+        return "🟠", "последняя 1 дек 03:00", ""
+
+    monkeypatch.setattr(menu, "backup_state", fine)
     assert "резервная копия" not in (await menu.build_main_menu())[0]
-    monkeypatch.setattr(menu, "backup_state", lambda: ("🟠", "последняя 1 дек 03:00", ""))
+    monkeypatch.setattr(menu, "backup_state", stale)
     assert "\n🟠 резервная копия · последняя 1 дек 03:00" in (await menu.build_main_menu())[0]

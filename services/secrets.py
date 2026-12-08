@@ -132,6 +132,13 @@ def heartbeat_token(job: str) -> str:
     return hmac.new(_heartbeat.encode(), f"hb:{job}".encode(), hashlib.sha256).hexdigest()[:24]
 
 
+def backup_token() -> str:
+    """The token of the address a server takes the database copy from
+    (/api/backup/<token>), derived from the heartbeat secret like a job's:
+    «🔑» changes it too."""
+    return hmac.new(_heartbeat.encode(), b"backup", hashlib.sha256).hexdigest()[:32]
+
+
 def shots_key() -> str:
     return _shots
 

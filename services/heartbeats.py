@@ -164,14 +164,16 @@ def digest_line(job: Job) -> tuple[str, bool]:
 #
 #   POST /api/heartbeat/<job's token>/<job>  Content-Type: application/json
 #   {"title": "📣 Соцсети",                       ≤ 40 chars
-#    "items": [{"name": "Telegram-канал",         ≤ 10 items, name ≤ 40
+#    "items": [{"name": "Telegram-канал",         ≤ 16 items, name ≤ 40
 #               "level": "ok",                    ok | warning | critical | unknown
 #               "text": "12 340, +18 за сутки"}], ≤ 120
 #    "open_url": "https://t.me/some_bot",         optional, https
+#    "kind": "server",                            optional: the block is a server
+#    "host": "203.0.113.7",                       optional: one line with the tcp/ping checks of this host
 #    "heartbeat": true}                           false: status only, not a mark
 
 STATUS_ICONS = {"ok": "✅", "warning": "🟠", "critical": "🔴", "unknown": humanize.UNCHECKED}
-MAX_STATUS_ITEMS = 10
+MAX_STATUS_ITEMS = 16
 
 
 class StatusError(ValueError):
@@ -203,8 +205,11 @@ def parse_status(data) -> dict:
     open_url = data.get("open_url")
     if open_url is not None and not _https_link(open_url):
         raise StatusError("open_url: an https link up to 200 characters")
+    host = data.get("host")
     return {"title": title.strip()[:40] if isinstance(title, str) and title.strip() else None,
-            "items": out_items, "open_url": open_url}
+            "items": out_items, "open_url": open_url,
+            "server": data.get("kind") == "server" or bool(host),
+            "host": host.strip().lower()[:100] if isinstance(host, str) and host.strip() else None}
 
 
 def _https_link(value) -> bool:

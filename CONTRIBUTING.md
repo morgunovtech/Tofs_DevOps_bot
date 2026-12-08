@@ -15,7 +15,6 @@ python -m venv .venv && . .venv/bin/activate
 pip install --require-hashes --no-deps -r requirements-dev.txt   # the dev tools, a hashed lock too
 pip install --require-hashes --no-deps -r requirements.txt   # exactly what the image gets
 ruff check .          # lint + import order
-python -m botkit.loc --check   # logical lines against [tool.loc.budget]: the ceiling only goes down
 pytest -q             # no network, no Telegram
 sed '/^botkit @/,/# via/d' requirements.txt | pip-audit -r /dev/stdin --strict
 ```

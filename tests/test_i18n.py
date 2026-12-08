@@ -202,7 +202,7 @@ async def test_main_screen(bot, db):
     english_only(menu._due("домен", -1))
     for icon, name, state in await menu.system_lines(None):
         english_only(f"{icon} {name} {state}")
-    for part in blocks.backup_state():
+    for part in await blocks.backup_state():
         english_only(part)
 
 
