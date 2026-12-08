@@ -399,6 +399,11 @@ STRINGS: dict[str, str] = {
     "на связи, последний раз {duration} назад": "in touch, last time {duration} ago",
     "так и не выходит на связь — подключали?": "still has not checked in — was it connected?",
     "пока не выходит на связь": "has not checked in yet",
+    "на связи, но работа ещё не завершалась": "in touch, but its work has not finished yet",
+    "на связи, но работа не завершалась {duration}": "in touch, but its work has not finished for {duration}",
+    "🔴 {name} — на связи, но в отчёте 🔴: {state}": "🔴 {name} — in touch, but its report has a 🔴: {state}",
+    "🟠 {name} — {state}, а должна завершаться {rhythm}: посмотри её лог":
+        "🟠 {name} — {state}, though it should finish {rhythm}: look at its log",
     "✅ {name} — {state} (выходит на связь {rhythm})": "✅ {name} — {state} (checks in {rhythm})",
     "🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, запускается ли":
         "🟠 {name} — silent for {duration}, though it checks in {rhythm}: see whether it runs",

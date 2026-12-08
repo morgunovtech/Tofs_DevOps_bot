@@ -55,6 +55,15 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
     if job.icon == "✅":
         lines += [f"✅ {esc(job.state[:1].upper() + job.state[1:])}.", t("Выходит на связь {rhythm}. Замолчит — напишу.").format(rhythm=rhythm)]
         rows.append([InlineKeyboardButton(text=t("🔗 Как подключена"), callback_data=f"hb_ask:{name}")])
+    elif job.icon == "🔴":
+        # Its report came without the mark: the report's 🔴 line, shown below, is why.
+        lines += [t("🔴 На связи, но в отчёте 🔴 — пока он там, «{n}» не говорит, что всё в порядке.").format(n=n),
+                  t("Выходит на связь {rhythm}. Уйдёт 🔴 — напишу.").format(rhythm=rhythm)]
+        rows.append([InlineKeyboardButton(text=t("🔗 Как подключена"), callback_data=f"hb_ask:{name}")])
+    elif job.reporting:
+        lines += [t("🟠 {state} — а должна завершаться {rhythm}.").format(state=esc(job.state[:1].upper() + job.state[1:]), rhythm=rhythm), "",
+                  t("Отчёт приходит — значит, «{n}» работает, но сама работа не доходит до конца. Посмотри её лог и запусти вручную.").format(n=n)]
+        rows.append([InlineKeyboardButton(text=t("🔗 Как подключена"), callback_data=f"hb_ask:{name}")])
     elif job.icon == "🟠":
         lines += [t("🟠 {n}, а выходит на связь {rhythm}.").format(n=esc(job.state[:1].upper() + job.state[1:]), rhythm=rhythm), "",
                   t("Обычно это значит, что задача не запустилась или упала, не дойдя до конца. Проверь её. Если меняли адрес для отметок — подключи заново.")]
@@ -74,7 +83,7 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
                                                  url=status["open_url"])])
     if await get_state(f"hb_legacy:{name}"):
         lines += ["", t("⚠️ Выходит на связь по старому адресу, общему для всех задач. Он работает, но лучше заменить его на собственный адрес задачи — он за кнопкой «🔗» ниже: тогда утечка одной строки не откроет остальные.")]
-    rows.append([InlineKeyboardButton(text=t("🗑 Такой задачи нет — убрать") if job.icon not in ("✅", "🟠")
+    rows.append([InlineKeyboardButton(text=t("🗑 Такой задачи нет — убрать") if job.icon not in ("✅", "🟠", "🔴")
                                       else t("🗑 Убрать"), callback_data=f"hb_del:{name}")])
     rows.append([InlineKeyboardButton(text=t("← Боты и задачи"), callback_data="blk:bots")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)

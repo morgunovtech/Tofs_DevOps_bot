@@ -616,12 +616,19 @@ async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
     assert "✅ Telegram-канал · 12 340" in call.message.texts[-1]
     assert call.message.reply_markup.inline_keyboard[0][0].url == "https://t.me/social_tracker_bot"
     watch = await scheduler._watch_lines(morning=False)
-    assert watch[:4] == [("📣 Соцсети:", True), ("✅ Telegram-канал — 12 340, +18 за сутки", True),
+    assert watch[:4] == [("📣 Соцсети:", False), ("✅ Telegram-канал — 12 340, +18 за сутки", True),
                          ("🟠 LinkedIn — cookie истекает через 3 дн.", False), ("", True)]
 
     conn = await db.get_db()
     await conn.execute("UPDATE heartbeats SET last_ping = datetime('now', '-3 days') WHERE job = 'socialtracker'")
     await conn.commit()
+    # Its report still comes, the daily mark does not: in touch, the work stopped finishing.
+    header, _ = await menu.build_main_menu()
+    assert "\n🟠 Соцсети · на связи, но работа не завершалась 3 дн\n" in header and "LinkedIn" in header
+    # Neither comes: silent — and its old lines say nothing about now.
+    status = json.loads(await db.get_state("hb_status:socialtracker"))
+    await db.set_state("hb_status:socialtracker", json.dumps(
+        {**status, "at": (datetime.now(UTC) - timedelta(days=3)).isoformat()}, ensure_ascii=False))
     header, _ = await menu.build_main_menu()
     assert "\n🟠 Соцсети · молчит" in header and "LinkedIn" not in header
 

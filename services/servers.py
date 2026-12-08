@@ -33,7 +33,7 @@ def plain_title(title: str) -> str:
 class Report(NamedTuple):
     job: Job
     title: str
-    items: list[Item]      # heartbeats.status_items: a late job's is one ⚠️ line
+    items: list[Item]      # heartbeats.status_items: a silent job's is one ⚠️ line
     host: str | None
     server: bool
 
@@ -42,22 +42,45 @@ class Server(NamedTuple):
     icon: str
     name: str
     words: str             # the line on the main screen after the name
-    problems: list[Item]   # the report's lines that are not ✅
+    problems: list[Item]   # the report's lines shown under it: not ✅ and not named on the line
     job: str | None        # its report's card: blk:seen:<job>
     sites: list[dict]      # its port and ping checks: check_site:<id>
     items: list[Item] = []   # every line of the report, for the servers page
+    count: list[str] = []    # report_problems: what the headline counts for it
+
+
+def _in_touch(job: Job) -> bool:
+    return job.icon == "✅" or job.reporting
 
 
 def report_line(r: Report) -> tuple[str, str, list[Item]]:
-    """(icon, words, problem lines) of a report for one line: «13 проверок
-    в порядке» or «11 из 13 в порядке» with the two that are not."""
-    if r.job.icon != "✅":
+    """(icon, words, the lines under it) of a report for one line: «13
+    проверок в порядке», «11 из 13 в порядке» with the two that are not.
+    A 🔴 line is named on the line itself, the rest of what is not ✅ goes
+    under it. A job out of touch is its own words («молчит 3 ч»); one in
+    touch by its report alone, with no 🔴 in it, says the work stopped
+    finishing, its lines under it."""
+    if not _in_touch(r.job):
         return r.job.icon, r.job.state, []
     bad = [i for i in r.items if i[0] != "✅"]
+    red = next((i for i in bad if i[0] == "🔴"), None)
+    if red:
+        return "🔴", f"{red[1]}: {red[2]}" if red[2] else red[1], [i for i in bad if i is not red]
+    if r.job.reporting:
+        return r.job.icon, r.job.state, bad
     n = len(r.items)
     if not bad:
         return "✅", t("{n} {checks} в порядке").format(n=n, checks=plural(n, "проверка", "проверки", "проверок")), []
     return worst(i[0] for i in bad), t("{ok} из {n} в порядке").format(ok=n - len(bad), n=n), bad
+
+
+def report_problems(r: Report) -> list[str]:
+    """What a report adds to the headline's count: each of its lines that
+    is not ✅, and the job itself when it is out of touch or its work stopped
+    finishing — a 🔴 line already says why the mark is missing."""
+    own = [r.job.icon] if r.job.icon in PROBLEM_ICONS and r.job.icon != "🔴" else []
+    lines = [i for i, _, _ in r.items if i in PROBLEM_ICONS] if _in_touch(r.job) else []
+    return own + lines
 
 
 def checks_words(checks: list[tuple[dict, str, str]]) -> str:
@@ -95,7 +118,7 @@ def servers(states: list[tuple[dict, str, str]], reports: list[Report]) -> list[
             icon = worst([icon, *(i for _, i, _ in mine)])
             words = f"{checks_words(mine)} · {words}"
         name = NAMES.get(r.host or "") or plain_title(r.title).split(" · ")[0]
-        out.append(Server(icon, name, words, bad, r.job.name, [s for s, _, _ in mine], r.items))
+        out.append(Server(icon, name, words, bad, r.job.name, [s for s, _, _ in mine], r.items, report_problems(r)))
     for host, mine in by_host.items():
         out.append(Server(worst(i for _, i, _ in mine), NAMES.get(host) or display_host(host),
                           checks_words(mine), [], None, [s for s, _, _ in mine]))

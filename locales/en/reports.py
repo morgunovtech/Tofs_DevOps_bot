@@ -295,6 +295,19 @@ STRINGS: dict[str, str] = {
     "последний раз на связи {duration} назад": "last in touch {duration} ago",
     "на связь так и не выходит": "has never checked in",
     "🟠 «{job}» молчит: {detail}, а выходит на связь {rhythm}.": "🟠 «{job}» is silent: {detail}, though it checks in {rhythm}.",
+    "🔴 {title} · {state}": "🔴 {title} · {state}",
+    "«{job}» на связи, но пока в его отчёте 🔴, он не говорит, что всё в порядке — нужно сделать то, о чём строка.":
+        "«{job}» is in touch, but while its report has a 🔴 it does not say all is well — the line says what to do.",
+    "Ещё в отчёте:": "Also in the report:",
+    "Починишь — следующий отчёт придёт без 🔴, и я напишу.": "Fix it — the next report comes without the 🔴, and I write.",
+    "📋 Отчёт {name}": "📋 {name} report",
+    "🟠 «{job}» {state}, а должна завершаться {rhythm}.": "🟠 «{job}» {state}, though it should finish {rhythm}.",
+    "Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.":
+        "Its report comes — so «{job}» runs, but the work itself does not get to the end.",
+    "Посмотри её лог и запусти вручную.": "Look at its log and run it by hand.",
+    " — длилось {duration}, с {since}": " — it lasted {duration}, since {since}",
+    "✅ {title} · {line}: снова не 🔴{now}. Было: {was}{lasted}.": "✅ {title} · {line}: no longer 🔴{now}. It was: {was}{lasted}.",
+    "✅ «{job}» снова доводит работу до конца{lasted}.": "✅ «{job}» gets its work to the end again{lasted}.",
     "⚠️ «{job}» так и не выходит на связь — похоже, не подключили.\nЖду связи {rhythm}, но её ещё не было, и я не могу "
     "сказать, работает ли «{job}».\n\nТакой бот или задача есть — нажми «Подключить», там всё по шагам. Нет — «Удалить».":
         "⚠️ «{job}» has never checked in — it seems it was not connected.\nI expect it {rhythm}, but it has not happened yet, "

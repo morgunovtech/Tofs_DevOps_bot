@@ -1,6 +1,7 @@
 """🖥 Servers on the main screen, names the owner gives to hosts, payments
 on the main screen."""
 
+import json
 import os
 from datetime import UTC, datetime, timedelta
 
@@ -155,3 +156,34 @@ async def test_the_backup_line_knows_the_server(db, monkeypatch):
 async def test_the_copy_address_is_shown_in_the_private_chat_only(db):
     assert public_urls.backup_url() in await settings_screen.backup_text(private=True)
     assert "/api/backup/" not in await settings_screen.backup_text(private=False)
+
+
+async def test_a_server_holding_back_its_mark_is_its_red_line_not_silence(bot, db):
+    """zima-server sends heartbeat: false while its report has a 🔴: the
+    server line names that line, the headline counts the report's problems,
+    and «молчит» stays for a server with no report at all."""
+    await settings_service.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", (datetime.now(UTC) - timedelta(days=10)).isoformat())
+    conn = await db.get_db()
+    await conn.execute("INSERT INTO heartbeats (job, last_ping) VALUES ('zima', datetime('now', '-5 hours'))")
+    await conn.commit()
+    await heartbeats_service.save_status("zima", heartbeats_service.parse_status({
+        "title": "🖥 Zima", "kind": "server", "heartbeat": False, "items": [
+            {"name": "RAID", "level": "ok", "text": "оба диска в строю"},
+            {"name": "Time Machine Nastya", "level": "critical", "text": "копии нет 49 дн."},
+            {"name": "Диск", "level": "warning", "text": "88 %"}]}))
+    header, _ = await menu.build_main_menu()
+    assert ("<b>Серверы</b>\n🔴 Zima · Time Machine Nastya: копии нет 49 дн.\n"
+            "   ↳ 🟠 Диск · 88 %") in header
+    assert header.startswith("🔴 2 проблемы") and "молчит" not in header
+    call = FakeCall("blk:servers")
+    await menu.cb_servers(call)
+    page = call.message.texts[-1]
+    assert "🔴 <b>Zima</b> · Time Machine Nastya: копии нет 49 дн." in page and "✅ RAID — оба диска в строю" in page
+    # No report for the interval either: now it is silence, and its old lines say nothing.
+    status = json.loads(await db.get_state("hb_status:zima"))
+    await set_state("hb_status:zima", json.dumps(
+        {**status, "at": (datetime.now(UTC) - timedelta(hours=3)).isoformat()}))
+    header, _ = await menu.build_main_menu()
+    assert "\n🟠 Zima · молчит 3 ч" in header and "Time Machine" not in header
+    assert header.startswith("🟠 1 проблема")

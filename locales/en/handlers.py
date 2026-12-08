@@ -425,6 +425,12 @@ STRINGS: dict[str, str] = {
     "🤖 Это бот или сервис": "🤖 It is a bot or a service",
     "🗓 Это задача по расписанию": "🗓 It is a scheduled job",
     "Выходит на связь {rhythm}. Замолчит — напишу.": "Checks in {rhythm}. If it goes silent — I write.",
+    "🔴 На связи, но в отчёте 🔴 — пока он там, «{n}» не говорит, что всё в порядке.":
+        "🔴 In touch, but its report has a 🔴 — while it is there, «{n}» does not say all is well.",
+    "Выходит на связь {rhythm}. Уйдёт 🔴 — напишу.": "Checks in {rhythm}. When the 🔴 is gone — I write.",
+    "🟠 {state} — а должна завершаться {rhythm}.": "🟠 {state} — though it should finish {rhythm}.",
+    "Отчёт приходит — значит, «{n}» работает, но сама работа не доходит до конца. Посмотри её лог и запусти вручную.":
+        "Its report comes — so «{n}» runs, but the work itself does not get to the end. Look at its log and run it by hand.",
     "🔗 Как подключена": "🔗 How it is connected",
     "🟠 {n}, а выходит на связь {rhythm}.": "🟠 {n}, though it checks in {rhythm}.",
     "Обычно это значит, что задача не запустилась или упала, не дойдя до конца. Проверь её. Если меняли адрес для отметок — подключи заново.":

@@ -19,7 +19,7 @@ from reports import scheduler
 from services import health, heartbeats, integrations, notifier, public_urls, screenshots, secrets, settings
 from services.notifier import Priority
 from utils.i18n import fmt_duration, t
-from utils.text import esc, parse_sqlite_utc
+from utils.text import esc
 from web import status_page
 
 logger = logging.getLogger(__name__)
@@ -79,6 +79,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
                 t("⚠️ «{job}» выходит на связь по старому адресу — общему для всех задач. Он продолжает работать, но лучше заменить его на собственный адрес задачи: тогда утечка одной строки не откроет остальные. Адрес — в карточке задачи, «🔗 Как подключена».").format(job=esc(job)), Priority.NORMAL)
     elif await get_state(f"hb_legacy:{job}"):
         await set_state(f"hb_legacy:{job}", None)      # moved to its own address
+    # Before this contact: how long the job was out of touch, if it was.
+    before = (await heartbeats.job_state(job, settings.heartbeat_jobs()[job], (await get_heartbeats()).get(job))).heard
     mark = True
     if request.method == "POST" and request.content_type == "application/json":
         # A bot may send what it sees along with the mark (services.heartbeats).
@@ -89,16 +91,17 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
             status = heartbeats.parse_status(data)
         except (ValueError, heartbeats.StatusError) as e:
             return web.Response(status=400, text=f"bad status: {e}")
+        # false: the lines only — and zima-server's health.sh keeps back the
+        # mark while its report has a 🔴. Either way the job is in touch.
         mark = data.get("heartbeat", True) is not False
         await heartbeats.save_status(job, status)
     if mark:
-        last = parse_sqlite_utc((await get_heartbeats()).get(job))
         await heartbeat_ping(job)
-        if await get_state(f"hb_alerted:{job}"):
-            await set_state(f"hb_alerted:{job}", None)
-            away = fmt_duration((datetime.now(UTC) - last).total_seconds() / 60) if last else None
-            await notifier.send(t("✅ «{job}» снова на связи — без связи было {away}.").format(job=esc(job), away=away) if away
-                                else t("✅ «{job}» вышел на связь — теперь слежу за ним.").format(job=esc(job)), Priority.NORMAL)
+    if await get_state(f"hb_alerted:{job}"):
+        await set_state(f"hb_alerted:{job}", None)
+        away = fmt_duration((datetime.now(UTC) - before).total_seconds() / 60) if before else None
+        await notifier.send(t("✅ «{job}» снова на связи — без связи было {away}.").format(job=esc(job), away=away) if away
+                            else t("✅ «{job}» вышел на связь — теперь слежу за ним.").format(job=esc(job)), Priority.NORMAL)
     return web.Response(text="ok")
 
 

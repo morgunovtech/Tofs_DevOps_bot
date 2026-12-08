@@ -238,3 +238,76 @@ async def test_without_a_public_address_the_screen_says_the_link_will_not_work(b
     await hb_screens.cb_hb_bot(call)
     assert "нет публичного адреса" in call.message.texts[-1]
     assert await get_state("hb_alerted:backup") is None
+
+
+ZIMA_RED = {"title": "🖥 Zima", "kind": "server", "heartbeat": False, "items": [
+    {"name": "RAID", "level": "ok", "text": "оба диска в строю"},
+    {"name": "Time Machine Nastya", "level": "critical", "text": "копии нет 49 дн."},
+    {"name": "Диск", "level": "warning", "text": "88 %"}]}
+
+
+async def test_a_report_with_a_red_line_is_in_touch_and_names_that_line(bot, db):
+    """zima-server's health.sh keeps back its mark while its report has a 🔴
+    (heartbeat: false). The job is in touch: the verdict is that line, the
+    alert rings once with it in the headline, and its end is said with how
+    long it lasted. «Молчит» only when no report comes either."""
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", (datetime.now(UTC) - timedelta(days=10)).isoformat())
+    await _marked(db, "zima", timedelta(hours=5))
+    token = secrets.heartbeat_token("zima")
+    async with await _client() as c:
+        assert (await c.post(f"/api/heartbeat/{token}/zima", json=ZIMA_RED)).status == 200
+    [job] = await heartbeats.job_states()
+    assert (job.icon, job.state, job.reporting) == ("🔴", "Time Machine Nastya: копии нет 49 дн.", True)
+    assert job.ago is not None and job.ago < 1                       # in touch by its report
+    assert heartbeats.status_items(job, await heartbeats.job_status("zima"))[1][0] == "🔴"   # lines are current
+    card, _ = await hb_screens.job_screen("zima")
+    assert card.startswith("🤖 zima\n🔴 На связи, но в отчёте 🔴") and "🔴 Time Machine Nastya · копии нет 49 дн." in card
+    assert "молчит" not in card
+
+    await scheduler.run_heartbeat_watch()
+    [alert] = bot.sent
+    lines = alert["text"].split("\n")
+    assert lines[0] == "🔴 Zima · Time Machine Nastya: копии нет 49 дн." and not alert["silent"]
+    assert "🟠 Диск — 88 %" in alert["text"] and "молчит" not in alert["text"] and "RAID" not in alert["text"]
+    assert [b.callback_data for row in alert["reply_markup"].inline_keyboard for b in row] == ["blk:seen:zima"]
+    # The next hourly report with the same line, its days counted up: said once.
+    async with await _client() as c:
+        await c.post(f"/api/heartbeat/{token}/zima", json={**ZIMA_RED, "items": [
+            {**i, "text": "копии нет 50 дн."} if i["level"] == "critical" else i for i in ZIMA_RED["items"]]})
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1
+    # The digest names it once — in the report's block, not again in the task's line.
+    watch = await scheduler._watch_lines(morning=False, short=True)
+    assert [line for line, _ in watch] == ["🖥 Zima:", "🔴 Time Machine Nastya — копии нет 50 дн.", "🟠 Диск — 88 %"]
+
+    # Fixed: health.sh marks again.
+    async with await _client() as c:
+        assert (await c.post(f"/api/heartbeat/{token}/zima", json={**ZIMA_RED, "heartbeat": True, "items": [
+            {"name": "Time Machine Nastya", "level": "ok", "text": "последняя копия сегодня"}]})).status == 200
+    await scheduler.run_heartbeat_watch()
+    assert bot.sent[-1]["text"].startswith(
+        "✅ Zima · Time Machine Nastya: снова не 🔴 — последняя копия сегодня. Было: копии нет 50 дн. — длилось 5 ч")
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 2 and await get_state("hb_report:zima") is None
+
+
+async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", (datetime.now(UTC) - timedelta(days=10)).isoformat())
+    await _marked(db, "zima", timedelta(hours=5))
+    await heartbeats.save_status("zima", heartbeats.parse_status(ZIMA_RED))
+    status = json.loads(await get_state("hb_status:zima"))
+    await set_state("hb_status:zima", json.dumps(
+        {**status, "at": (datetime.now(UTC) - timedelta(hours=3)).isoformat()}, ensure_ascii=False))
+    [job] = await heartbeats.job_states()
+    assert (job.icon, job.state, job.reporting) == ("🟠", "молчит 3 ч", False)   # since the report, not the mark
+    assert heartbeats.status_items(job, status)[0][2] == "молчит — не знаю, что сейчас"
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and "«zima» молчит: последний раз на связи 3 ч назад" in bot.sent[0]["text"]
+    # A report without the mark is contact: the silence is over, its 🔴 is the news.
+    async with await _client() as c:
+        await c.post(f"/api/heartbeat/{secrets.heartbeat_token('zima')}/zima", json=ZIMA_RED)
+    assert bot.sent[1]["text"] == "✅ «zima» снова на связи — без связи было 3 ч."
+    await scheduler.run_heartbeat_watch()
+    assert bot.sent[2]["text"].startswith("🔴 Zima · Time Machine Nastya:") and len(bot.sent) == 3
