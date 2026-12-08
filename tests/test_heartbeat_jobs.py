@@ -311,3 +311,7 @@ async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, d
     assert bot.sent[1]["text"] == "✅ «zima» снова на связи — без связи было 3 ч."
     await scheduler.run_heartbeat_watch()
     assert bot.sent[2]["text"].startswith("🔴 Zima · Time Machine Nastya:") and len(bot.sent) == 3
+    # Removed and added again: the old 🔴 alert does not keep the new one quiet.
+    assert await get_state("hb_report:zima")
+    await settings.remove_heartbeat_job("zima")
+    assert await get_state("hb_report:zima") is None

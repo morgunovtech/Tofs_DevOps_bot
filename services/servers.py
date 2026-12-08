@@ -46,7 +46,7 @@ class Server(NamedTuple):
     job: str | None        # its report's card: blk:seen:<job>
     sites: list[dict]      # its port and ping checks: check_site:<id>
     items: list[Item] = []   # every line of the report, for the servers page
-    count: list[str] = []    # report_problems: what the headline counts for it
+    count: list[str] = []    # what the headline counts for it: report_problems and failing checks
 
 
 def _in_touch(job: Job) -> bool:
@@ -118,7 +118,9 @@ def servers(states: list[tuple[dict, str, str]], reports: list[Report]) -> list[
             icon = worst([icon, *(i for _, i, _ in mine)])
             words = f"{checks_words(mine)} · {words}"
         name = NAMES.get(r.host or "") or plain_title(r.title).split(" · ")[0]
-        out.append(Server(icon, name, words, bad, r.job.name, [s for s, _, _ in mine], r.items, report_problems(r)))
+        # The headline counts the report and its host's checks that fail.
+        count = report_problems(r) + [i for _, i, _ in mine if i in PROBLEM_ICONS]
+        out.append(Server(icon, name, words, bad, r.job.name, [s for s, _, _ in mine], r.items, count))
     for host, mine in by_host.items():
         out.append(Server(worst(i for _, i, _ in mine), NAMES.get(host) or display_host(host),
                           checks_words(mine), [], None, [s for s, _, _ in mine]))

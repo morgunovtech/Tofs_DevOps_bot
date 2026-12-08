@@ -187,3 +187,21 @@ async def test_a_server_holding_back_its_mark_is_its_red_line_not_silence(bot, d
     header, _ = await menu.build_main_menu()
     assert "\n🟠 Zima · молчит 3 ч" in header and "Time Machine" not in header
     assert header.startswith("🟠 1 проблема")
+
+
+async def test_a_failing_port_counts_next_to_a_report_without_its_mark(bot, db):
+    """An hourly report that comes without its mark is 🟠 on its own; a port
+    of its host that is down makes the server 🔴, and the headline says so."""
+    await _reporting("vps", {"title": "VPS", "host": "198.51.100.9", "items": [
+        {"name": "xray", "level": "ok", "text": "работает"}]})
+    conn = await db.get_db()
+    await conn.execute("UPDATE heartbeats SET last_ping = datetime('now', '-5 hours') WHERE job = 'vps'")
+    await conn.commit()
+    up = await db.activate_or_create_site("tcp://198.51.100.9:443")
+    await sitestatus.update(up, "avail", status="ok", ms=1, error=None)
+    header, _ = await menu.build_main_menu()
+    assert header.startswith("🟠 1 проблема")
+    down = await db.activate_or_create_site("tcp://198.51.100.9:2053")
+    await sitestatus.update(down, "avail", status="down", ms=None, error="connection refused")
+    header, _ = await menu.build_main_menu()
+    assert header.startswith("🔴 2 проблемы")
