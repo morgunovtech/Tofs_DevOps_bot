@@ -335,6 +335,42 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
     english_only(t(main.runtime.NO_VOLUME))
 
 
+async def test_a_job_in_touch_by_its_report(bot, db):
+    """A report without the mark: its 🔴 line named (zima-server keeps back
+    the mark while it has one), or the work that stopped finishing — on the
+    card, the digest, the main screen, the alerts and their ends."""
+    for job in ("zima", "social"):
+        await settings_service.add_heartbeat_job(job, 60)
+        await db.set_state(f"hb_added:{job}", "2000-01-01T00:00:00+00:00")
+    conn = await db.get_db()
+    await conn.execute("INSERT INTO heartbeats (job, last_ping) VALUES "
+                       "('zima', datetime('now', '-5 hours')), ('social', datetime('now', '-5 hours'))")
+    await conn.commit()
+    await heartbeats.save_status("zima", heartbeats.parse_status({"title": "Zima", "kind": "server", "items": [
+        {"name": "Time Machine", "level": "critical", "text": "no copy for 49 days"},
+        {"name": "Disk", "level": "warning", "text": "88 %"}]}))
+    await heartbeats.save_status("social", heartbeats.parse_status({"items": [{"name": "Channel", "level": "ok", "text": "12 340"}]}))
+    for job in await heartbeats.job_states():
+        assert job.reporting
+        english_only(job.state)
+        english_only(heartbeats.digest_line(job)[0])
+        screen_english(*await hb_screens.job_screen(job.name))
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 2
+    for m in bot.sent:
+        screen_english(m["text"], m["reply_markup"])
+    english_only("\n".join(line for line, _ in await scheduler._watch_lines(morning=True)))
+    screen_english(*await menu.build_main_menu())
+    for job in ("zima", "social"):     # both mark again
+        await heartbeat_ping(job)
+    await heartbeats.save_status("zima", heartbeats.parse_status({"title": "Zima", "kind": "server", "items": [
+        {"name": "Time Machine", "level": "ok", "text": "copy today"}]}))
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 4
+    for m in bot.sent[2:]:
+        english_only(m["text"])
+
+
 async def _no_phrase(url):
     return None
 

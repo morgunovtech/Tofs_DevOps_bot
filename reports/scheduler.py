@@ -115,6 +115,7 @@ from services import (
     runtime,
     screenshots,
     search_closed,
+    servers,
     settings,
     sitestatus,
     updates,
@@ -1942,38 +1943,135 @@ async def run_heartbeat_watch():
         return
     beats = await get_heartbeats()
     now = datetime.now(UTC)
-    for job, interval_min in jobs.items():
-        with _isolated(f"Heartbeat check of {job}"):
-            last = parse_sqlite_utc(beats.get(job))
-            # From the last mark or the job's addition, less the bot's own downtime
-            # (services.heartbeats): neither a new job nor a redeploy is silence.
-            silence_min = await heartbeats.silent_minutes(job, last, now)
-            if last:
-                overdue = heartbeats.is_late(interval_min, silence_min)
-                detail = t("последний раз на связи {duration} назад").format(duration=fmt_duration((now - last).total_seconds() / 60))
-            else:
-                overdue, detail = silence_min > interval_min, t("на связь так и не выходит")
-            alerted = await get_state(f"hb_alerted:{job}")
-            if overdue and not alerted:
-                expl = humanize.explanation("heartbeat")
-                if last:
-                    text = (t("🟠 «{job}» молчит: {detail}, а выходит на связь {rhythm}.").format(
-                                job=esc(job), detail=detail, rhythm=heartbeats.every(interval_min))
-                            + f"\n{expl.meaning}\n\n"
-                            + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause))
-                            + f"\n\n{esc(humanize.steps_block(expl))}")
-                else:
-                    # Never marked at all: the task was added but not connected —
-                    # nothing failed, so no «крон упал»; the fix is one tap.
-                    text = t("⚠️ «{job}» так и не выходит на связь — похоже, не подключили.\n"
-                             "Жду связи {rhythm}, но её ещё не было, и я не могу сказать, работает ли «{job}».\n\n"
-                             "Такой бот или задача есть — нажми «Подключить», там всё по шагам. "
-                             "Нет — «Удалить».").format(job=esc(job), rhythm=heartbeats.every(interval_min))
-                sent = await notifier.send(text, reply_markup=heartbeat_keyboard([job], seen={job} if last else set()))
-                if sent:
-                    await set_state(f"hb_alerted:{job}", now.isoformat())
-            elif not overdue and alerted:
-                await set_state(f"hb_alerted:{job}", None)  # clear a stale flag
+    for name, interval_min in jobs.items():
+        with _isolated(f"Heartbeat check of {name}"):
+            # One verdict with the screens (services.heartbeats.job_state): in
+            # touch is a mark or a report, so a sender that keeps back its mark
+            # but reports its 🔴 is not «молчит».
+            job = await heartbeats.job_state(name, interval_min, beats.get(name), now)
+            await _watch_silence(job, now)
+            await _watch_report(job, parse_sqlite_utc(beats.get(name)), now)
+
+
+async def _watch_silence(job: heartbeats.Job, now: datetime):
+    """Nothing heard — neither a mark nor a report — past the interval: once,
+    until the job is in touch again (web.webhook says «снова на связи»)."""
+    name, interval_min = job.name, job.interval
+    # From the last contact or the job's addition, less the bot's own downtime
+    # (services.heartbeats): neither a new job nor a redeploy is silence.
+    silence_min = await heartbeats.silent_minutes(name, job.heard, now)
+    if job.heard:
+        overdue = heartbeats.is_late(interval_min, silence_min)
+        detail = t("последний раз на связи {duration} назад").format(duration=fmt_duration(job.ago or 0))
+    else:
+        overdue, detail = silence_min > interval_min, t("на связь так и не выходит")
+    alerted = await get_state(f"hb_alerted:{name}")
+    if overdue and not alerted:
+        expl = humanize.explanation("heartbeat")
+        if job.heard:
+            text = (t("🟠 «{job}» молчит: {detail}, а выходит на связь {rhythm}.").format(
+                        job=esc(name), detail=detail, rhythm=heartbeats.every(interval_min))
+                    + f"\n{expl.meaning}\n\n"
+                    + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause))
+                    + f"\n\n{esc(humanize.steps_block(expl))}")
+        else:
+            # Never in touch at all: the task was added but not connected —
+            # nothing failed, so no «крон упал»; the fix is one tap.
+            text = t("⚠️ «{job}» так и не выходит на связь — похоже, не подключили.\n"
+                     "Жду связи {rhythm}, но её ещё не было, и я не могу сказать, работает ли «{job}».\n\n"
+                     "Такой бот или задача есть — нажми «Подключить», там всё по шагам. "
+                     "Нет — «Удалить».").format(job=esc(name), rhythm=heartbeats.every(interval_min))
+        sent = await notifier.send(text, reply_markup=heartbeat_keyboard([name], seen={name} if job.heard else set()))
+        if sent:
+            await set_state(f"hb_alerted:{name}", now.isoformat())
+    elif not overdue and alerted:
+        await set_state(f"hb_alerted:{name}", None)  # clear a stale flag
+
+
+def _said_report(raw: str | None) -> dict | None:
+    try:
+        said = json.loads(raw or "null")
+    except ValueError:
+        return None
+    return said if isinstance(said, dict) and isinstance(said.get("line"), str) else None
+
+
+def _lasted(since: datetime | None, now: datetime) -> str:
+    return (t(" — длилось {duration}, с {since}").format(duration=fmt_duration((now - since).total_seconds() / 60),
+                                                         since=stamp(since)) if since else "")
+
+
+def _red_gone(title: str, said: dict, status: dict | None, now: datetime) -> str | None:
+    """«✅ Zima · Time Machine Nastya: снова не 🔴 …» for the 🔴 line said
+    before; None while the report still has it 🔴."""
+    item = next((i for i in (status or {}).get("items", []) if i["name"] == said["line"]), None)
+    if item and item["level"] == "critical":
+        return None
+    return t("✅ {title} · {line}: снова не 🔴{now}. Было: {was}{lasted}.").format(
+        title=esc(title), line=esc(said["line"]), lasted=_lasted(parse_iso_utc(said.get("since")), now),
+        now=f" — {esc(item['text'])}" if item and item["text"] else "",
+        was=esc(said.get("text") or said["line"]))
+
+
+async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetime):
+    """A report that comes without its mark says why: its 🔴 line — the
+    headline names it and rings, like any 🔴 — or, with no 🔴, that the
+    work stopped finishing (🟠). Once per line; a 🔴 line that goes —
+    whether the mark is back or another alert takes its place (then in
+    that alert) — gets its «✅ … снова не 🔴» with how long it lasted, the work its «✅ … снова
+    доводит». A job that goes silent meanwhile keeps the flag: back with
+    the same line, it is not said again."""
+    key = f"hb_report:{job.name}"
+    said = _said_report(await get_state(key))
+    status = await heartbeats.job_status(job.name) if (job.reporting or said) else None
+    title = servers.plain_title(heartbeats.status_title(job, status)).split(" · ")[0] if status else job.name
+    if job.reporting:
+        red = heartbeats.red_item(status)
+        line, words = (red["name"], red["text"]) if red else ("", job.state)
+        if said and said["line"] == line:
+            if said.get("text") != words:    # 49 → 50 days: the recovery says the last words
+                await set_state(key, json.dumps({**said, "text": words}, ensure_ascii=False))
+            return
+        # The 🔴 said before is closed in the same message as what replaced it: two
+        # messages would part under mute — the next 🔴 rings at once, the ✅ waits.
+        gone = _red_gone(title, said, status, now) if said and said["line"] else None
+        closed = ["", gone] if gone else []
+        # The work has not finished since the last mark; a 🔴 line is new from the first word about it.
+        since = (last or now) if not line or not said else now
+        if red:
+            others = [i for i in status["items"] if i["level"] != "ok" and i is not red][:3]
+            text = "\n".join([
+                t("🔴 {title} · {state}").format(title=esc(title), state=esc(job.state)),
+                t("«{job}» на связи, но пока в его отчёте 🔴, он не говорит, что всё в порядке — нужно сделать то, о чём строка.").format(job=esc(job.name)),
+                *closed,    # above the rest of the report: clip() cuts from the end, and this is said once
+                *([""] + [t("Ещё в отчёте:")] + [f"{heartbeats.STATUS_ICONS[i['level']]} {esc(i['name'])} — {esc(i['text'])}" for i in others]
+                  if others else []),
+                "", t("Починишь — следующий отчёт придёт без 🔴, и я напишу.")])
+            priority = Priority.CRITICAL
+            kb = (InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                      text=t("📋 Отчёт {name}").format(name=title), callback_data=f"blk:seen:{job.name}")]])
+                  if len(f"blk:seen:{job.name}".encode()) <= 64 else None)
+        else:
+            text = "\n".join([
+                t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
+                    job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval)),
+                t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
+                "", t("Посмотри её лог и запусти вручную."), *closed])
+            priority, kb = Priority.NORMAL, heartbeat_keyboard([job.name], seen={job.name})
+        if await notifier.send(text, priority, reply_markup=kb):
+            await set_state(key, json.dumps({"line": line, "text": words,
+                                             "since": since.isoformat(timespec="seconds")}, ensure_ascii=False))
+    elif said and job.icon == "✅":
+        if said["line"]:
+            text = _red_gone(title, said, status, now)
+            if text is None:
+                await set_state(key, None)   # marks again with the 🔴: the sender says it itself
+                return
+        else:
+            text = t("✅ «{job}» снова доводит работу до конца{lasted}.").format(
+                job=esc(job.name), lasted=_lasted(parse_iso_utc(said.get("since")), now))
+        if await notifier.send(text, Priority.NORMAL):
+            await set_state(key, None)
 
 
 # ── Bot-host monitoring ──────────────────────────────────────────────────────
@@ -2770,11 +2868,13 @@ async def _watch_lines(morning: bool, short: bool = False) -> list[tuple[str, bo
     for j in jobs:   # what bots report comes first, a block of its own
         status = await heartbeats.job_status(j.name)
         if status:
-            lines += [(f"{esc(heartbeats.status_title(j, status))}:", True),
-                      *((f"{icon} {esc(name)} — {esc(text)}", icon == "✅")
-                        for icon, name, text in heartbeats.status_items(j, status)),
-                      ("", True)]
-    lines += [heartbeats.digest_line(j) for j in jobs]
+            items = [(f"{icon} {esc(name)} — {esc(text)}", icon == "✅")
+                     for icon, name, text in heartbeats.status_items(j, status)]
+            # The title stays in a short digest whenever a line under it does.
+            lines += [(f"{esc(heartbeats.status_title(j, status))}:", all(fine for _, fine in items)),
+                      *items, ("", True)]
+    # A 🔴 the report names is said once — in its block above.
+    lines += [heartbeats.digest_line(j) for j in jobs if not (j.reporting and j.icon == "🔴")]
     w = await heartbeats.watchdog()
     if w or morning:
         lines.append(heartbeats.watchdog_digest_line(w))

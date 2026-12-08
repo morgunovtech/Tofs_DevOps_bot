@@ -192,7 +192,7 @@ def headline(problem_icons: list[str], checked: str) -> str:
 
 
 async def reports(jobs: list[Job]) -> list[servers_mod.Report]:
-    """What every bot that reports says; a late bot's report is one «не знаю» line."""
+    """What every bot that reports says; a silent bot's report is one «не знаю» line."""
     out = []
     for j in jobs:
         status = await heartbeats.job_status(j.name)
@@ -246,7 +246,8 @@ def server_lines(srv: list[servers_mod.Server], limit: int | None = MAIN_PROBLEM
 
 def report_lines(r: servers_mod.Report) -> list[str]:
     """A bot's report under «Боты и задачи»: its title with the key number
-    when all is well, else the lines that are not ✅ under it."""
+    when all is well, else what is wrong (servers.report_line) and the
+    lines that are not ✅ under it."""
     icon, words, bad = servers_mod.report_line(r)
     title = servers_mod.plain_title(r.title)
     if icon == "✅":
@@ -320,12 +321,11 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     # site below the fold still counts, a server with two bad lines in its
     # report is two, a silent bot is one.
     problems = [icon for _, icon, _, _ in states if icon in PROBLEM_ICONS]
-    problems += [icon for s in srv if s.icon in PROBLEM_ICONS for icon in ([i for i, _, _ in s.problems] or [s.icon])]
+    problems += [icon for s in srv if s.icon in PROBLEM_ICONS for icon in (s.count or [s.icon])]
     problems += [icon for icon, _, _ in mail if icon in PROBLEM_ICONS]
     problems += [icon for icon, _ in bills if icon in PROBLEM_ICONS]
     for r in others.values():
-        icon, _, bad = servers_mod.report_line(r)
-        problems += [i for i, _, _ in bad if i in PROBLEM_ICONS] or ([icon] if icon in PROBLEM_ICONS else [])
+        problems += servers_mod.report_problems(r)
     problems += [j.icon for j in jobs if j.icon in PROBLEM_ICONS and j.name not in others and j.name not in server_jobs]
     problems += [icon for icon, _, _ in systems if icon in PROBLEM_ICONS]
     if not newest and not any(j.ago is not None for j in jobs):

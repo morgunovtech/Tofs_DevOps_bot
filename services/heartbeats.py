@@ -103,41 +103,71 @@ async def silent_minutes(name: str, last: datetime | None, now: datetime | None 
 
 class Job(NamedTuple):
     name: str
-    icon: str            # ✅ on time · 🟠 late · ⏳ not in touch yet · ⚠️ still not, after the alert
+    icon: str            # ✅ in touch · 🔴/🟠 in touch by its report alone (reporting) · 🟠 silent · ⏳ not in touch yet · ⚠️ still not, after the alert
     state: str           # short words, as on the main screen
     interval: int        # minutes
-    ago: float | None    # minutes since the last mark; None — never marked
+    ago: float | None    # minutes since it was last in touch — a mark or a report; None — never
+    reporting: bool = False   # no mark on time, but its report comes: the report says why
+    heard: datetime | None = None    # when it was last in touch
 
     @property
     def needs_you(self) -> bool:
         return self.icon != "✅"
 
 
+def red_item(status: dict | None) -> dict | None:
+    """The first 🔴 line of a report: the one that says why a sender keeps
+    back its mark (zima-server's health.sh marks only without a 🔴)."""
+    return next((i for i in (status or {}).get("items", []) if i.get("level") == "critical"), None)
+
+
+def _in_touch(ago: float) -> str:
+    return (t("на связи, только что") if ago < 1
+            else t("на связи, последний раз {duration} назад").format(duration=fmt_duration(ago)))
+
+
+async def job_state(name: str, interval: int, marked: str | None, now: datetime | None = None) -> Job:
+    """One task's verdict, from its stored mark and report — no network.
+    In touch is a mark or a report: a sender that keeps back its mark while
+    its report has a 🔴 is not silent — that line is the verdict. With no
+    🔴, a report that comes while the mark does not says the work stopped
+    finishing. «Молчит» only when neither came for the interval. Never in
+    touch is ⏳ until the watch has said so, then ⚠️ like its alert."""
+    now = now or datetime.now(UTC)
+    last = parse_sqlite_utc(marked)
+    status = await job_status(name)
+    reported = parse_iso_utc(status.get("at")) if status else None
+    heard = max((d for d in (last, reported) if d), default=None)
+    ago = (now - heard).total_seconds() / 60 if heard else None
+    # Late by the silence the bot could hear; the words still say how long since it was in touch.
+    if last and not is_late(interval, await silent_minutes(name, last, now)):
+        return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)
+    if reported and not is_late(interval, await silent_minutes(name, reported, now)):
+        red = red_item(status)
+        if red:
+            words = f"{red['name']}: {red['text']}" if red["text"] else red["name"]
+            return Job(name, "🔴", words, interval, ago, True, heard)
+        if last or is_late(interval, await silent_minutes(name, None, now)):
+            words = (t("на связи, но работа не завершалась {duration}").format(
+                         duration=fmt_duration((now - last).total_seconds() / 60)) if last
+                     else t("на связи, но работа ещё не завершалась"))
+            return Job(name, "🟠", words, interval, ago, True, heard)
+        return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)   # new, its report says it is connected
+    if heard:
+        return Job(name, "🟠", t("молчит {duration}").format(duration=fmt_duration(ago)), interval, ago, heard=heard)
+    if await get_state(f"hb_alerted:{name}"):
+        return Job(name, humanize.UNCHECKED, t("так и не выходит на связь — подключали?"), interval, None)
+    return Job(name, "⏳", t("пока не выходит на связь"), interval, None)
+
+
 async def job_states() -> list[Job]:
-    """Every task under watch, from the stored marks — no network. Never
-    marked is ⏳ until the watch has said so, then ⚠️ like its alert."""
+    """Every task under watch (job_state)."""
     jobs = settings.heartbeat_jobs()
     if not jobs:
         return []
     beats = await get_heartbeats()
     now = datetime.now(UTC)
-    out = []
-    for name, interval in jobs.items():
-        last = parse_sqlite_utc(beats.get(name))
-        ago = (now - last).total_seconds() / 60 if last else None
-        # Late by the silence the bot could hear; the words still say how long since the mark.
-        silent = await silent_minutes(name, last, now)
-        if ago is not None and is_late(interval, silent):
-            icon, state = "🟠", t("молчит {duration}").format(duration=fmt_duration(ago))
-        elif ago is not None:
-            icon, state = "✅", (t("на связи, только что") if ago < 1
-                                 else t("на связи, последний раз {duration} назад").format(duration=fmt_duration(ago)))
-        elif await get_state(f"hb_alerted:{name}"):
-            icon, state = humanize.UNCHECKED, t("так и не выходит на связь — подключали?")
-        else:
-            icon, state = "⏳", t("пока не выходит на связь")
-        out.append(Job(name, icon, state, interval, ago))
-    return out
+    return [await job_state(name, interval, beats.get(name), now) for name, interval in jobs.items()]
 
 
 def digest_line(job: Job) -> tuple[str, bool]:
@@ -146,6 +176,11 @@ def digest_line(job: Job) -> tuple[str, bool]:
     name, rhythm = esc(job.name), every(job.interval)
     if job.icon == "✅":
         return t("✅ {name} — {state} (выходит на связь {rhythm})").format(name=name, state=job.state, rhythm=rhythm), True
+    if job.icon == "🔴":
+        return t("🔴 {name} — на связи, но в отчёте 🔴: {state}").format(name=name, state=esc(job.state)), False
+    if job.reporting:
+        return t("🟠 {name} — {state}, а должна завершаться {rhythm}: посмотри её лог").format(
+            name=name, state=job.state, rhythm=rhythm), False
     if job.icon == "🟠":
         return t("🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, запускается ли").format(
             name=name, duration=fmt_duration(job.ago or 0), rhythm=rhythm), False
@@ -251,14 +286,15 @@ def status_title(job: Job, status: dict) -> str:
 
 
 def status_items(job: Job, status: dict) -> list[tuple[str, str, str]]:
-    """(icon, name, text) for each line — only while the job marks on time
+    """(icon, name, text) for each line — only while the job is in touch
     and the lines themselves are fresh: a status from a bot that went
-    silent, or one it last sent an interval ago, says nothing about now."""
-    if job.icon != "✅":
+    silent, or one it last sent an interval ago, says nothing about now.
+    A report that came without its mark is fresh by its verdict."""
+    if job.icon != "✅" and not job.reporting:
         return [(humanize.UNCHECKED, job.name, t("молчит — не знаю, что сейчас"))]
     at = parse_iso_utc(status.get("at"))
     age = (datetime.now(UTC) - at).total_seconds() / 60 if at else None
-    if age is None or is_late(job.interval, age):
+    if not job.reporting and (age is None or is_late(job.interval, age)):
         when = t(" {duration} назад").format(duration=fmt_duration(age)) if age is not None else ""
         return [(humanize.UNCHECKED, job.name, t("что видит, присылал последний раз{when} — строки устарели").format(when=when))]
     return [(STATUS_ICONS[i["level"]], i["name"], i["text"]) for i in status["items"]]
