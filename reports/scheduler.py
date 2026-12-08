@@ -1996,12 +1996,31 @@ def _said_report(raw: str | None) -> dict | None:
     return said if isinstance(said, dict) and isinstance(said.get("line"), str) else None
 
 
+def _lasted(since: datetime | None, now: datetime) -> str:
+    return (t(" — длилось {duration}, с {since}").format(duration=fmt_duration((now - since).total_seconds() / 60),
+                                                         since=stamp(since)) if since else "")
+
+
+def _red_gone(title: str, said: dict, status: dict | None, now: datetime) -> str | None:
+    """«✅ Zima · Time Machine Nastya: снова не 🔴 …» for the 🔴 line said
+    before; None while the report still has it 🔴."""
+    item = next((i for i in (status or {}).get("items", []) if i["name"] == said["line"]), None)
+    if item and item["level"] == "critical":
+        return None
+    return t("✅ {title} · {line}: снова не 🔴{now}. Было: {was}{lasted}.").format(
+        title=esc(title), line=esc(said["line"]), lasted=_lasted(parse_iso_utc(said.get("since")), now),
+        now=f" — {esc(item['text'])}" if item and item["text"] else "",
+        was=esc(said.get("text") or said["line"]))
+
+
 async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetime):
     """A report that comes without its mark says why: its 🔴 line — the
     headline names it and rings, like any 🔴 — or, with no 🔴, that the
-    work stopped finishing (🟠). Once per line until the mark is back,
-    then «✅ …» with how long it lasted. A job that goes silent meanwhile
-    keeps the flag: back with the same line, it is not said again."""
+    work stopped finishing (🟠). Once per line; a 🔴 line that goes —
+    whether the mark is back or another line takes its place — gets its
+    «✅ … снова не 🔴» with how long it lasted, the work its «✅ … снова
+    доводит». A job that goes silent meanwhile keeps the flag: back with
+    the same line, it is not said again."""
     key = f"hb_report:{job.name}"
     said = _said_report(await get_state(key))
     status = await heartbeats.job_status(job.name) if (job.reporting or said) else None
@@ -2013,7 +2032,10 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
             if said.get("text") != words:    # 49 → 50 days: the recovery says the last words
                 await set_state(key, json.dumps({**said, "text": words}, ensure_ascii=False))
             return
-        since = parse_iso_utc((said or {}).get("since")) or last or now
+        if said and said["line"] and (gone := _red_gone(title, said, status, now)):
+            await notifier.send(gone, Priority.NORMAL)    # its alert is closed before the next one
+        # The work has not finished since the last mark; a 🔴 line is new from the first word about it.
+        since = (last or now) if not line or not said else now
         if red:
             others = [i for i in status["items"] if i["level"] != "ok" and i is not red][:3]
             text = "\n".join([
@@ -2036,21 +2058,14 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
             await set_state(key, json.dumps({"line": line, "text": words,
                                              "since": since.isoformat(timespec="seconds")}, ensure_ascii=False))
     elif said and job.icon == "✅":
-        since = parse_iso_utc(said.get("since"))
-        lasted = (t(" — длилось {duration}, с {since}").format(duration=fmt_duration((now - since).total_seconds() / 60),
-                                                                since=stamp(since))
-                  if since else "")
         if said["line"]:
-            now_item = next((i for i in (status or {}).get("items", []) if i["name"] == said["line"]), None)
-            if now_item and now_item["level"] == "critical":
+            text = _red_gone(title, said, status, now)
+            if text is None:
                 await set_state(key, None)   # marks again with the 🔴: the sender says it itself
                 return
-            text = t("✅ {title} · {line}: снова не 🔴{now}. Было: {was}{lasted}.").format(
-                title=esc(title), line=esc(said["line"]), lasted=lasted,
-                now=f" — {esc(now_item['text'])}" if now_item and now_item["text"] else "",
-                was=esc(said.get("text") or said["line"]))
         else:
-            text = t("✅ «{job}» снова доводит работу до конца{lasted}.").format(job=esc(job.name), lasted=lasted)
+            text = t("✅ «{job}» снова доводит работу до конца{lasted}.").format(
+                job=esc(job.name), lasted=_lasted(parse_iso_utc(said.get("since")), now))
         if await notifier.send(text, Priority.NORMAL):
             await set_state(key, None)
 

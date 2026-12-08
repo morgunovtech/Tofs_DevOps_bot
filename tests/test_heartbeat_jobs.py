@@ -292,6 +292,37 @@ async def test_a_report_with_a_red_line_is_in_touch_and_names_that_line(bot, db)
     assert len(bot.sent) == 2 and await get_state("hb_report:zima") is None
 
 
+async def test_a_red_line_that_goes_while_the_mark_stays_late_is_closed_first(bot, db):
+    """Its 🔴 fixed, the report still comes without the mark: the 🔴 alert
+    gets its «✅ … снова не 🔴» before the 🟠 about the work, and that 🟠
+    its own end when the mark is back."""
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", (datetime.now(UTC) - timedelta(days=10)).isoformat())
+    await _marked(db, "zima", timedelta(hours=5))
+    token = secrets.heartbeat_token("zima")
+    async with await _client() as c:
+        await c.post(f"/api/heartbeat/{token}/zima", json=ZIMA_RED)
+    await scheduler.run_heartbeat_watch()
+    assert bot.sent[0]["text"].startswith("🔴 Zima · Time Machine Nastya: копии нет 49 дн.")
+    async with await _client() as c:
+        await c.post(f"/api/heartbeat/{token}/zima", json={**ZIMA_RED, "items": [
+            {"name": "Time Machine Nastya", "level": "ok", "text": "последняя копия сегодня"}]})
+    [job] = await heartbeats.job_states()
+    assert (job.icon, job.reporting) == ("🟠", True)
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 3
+    assert bot.sent[1]["text"].startswith(
+        "✅ Zima · Time Machine Nastya: снова не 🔴 — последняя копия сегодня. Было: копии нет 49 дн.")
+    assert bot.sent[2]["text"].startswith("🟠 «zima» на связи, но работа не завершалась 5 ч")
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 3
+    async with await _client() as c:
+        await c.get(f"/api/heartbeat/{token}/zima")
+    await scheduler.run_heartbeat_watch()
+    assert bot.sent[-1]["text"].startswith("✅ «zima» снова доводит работу до конца — длилось 5 ч")
+    assert await get_state("hb_report:zima") is None
+
+
 async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, db):
     await settings.add_heartbeat_job("zima", 60)
     await set_state("hb_added:zima", (datetime.now(UTC) - timedelta(days=10)).isoformat())
