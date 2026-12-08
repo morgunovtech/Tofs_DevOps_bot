@@ -2017,8 +2017,8 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
     """A report that comes without its mark says why: its 🔴 line — the
     headline names it and rings, like any 🔴 — or, with no 🔴, that the
     work stopped finishing (🟠). Once per line; a 🔴 line that goes —
-    whether the mark is back or another line takes its place — gets its
-    «✅ … снова не 🔴» with how long it lasted, the work its «✅ … снова
+    whether the mark is back or another alert takes its place (then in
+    that alert) — gets its «✅ … снова не 🔴» with how long it lasted, the work its «✅ … снова
     доводит». A job that goes silent meanwhile keeps the flag: back with
     the same line, it is not said again."""
     key = f"hb_report:{job.name}"
@@ -2032,8 +2032,10 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
             if said.get("text") != words:    # 49 → 50 days: the recovery says the last words
                 await set_state(key, json.dumps({**said, "text": words}, ensure_ascii=False))
             return
-        if said and said["line"] and (gone := _red_gone(title, said, status, now)):
-            await notifier.send(gone, Priority.NORMAL)    # its alert is closed before the next one
+        # The 🔴 said before is closed in the same message as what replaced it: two
+        # messages would part under mute — the next 🔴 rings at once, the ✅ waits.
+        gone = _red_gone(title, said, status, now) if said and said["line"] else None
+        closed = ["", gone] if gone else []
         # The work has not finished since the last mark; a 🔴 line is new from the first word about it.
         since = (last or now) if not line or not said else now
         if red:
@@ -2043,16 +2045,17 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
                 t("«{job}» на связи, но пока в его отчёте 🔴, он не говорит, что всё в порядке — нужно сделать то, о чём строка.").format(job=esc(job.name)),
                 *([""] + [t("Ещё в отчёте:")] + [f"{heartbeats.STATUS_ICONS[i['level']]} {esc(i['name'])} — {esc(i['text'])}" for i in others]
                   if others else []),
-                "", t("Починишь — следующий отчёт придёт без 🔴, и я напишу.")])
+                "", t("Починишь — следующий отчёт придёт без 🔴, и я напишу."), *closed])
             priority = Priority.CRITICAL
             kb = (InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
                       text=t("📋 Отчёт {name}").format(name=title), callback_data=f"blk:seen:{job.name}")]])
                   if len(f"blk:seen:{job.name}".encode()) <= 64 else None)
         else:
-            text = (t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
-                        job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval)) + "\n"
-                    + t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name))
-                    + "\n\n" + t("Посмотри её лог и запусти вручную."))
+            text = "\n".join([
+                t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
+                    job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval)),
+                t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
+                "", t("Посмотри её лог и запусти вручную."), *closed])
             priority, kb = Priority.NORMAL, heartbeat_keyboard([job.name], seen={job.name})
         if await notifier.send(text, priority, reply_markup=kb):
             await set_state(key, json.dumps({"line": line, "text": words,
