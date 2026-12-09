@@ -45,8 +45,9 @@ _cache: tuple[float, dict] | None = None
 _lock = asyncio.Lock()
 _TEMPLATE = Template((Path(__file__).parent / "templates" / "status.html").read_text("utf-8"))
 # The morgunov.tech design system, vendored verbatim under web/s.morgunov.tech
-# (web/ds.json lists the files and their origin hashes; scripts/ds_sync.py
-# keeps them in step, .github/workflows/ds-sync.yml opens the PR). tokens.css
+# (ds.json at the repo root lists the files and their origin hashes; the
+# family's scripts/ds-sync.mjs keeps them in step in CI — neither is in the
+# image — and .github/workflows/ds-sync.yml opens the PR). tokens.css
 # goes into the page as is; fonts.css names its woff2 files by site-absolute
 # paths, so inlined here they must point at the origin — the one request a
 # visitor's browser makes outside the bot.

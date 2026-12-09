@@ -1,0 +1,12 @@
+{
+  "origin": "https://s.morgunov.tech",
+  "root": "web/s.morgunov.tech",
+  "files": {
+    "ds/v1/tokens.css": "50fa198d",
+    "ds/v1/fonts.css": "499be680",
+    "kit/v1/ds-sync.mjs": "0207a5d9"
+  },
+  "paths": {
+    "kit/v1/ds-sync.mjs": "scripts/ds-sync.mjs"
+  }
+}

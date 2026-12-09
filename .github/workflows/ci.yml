@@ -46,6 +46,11 @@ jobs:
           pip install --only-binary :all: --require-hashes --no-deps -r requirements.txt
           pip check
       - run: ruff check .
+      # The vendored design system and the tool that keeps it (ds.json) are
+      # the origin's bytes. The family's own script, no dependencies; the
+      # runner's Node (22+) runs it, and nothing of Node reaches the image.
+      - if: matrix.python == '3.13'
+        run: node scripts/ds-sync.mjs --check
       - run: pytest -q --cov --cov-report=xml
       # SonarQube Cloud (Automatic Analysis is off: this is the only analysis),
       # once per run, with the coverage of the leg the image is built on.
