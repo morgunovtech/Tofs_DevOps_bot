@@ -202,14 +202,27 @@ async def test_an_open_page_drops_the_old_slug_and_the_wizard_door_leads_back(bo
 
 
 def test_the_vendored_design_system_is_the_origins_bytes():
-    """web/ds.json pins every vendored file to the origin's hash — sha1[:8], the
+    """ds.json pins every vendored file to the origin's hash — sha1[:8], the
     value s.morgunov.tech uses as its ?v= — so a copy edited by hand fails here,
-    offline; scripts/ds_sync.py --write (the weekly workflow) is the only way
-    the copy changes."""
-    manifest_path = Path(__file__).parent.parent / "web" / "ds.json"
-    manifest = json.loads(manifest_path.read_text("utf-8"))
-    root = manifest_path.parent / manifest["root"]
+    offline; scripts/ds-sync.mjs --write (the family's tool, itself one of the
+    copies; the weekly workflow runs it) is the only way a copy changes. The
+    two stylesheets are the ones web/status_page.py reads."""
+    repo = Path(__file__).parent.parent
+    manifest = json.loads((repo / "ds.json").read_text("utf-8"))
     assert manifest["origin"] == "https://s.morgunov.tech"
-    assert set(manifest["files"]) == {"ds/v1/tokens.css", "ds/v1/fonts.css"}
+    assert set(manifest["files"]) == {"ds/v1/tokens.css", "ds/v1/fonts.css", "kit/v1/ds-sync.mjs"}
+    assert manifest["paths"] == {"kit/v1/ds-sync.mjs": "scripts/ds-sync.mjs"}
+    assert repo / manifest["root"] / "ds" / "v1" == status_page._DS_DIR
     for rel, expected in manifest["files"].items():
-        assert hashlib.sha1((root / rel).read_bytes()).hexdigest()[:8] == expected, rel
+        copy = repo / manifest["paths"].get(rel, f"{manifest['root']}/{rel}")
+        assert hashlib.sha1(copy.read_bytes()).hexdigest()[:8] == expected, rel
+
+
+def test_node_is_a_ci_tool_and_stays_out_of_the_image():
+    """The family's sync tool is a Node script, the only one here: it and its
+    manifest are for CI and the developer's machine. .dockerignore is an
+    allow-list, and neither is on it."""
+    repo = Path(__file__).parent.parent
+    allowed = {line[1:] for line in (repo / ".dockerignore").read_text("utf-8").split() if line.startswith("!")}
+    assert not allowed & {"scripts", "ds.json", "scripts/ds-sync.mjs"}
+    assert not list((repo / "web").rglob("*.mjs")) and not (repo / "web" / "ds.json").exists()
