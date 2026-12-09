@@ -23,8 +23,6 @@ own STATUS_PAGE_LANG and never goes through here.
 from botkit import i18n as _kit
 from botkit.i18n import fmt_duration, language, plural, t
 
-from utils import text as _text
-
 LANGUAGES = ("ru", "en")
 
 
@@ -39,9 +37,6 @@ _kit.register("en", _english)
 
 def set_language(lang: str) -> None:
     _kit.set_language(lang)
-    # utils.text cannot import this module (it is imported by it): the one
-    # string it shows, the mark of a clipped message, is set from here.
-    _text.CLIP_SUFFIX = "\n" + t(_text.CLIPPED)
 
 
 __all__ = ["LANGUAGES", "fmt_duration", "language", "plural", "set_language", "t"]

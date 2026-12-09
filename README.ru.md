@@ -188,7 +188,7 @@ pip install --require-hashes --no-deps -r requirements-dev.txt   # дев-инс
 pip install --require-hashes --no-deps -r requirements.txt   # ровно то, что в образе
 ruff check .
 pytest -q             # без сети и без Telegram
-sed '/^botkit @/,/# via/d' requirements.txt | pip-audit -r /dev/stdin --strict
+pip-audit -r requirements.txt --strict
 ```
 
 CI гоняет то же самое на Python 3.12, 3.13 и 3.14, собирает и запускает образ и публикует его в ghcr.io с зелёного `main`. Цикл разработки, lock с хешами и архитектура: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

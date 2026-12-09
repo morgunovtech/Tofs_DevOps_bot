@@ -28,6 +28,7 @@ from importlib import metadata
 
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from botkit.deps import is_dependabot, is_digest_bump, is_major_bump, short_bump
 
 from config import config
 from db.database import get_state, set_state
@@ -45,13 +46,12 @@ logger = logging.getLogger(__name__)
 # it directly).
 PACKAGES = (
     "aiogram", "aiohttp", "aiohttp-socks", "aiosqlite", "apscheduler", "beautifulsoup4",
-    "python-dotenv", "cryptography", "dnspython", "idna", "botkit",
+    "python-dotenv", "cryptography", "dnspython", "idna", "morgunov-botkit",
 )
 _NOT_THE_BOTS = {"pip", "setuptools", "wheel"}   # the installer, not the bot
 GITHUB_PULLS = "https://api.github.com/repos/{slug}/pulls"
 GITHUB_COMMIT = "https://api.github.com/repos/{slug}/commits/{ref}"
 GITHUB_STATUS = "https://api.github.com/repos/{slug}/commits/{ref}/status"
-DEPENDABOT_LOGIN = "dependabot[bot]"
 _GH_HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "TofsDevOps"}
 # A minor/patch PR still open after this long did not auto-merge: CI is red.
 STUCK_AFTER = timedelta(days=2)
@@ -168,48 +168,6 @@ def repo_slug() -> str | None:
     return slug or None
 
 
-# The first number is possessive (\d++): the tail after it is \S*, which takes
-# digits too, so a plain \d+ retried every split of a long run of digits — a
-# second per 20 000 of them, on text anyone can put into a pull request.
-_BUMP = re.compile(r"bump (\S+) from (\d++)(\S*) to (\d+)(\S*)", re.I)
-# A group PR («Bump the python-deps group with 2 updates») names each update
-# in its text: «Updates `aiogram` from 3.31.0 to 4.0.0».
-_UPDATES = re.compile(r"Updates `([^`]+)` from (\d++)(\S*) to (\d+)(\S*)")
-_MAJOR_MARK = re.compile(r"update-type:\s*version-update:semver-major")
-# A new build of the same base image: the tag stays, the digest moves, and
-# Dependabot names the short digests — «Bump python from `9aaa474` to
-# `22eafb3`». The auto-merge workflow takes such a PR once CI is green.
-_DIGEST_BUMP = re.compile(r"bump (\S+) from `([0-9a-f]{7,64})` to `([0-9a-f]{7,64})`", re.I)
-
-
-def is_digest_bump(title: str) -> bool:
-    """Only the base image's digest changed (same tag, same Python minor)."""
-    return bool(_DIGEST_BUMP.fullmatch(title.strip()))
-
-
-def _bumps(title: str, body: str = "") -> list[tuple[str, str, str, bool]]:
-    """[(name, old, new, major)] from a Dependabot title and its text."""
-    found = [(m.group(1), m.group(2) + m.group(3), m.group(4) + m.group(5), m.group(2) != m.group(4))
-             for m in (*_BUMP.finditer(title), *_UPDATES.finditer(body or ""))]
-    return list(dict.fromkeys(found))
-
-
-def is_major_bump(title: str, body: str = "") -> bool:
-    """«Bump aiogram from 3.31.0 to 4.0.0», or a group PR with such an
-    update inside → the major version changed: auto-merge will not take it."""
-    return any(b[3] for b in _bumps(title, body)) or bool(_MAJOR_MARK.search(body or ""))
-
-
-def short_bump(title: str, body: str = "") -> str:
-    """«aiogram 3.31.0→4.0.0»; a group PR lists its updates, majors first."""
-    bumps = sorted(_bumps(title, body), key=lambda b: not b[3])   # majors first
-    if not bumps and (m := _DIGEST_BUMP.fullmatch(title.strip())):
-        return f"{m.group(1)} {m.group(2)[:7]}→{m.group(3)[:7]}"
-    if not bumps:
-        return title[:60]
-    return ", ".join(f"{name} {old}→{new}" for name, old, new, _ in bumps[:2]) + ("…" if len(bumps) > 2 else "")
-
-
 _no_repo_said = False
 
 
@@ -248,16 +206,6 @@ async def gh_json(session: aiohttp.ClientSession, url: str, **params):
         return None
 
 
-def _is_dependabot(author) -> bool:
-    """The PR was opened by GitHub's Dependabot app itself. The login is exact:
-    «dependabot[bot]» cannot be registered by a person (no brackets in a
-    login), while «dependabot-preview» or «dependabotx» can — and on a public
-    repository anyone may open a PR whose title and text this module then
-    reads and shows in the chat. GitHub marks the app's account as «Bot»."""
-    return (isinstance(author, dict) and author.get("login") == DEPENDABOT_LOGIN
-            and author.get("type") == "Bot")
-
-
 async def waiting_prs(session: aiohttp.ClientSession) -> list[dict] | None:
     """Dependabot PRs that wait for a human: major bumps, a new Python in the
     base image and the Actions (never auto-merged), and pip bumps or a new
@@ -277,7 +225,7 @@ async def waiting_prs(session: aiohttp.ClientSession) -> list[dict] | None:
         author = (pr or {}).get("user") or {}
         title = str((pr or {}).get("title") or "")
         body = str((pr or {}).get("body") or "")
-        if not _is_dependabot(author):
+        if not is_dependabot(author):
             continue
         # A new Python in the base image and the Actions are merged by a
         # human, whatever their CI says (.github/workflows/dependabot-automerge.yml);
