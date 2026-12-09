@@ -1,43 +1,9 @@
-"""Pure parsers shared by config (env) and the chat UI. No project imports."""
+"""Pure parsers shared by config (env) and the chat UI. No project imports.
+Quiet hours and mute durations are botkit.notify's, re-exported here."""
 
 import re
-from datetime import timedelta
 
-
-def parse_hour_range(raw: str | None) -> tuple[int, int] | None:
-    """'23-8' → (23, 8). None for empty/malformed/equal hours."""
-    if not raw or "-" not in raw:
-        return None
-    try:
-        a, b = raw.split("-", 1)
-        start, end = int(a), int(b)
-    except ValueError:
-        return None
-    if 0 <= start <= 23 and 0 <= end <= 23 and start != end:
-        return (start, end)
-    return None
-
-
-def parse_duration(arg: str | None) -> timedelta | None:
-    """'1h', '8h', '30m', '1d', '45' (minutes) → timedelta; None if unparseable."""
-    arg = (arg or "").strip().lower()
-    if not arg:         # «   » used to reach arg[-1] and raise IndexError
-        return None
-    units = {"m": 60, "h": 3600, "d": 86400}
-    if arg[-1] in units:
-        try:
-            num = int(arg[:-1])
-        except ValueError:
-            return None
-        seconds = num * units[arg[-1]]
-        # «/mute 99999999999d» must not crash timedelta: a year is the most
-        # anything here could mean.
-        return timedelta(seconds=seconds) if 0 < seconds <= 366 * 86400 else None
-    try:
-        minutes = int(arg)
-    except ValueError:
-        return None
-    return timedelta(minutes=minutes) if 0 < minutes <= 366 * 24 * 60 else None
+from botkit.notify import parse_duration, parse_hour_range
 
 
 def parse_time_window(raw: str) -> tuple[int, int] | None:
@@ -88,3 +54,6 @@ def parse_header_lines(raw: str) -> dict[str, str] | None:
             return None
         headers[name] = value.strip()
     return headers
+
+
+__all__ = ["parse_accepted_codes", "parse_duration", "parse_header_lines", "parse_hour_range", "parse_time_window"]

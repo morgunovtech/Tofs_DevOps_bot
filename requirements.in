@@ -13,4 +13,4 @@ dnspython==2.9.2
 idna==3.20
 # What this bot shares with SocialTracker (i18n, secret masking in logs): a
 # wheel from the release, pinned by URL — its hash is in the lock. A new version is a new URL here, then regenerate the lock.
-botkit @ https://github.com/morgunovtech/botkit/releases/download/v0.1.0/botkit-0.1.0-py3-none-any.whl
+morgunov-botkit==0.2.0

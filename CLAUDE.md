@@ -14,7 +14,7 @@ pip install --require-hashes --no-deps -r requirements-dev.txt   # the dev tools
 pip install --require-hashes --no-deps -r requirements.txt   # exactly what the image gets
 ruff check .
 pytest -q                                   # no network: tests/conftest.py closes sockets
-sed '/^botkit @/,/# via/d' requirements.txt | pip-audit -r /dev/stdin --strict
+pip-audit -r requirements.txt --strict
 ```
 
 Changing a pin: edit `requirements.in` (the bot) or `requirements-dev.in` (the dev tools), regenerate its hashed lock (`docs/DEVELOPMENT.md`, «Зависимости»); `test_the_lock_is_compiled_from_requirements_in` and `test_the_dev_tools_lock_is_compiled_from_requirements_dev_in` fail otherwise.

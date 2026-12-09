@@ -40,7 +40,6 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from enum import Enum
 
 import aiohttp
 from aiogram import Bot
@@ -52,6 +51,7 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
 )
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from botkit.notify import Priority, held, in_hours
 
 from db.database import (
     OUTBOX_MAX,
@@ -76,12 +76,6 @@ from utils.i18n import plural, t
 from utils.text import SAFE_LIMIT, clip, parse_iso_utc, parse_sqlite_utc
 
 logger = logging.getLogger(__name__)
-
-
-class Priority(Enum):
-    CRITICAL = "critical"
-    NORMAL = "normal"
-    DIGEST = "digest"
 
 
 def priority_for(severity: str | None) -> Priority:
@@ -124,15 +118,7 @@ async def set_mute(duration: timedelta | None) -> datetime | None:
 
 def in_quiet_hours(hour: int | None = None) -> bool:
     """True during configured quiet hours (local time)."""
-    qh = settings.quiet_hours()
-    if not qh:
-        return False
-    if hour is None:
-        hour = now_local().hour
-    start, end = qh
-    if start < end:
-        return start <= hour < end
-    return hour >= start or hour < end
+    return in_hours(settings.quiet_hours(), now_local().hour if hour is None else hour)
 
 
 # ── Sending ──────────────────────────────────────────────────────────────────
@@ -459,7 +445,7 @@ async def _defer(priority: Priority) -> bool:
     """Mute holds everything but critical; quiet hours hold NORMAL only."""
     if priority is Priority.CRITICAL:
         return False
-    return await is_muted() or (priority is Priority.NORMAL and in_quiet_hours())
+    return held(priority, await is_muted(), in_quiet_hours())
 
 
 def _markup_json(reply_markup) -> str | None:

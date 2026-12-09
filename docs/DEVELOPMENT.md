@@ -183,7 +183,7 @@ pip install --require-hashes --no-deps -r requirements-dev.txt   # дев-инс
 pip install --require-hashes --no-deps -r requirements.txt   # ровно то, что в образе
 ruff check .          # линтер + порядок импортов
 pytest -q             # без сети и без Telegram
-sed '/^botkit @/,/# via/d' requirements.txt | pip-audit -r /dev/stdin --strict
+pip-audit -r requirements.txt --strict
 ```
 
 ### Дизайн-система
