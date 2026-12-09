@@ -72,7 +72,7 @@ jobs:
           for name in ("aiohttp", "pydantic"):
               try:   # a hint, not a check: PyPI being slow must not fail the required leg
                   latest = json.load(urllib.request.urlopen(f"https://pypi.org/pypi/{name}/json", timeout=30))["info"]["version"]
-              except (OSError, ValueError, KeyError) as e:
+              except (OSError, ValueError, KeyError, TypeError) as e:
                   print(f"::warning::could not ask PyPI about {name}: {e!r}")
                   continue
               if latest not in reqs[name].specifier:
