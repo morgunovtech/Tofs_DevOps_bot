@@ -70,7 +70,11 @@ jobs:
           from packaging.requirements import Requirement
           reqs = {Requirement(r).name: Requirement(r) for r in metadata.requires("aiogram") if "extra ==" not in r}
           for name in ("aiohttp", "pydantic"):
-              latest = json.load(urllib.request.urlopen(f"https://pypi.org/pypi/{name}/json", timeout=30))["info"]["version"]
+              try:   # a hint, not a check: PyPI being slow must not fail the required leg
+                  latest = json.load(urllib.request.urlopen(f"https://pypi.org/pypi/{name}/json", timeout=30))["info"]["version"]
+              except (OSError, ValueError, KeyError) as e:
+                  print(f"::warning::could not ask PyPI about {name}: {e!r}")
+                  continue
               if latest not in reqs[name].specifier:
                   print(f"::warning::{name} {latest} is out, but aiogram {metadata.version('aiogram')} allows only {reqs[name].specifier}")
           PY
