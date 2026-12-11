@@ -24,10 +24,12 @@ The list may also live as a file in the owner's GitHub repository
 keeps the date, the ladder step and the tied checks. Such an entry may
 carry no sum: every line here has its words for that."""
 
+import asyncio
 import calendar
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 
@@ -58,6 +60,10 @@ MAX_NAME = 40
 MAX_AMOUNT = 24
 PERIODS = {1: "каждый месяц", 3: "раз в 3 месяца", 6: "раз в полгода", 12: "раз в год"}
 AHEAD_DAYS = 400             # a date further than this is a typo
+# Every change of a «billing:<n>» row — a tap in the chat, the hourly run, the
+# payments file — reads the row, changes it and saves it as one step under
+# this lock: none of them writes back a copy another has changed meanwhile.
+_lock = asyncio.Lock()
 
 
 @dataclass
@@ -165,27 +171,64 @@ async def save(s: Service):
     await set_state(f"{PREFIX}{s.id}", json.dumps(asdict(s), ensure_ascii=False))
 
 
-async def remove(sid: int):
-    await set_state(f"{PREFIX}{sid}", None)
+async def update(sid: int, change: Callable[[Service], object]) -> Service | None:
+    """The row as it is stored now, changed by `change` and saved — one step
+    under the lock. `change` sets only what its caller owns, so a date moved
+    by «✅ Оплачено» survives a read of the payments file and the file's
+    fields survive the tap. Returns the row as stored, None when it is gone."""
+    async with _lock:
+        s = await get(sid)
+        if s is None:
+            return None
+        before = asdict(s)
+        change(s)
+        if asdict(s) != before:
+            await save(s)
+        return s
+
+
+async def remove(sid: int, typed_only: bool = False) -> bool:
+    """False, and the row stays, when typed_only and the payments file owns
+    it by now: it is removed in the file."""
+    async with _lock:
+        if typed_only and (s := await get(sid)) and s.source:
+            return False
+        await set_state(f"{PREFIX}{sid}", None)
+        return True
 
 
 async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None, **more) -> Service:
-    known = await services()
-    s = Service(id=max((x.id for x in known), default=0) + 1, name=name, amount=amount, due=due.isoformat(),
-                day=day, months=months, panel=panel, **more)
-    await save(s)
-    return s
+    async with _lock:       # the next number and the row under it: two adds at once get two numbers
+        known = await services()
+        s = Service(id=max((x.id for x in known), default=0) + 1, name=name, amount=amount, due=due.isoformat(),
+                    day=day, months=months, panel=panel, **more)
+        await save(s)
+        return s
 
 
-async def mark_paid(s: Service, now: date | None = None) -> Service:
-    """«✅ Оплачено»: the next charge, one period on — and past today."""
-    now = now or today()
-    due = shift(s.due_date, s.day, s.months)
-    while due < now:
-        due = shift(due, s.day, s.months)
-    s.due, s.said = due.isoformat(), None
-    await save(s)
-    return s
+async def _pay(s: Service, now: date) -> tuple[Service | None, bool]:
+    """(the row as stored now, whether this call moved its date). The date
+    moves only while the row still stands on the charge `s` was read with:
+    a second tap, the renewal or a new date of the file that got there
+    first is not moved once more."""
+    seen, moved = s.due, []
+
+    def move(x: Service):
+        if x.due != seen:
+            return
+        due = shift(x.due_date, x.day, x.months)
+        while due < now:
+            due = shift(due, x.day, x.months)
+        x.due, x.said = due.isoformat(), None
+        moved.append(x.id)
+
+    return await update(s.id, move), bool(moved)
+
+
+async def mark_paid(s: Service, now: date | None = None) -> Service | None:
+    """«✅ Оплачено»: the next charge, one period on — and past today.
+    Returns the row as it is stored now, None when it is gone."""
+    return (await _pay(s, now or today()))[0]
 
 
 # ── Words ────────────────────────────────────────────────────────────────────
@@ -305,7 +348,9 @@ async def _renewed(s: Service, now: date) -> bool:
     if s.due_date >= now or not tied or not all([await _answers(sid, after) for sid in tied.values()]):
         return False
     was = s.due_date
-    await mark_paid(s, now)
+    s, moved = await _pay(s, now)
+    if not moved:
+        return True         # paid or removed in the chat this very moment: nothing left to say about that charge
     words = (t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
                "Следующее — {next}, {amount}.") if s.amount else
              t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}."))
@@ -314,15 +359,23 @@ async def _renewed(s: Service, now: date) -> bool:
     return True
 
 
+def _said(s: Service, due: str, step: int):
+    """The step is said for the charge it was sent for — not for the next
+    one, when «✅ Оплачено» was pressed while the reminder was on its way."""
+    if s.due == due:
+        s.said = step
+
+
 async def run(now: datetime | None = None):
     """Hourly: the renewals and the ladder of every service, from the
     morning-report hour on."""
     now = now or now_local()
     if now.hour < settings.morning_hour():
         return
-    for s in await services():
+    for sid in [s.id for s in await services()]:
         try:
-            if await _renewed(s, now.date()):
+            # Read here, not once for all: the reminders before this one took their time to send.
+            if (s := await get(sid)) is None or await _renewed(s, now.date()):
                 continue
             step = step_to_say((s.due_date - now.date()).days, s.said, STEPS)
             if step is None:
@@ -330,7 +383,6 @@ async def run(now: datetime | None = None):
             sent = await notifier.send(reminder_text(s, now.date()), Priority.CRITICAL if step == 0 else Priority.NORMAL,
                                        reply_markup=reminder_kb(s))
             if sent:
-                s.said = step
-                await save(s)
+                await update(sid, lambda x, due=s.due, step=step: _said(x, due, step))
         except Exception:
-            logger.exception("Payment reminder of service %s failed", s.id)
+            logger.exception("Payment reminder of service %s failed", sid)

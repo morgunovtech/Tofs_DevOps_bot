@@ -52,7 +52,7 @@ import json
 import logging
 import re
 import tomllib
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
@@ -303,11 +303,28 @@ async def cache() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _merge(s: billing.Service, e: Entry, now: date):
+    """What the file says about a service that is there already."""
+    file_due = e.next.isoformat()
+    if s.source and s.file_due != file_due:
+        due = roll(e.next, e.months, now).isoformat()
+        if due != s.due:
+            s.due, s.said = due, None
+        s.day = e.next.day
+    s.name, s.amount, s.months, s.panel, s.note = e.name, e.amount, e.months, e.panel, e.note
+    s.source, s.file_due = "file", file_due
+
+
+def _free(s: billing.Service):
+    s.source, s.file_due = "", None
+
+
 async def _apply(parsed: Parsed, now: date) -> list[list[str]]:
     """«billing:<n>» after the file (the rules are in the module's head).
-    Returns what the limit of services left out. Every service is read
-    again right before it is changed: «✅ Оплачено» pressed meanwhile is
-    not overwritten by an older copy."""
+    Returns what the limit of services left out. Every change goes through
+    billing.update — the row as stored at that moment, under the lock the
+    chat's taps take too: «✅ Оплачено» pressed meanwhile is not overwritten
+    by an older copy, and the tap does not undo what the file changed."""
     reminded = [e for e in parsed.entries if e.remind]
     keep = {_key(e.name) for e in reminded} | parsed.named
     for s in await billing.services():
@@ -319,26 +336,17 @@ async def _apply(parsed: Parsed, now: date) -> list[list[str]]:
         ids.setdefault(_key(s.name), s.id)
     count, left_out = len(known), []
     for e in reminded:
-        file_due = e.next.isoformat()
-        s = await billing.get(ids[_key(e.name)]) if _key(e.name) in ids else None
-        if s is None:
-            if count >= billing.MAX_SERVICES:
-                left_out.append([e.name, "many"])
+        sid = ids.get(_key(e.name))
+        if sid is not None:
+            if await billing.update(sid, lambda s, e=e: _merge(s, e, now)):
                 continue
-            await billing.add(e.name, e.amount, roll(e.next, e.months, now), e.next.day, e.months, e.panel,
-                              source="file", file_due=file_due, note=e.note)
-            count += 1
+            count -= 1          # removed in the chat this very moment: it is a new one now
+        if count >= billing.MAX_SERVICES:
+            left_out.append([e.name, "many"])
             continue
-        before = asdict(s)
-        if s.source and s.file_due != file_due:
-            due = roll(e.next, e.months, now).isoformat()
-            if due != s.due:
-                s.due, s.said = due, None
-            s.day = e.next.day
-        s.name, s.amount, s.months, s.panel, s.note = e.name, e.amount, e.months, e.panel, e.note
-        s.source, s.file_due = "file", file_due
-        if asdict(s) != before:
-            await billing.save(s)
+        await billing.add(e.name, e.amount, roll(e.next, e.months, now), e.next.day, e.months, e.panel,
+                          source="file", file_due=e.next.isoformat(), note=e.note)
+        count += 1
     return left_out
 
 
@@ -348,9 +356,7 @@ async def release() -> int:
     the file goes. Returns how many entries were released."""
     released = 0
     for s in await billing.services():
-        if s.source:
-            s.source, s.file_due = "", None
-            await billing.save(s)
+        if s.source and await billing.update(s.id, _free):
             released += 1
     if await get_state(STATE):
         await set_state(STATE, None)

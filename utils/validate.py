@@ -76,7 +76,12 @@ def github_file(value) -> str | None:
     """«owner/repo:path/to/file» — from that form or from a link to the file
     on GitHub («https://github.com/owner/repo/blob/main/path/to/file»), else
     None. The branch of a link is dropped: the file is read from the
-    repository's default branch. The path keeps its spaces and letters as
+    repository's default branch. The branch is the one segment after
+    «blob/» — where a branch name with a «/» in it ends cannot be told from
+    the link alone (…/blob/feature/x/a.toml is «a.toml» on «feature/x» as
+    much as «x/a.toml» on «feature»), so such a link gives a wrong path:
+    the prompt and the docs ask for the first form then, and the screen
+    shows the address as it was understood. The path keeps its spaces and letters as
     they are; an empty, «.» or «..» segment, a backslash or a control
     character refuses the whole value."""
     if not isinstance(value, str) or len(value) > 500:

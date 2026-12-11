@@ -1416,9 +1416,11 @@ STRINGS: dict[str, str] = {
         "A private repository is read with the GitHub token from «🔌 Connections» — it needs read access to "
         "Contents of that repository; a public one is read without a token.",
     "📄 Пришли адрес файла: <code>владелец/репозиторий:путь/к/файлу.toml</code> — или ссылку на файл на "
-    "GitHub. Читаю основную ветку репозитория.":
+    "GitHub. Читаю основную ветку репозитория. Ветку из ссылки отбрасываю — если в её названии есть «/», "
+    "пришли адрес в первом виде.":
         "📄 Send the address of the file: <code>owner/repository:path/to/file.toml</code> — or a link to the file "
-        "on GitHub. I read the default branch of the repository.",
+        "on GitHub. I read the default branch of the repository. The branch of a link is dropped — if its name "
+        "has a «/» in it, send the address in the first form.",
     "📄 Указать файл": "📄 Set the file",
     "Файл: <code>{addr}</code>": "File: <code>{addr}</code>",
     " (из .env)": " (from .env)",

@@ -130,6 +130,11 @@ def test_the_address_is_taken_in_both_forms():
     assert validate.github_file("https://github.com/someone/notes/raw/main/money/payments.toml") == ADDR
     assert validate.github_file("https://github.com/someone/notes/blob/main/my%20money/list.toml") == \
         "someone/notes:my money/list.toml"
+    # Where a branch with a «/» in its name ends cannot be told from a link: one segment is the branch,
+    # the rest is the path — the prompt asks for the first form for such a branch.
+    assert validate.github_file("https://github.com/someone/notes/blob/feature/billing/payments.toml") == \
+        "someone/notes:billing/payments.toml"
+    assert "если в её названии есть «/», пришли адрес в первом виде" in screens.FILE_ASK
     for bad in ("", "someone/notes", "someone/notes:", "someone:payments.toml", "https://github.com/someone/notes",
                 "https://github.com/someone/notes/tree/main/money", "someone/notes:a/../b.toml", "someone/notes:a//b",
                 "-someone/notes:a.toml", "someone/..:a.toml", "someone/notes:a\\b.toml", "someone/notes:a\nb",
@@ -440,6 +445,96 @@ async def test_the_limits_of_both_groups(hub):
 async def test_two_reads_at_once_make_no_twins(hub):
     await asyncio.gather(register.sync(), register.sync(), register.sync())
     assert [s.name for s in await billing.services()] == ["Example VPS"]
+
+
+async def test_two_adds_at_once_get_two_numbers(hub):
+    """The read of the file creates an entry while the chat form saves another."""
+    typed, *_ = await asyncio.gather(billing.add("Hand", "$5", date(2027, 1, 6), 6, 1, None), register.sync(),
+                                     billing.add("Hand 2", "$6", date(2027, 1, 7), 7, 1, None))
+    assert sorted(s.id for s in await billing.services()) == [1, 2, 3]
+    assert set(await _named()) == {"Hand", "Hand 2", "Example VPS"} and await billing.get(typed.id) == typed
+
+
+def _right_after_the_read(monkeypatch, act) -> list:
+    """`act` starts the moment a row has been read for a change — before that
+    change is saved — and gets 0.2 s to get in first. Returns its task."""
+    read, started = billing.get, []
+
+    async def get(sid):
+        row = await read(sid)
+        if not started:
+            started.append(asyncio.ensure_future(act()))
+            await asyncio.wait(started, timeout=0.2)
+        return row
+    monkeypatch.setattr(billing, "get", get)
+    return started
+
+
+async def test_paid_while_the_file_is_read_keeps_both_the_date_and_the_files_sum(hub, monkeypatch):
+    await register.sync()
+    (s,) = await billing.services()
+    hub.text = GOOD.replace('amount = "€5.00"', 'amount = "€6.00"')
+    started = _right_after_the_read(monkeypatch, lambda: billing.mark_paid(s, date(2027, 1, 6)))
+    await register.sync()                                       # reads the row — «✅ Оплачено» lands — saves the row
+    await started[0]
+    (s,) = await billing.services()
+    assert (s.due, s.said, s.amount) == ("2027-02-06", None, "€6.00")
+
+    # The other way round: the file's new sum and date land while the tap holds the row.
+    hub.text = hub.text.replace("€6.00", "€7.00")
+    started = _right_after_the_read(monkeypatch, register.sync)
+    paid = await billing.mark_paid(s, date(2027, 1, 6))        # reads the row — the file is read — saves the row
+    assert paid.due == "2027-03-06"
+    await started[0]
+    (s,) = await billing.services()
+    assert (s.due, s.amount) == ("2027-03-06", "€7.00")
+
+
+async def test_a_second_tap_on_the_same_charge_moves_the_date_once(hub):
+    await register.sync()
+    (s,) = await billing.services()
+    first, second = await asyncio.gather(billing.mark_paid(s, NOW), billing.mark_paid(s, NOW))
+    assert first.due == second.due == (await billing.get(s.id)).due == "2027-02-06"
+    await billing.remove(s.id)
+    assert await billing.mark_paid(s, NOW) is None              # removed meanwhile: nothing comes back
+    call = FakeCall(billing.paid_cb(s))
+    await screens.cb_paid(call)
+    assert call.answers == ["Такой записи больше нет"] and await billing.services() == []
+
+
+async def test_an_entry_the_file_took_over_during_the_tap_is_not_removed(hub):
+    """«🗑 Да, убрать» on a typed entry — and the hourly read adopts it while
+    Telegram answers the tap: the file owns it now, it is removed there."""
+    typed = await billing.add("example vps", "$1", date(2027, 1, 20), 20, 1, None)
+    await billing.update(typed.id, lambda x: setattr(x, "checks", VPN[:1]))
+    call = FakeCall(f"bill:rm:{typed.id}")
+    answer = call.answer
+
+    async def slow_answer(text=None, show_alert=False):
+        await register.sync()
+        await answer(text, show_alert)
+    call.answer = slow_answer
+    await screens.cb_rm(call)
+    (s,) = await billing.services()
+    assert (s.id, s.name, s.source, s.checks, s.due) == (typed.id, "Example VPS", "file", VPN[:1], "2027-01-20")
+    assert "📄 Запись из файла" in call.message.texts[-1]
+    assert "🗑 Убрать" not in buttons(call.message.markups[-1])
+    assert await billing.remove(s.id, typed_only=True) is False and await billing.get(s.id) == s
+    hand = await billing.add("Hand", "$5", date(2027, 1, 6), 6, 1, None)
+    await screens.cb_rm(FakeCall(f"bill:rm:{hand.id}"))            # a typed one goes as before
+    assert [x.name for x in await billing.services()] == ["Example VPS"]
+
+
+async def test_checks_picked_while_the_file_is_read_stay_with_the_files_fields(hub, monkeypatch):
+    sid = await activate_or_create_site(VPN[0])
+    await register.sync()
+    (s,) = await billing.services()
+    hub.text = GOOD.replace("the VPN lives here", "moved")
+    started = _right_after_the_read(monkeypatch, lambda: screens.cb_toggle(FakeCall(f"bill:tog:{s.id}:{sid}")))
+    await register.sync()
+    await started[0]
+    (s,) = await billing.services()
+    assert (s.checks, s.note) == ([VPN[0]], "moved")
 
 
 async def test_the_hourly_job_reads_the_file_at_any_hour_and_reminds_from_the_morning(hub, bot):

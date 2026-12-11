@@ -1127,8 +1127,12 @@ async def test_payments_file_in_english(bot, db, monkeypatch, cfg):
     await billing.save(bare)
     await db.resolve_incident(sid, "availability")
     await db.save_check(sid, "availability", "ok")
+    before = len(bot.sent)
     await billing.run(now_local().replace(hour=23))
-    english_only(bot.sent[-1]["text"])
+    said = [m["text"] for m in bot.sent[before:]]
+    assert any("No sum" in text and "I count it as paid" in text for text in said)     # the renewal without a sum
+    for text in said:
+        english_only(text)
 
     for reason in register.SKIPS:
         english_only(register.skip_words(reason))

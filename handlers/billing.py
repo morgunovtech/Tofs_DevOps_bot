@@ -142,17 +142,21 @@ async def card(s: Service) -> tuple[str, InlineKeyboardMarkup]:
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+GONE = "Такой записи больше нет"
+
+
 async def _service(call: CallbackQuery, arg: str | None) -> Service | None:
     s = await billing.get(cb_int(arg)) if cb_int(arg) is not None else None
     if s is None:
-        await ack(call, t("Такой записи больше нет"), show_alert=True)
+        await ack(call, t(GONE), show_alert=True)
     return s
 
 
 async def _to_change(call: CallbackQuery, arg: str | None) -> Service | None:
     """The service a tap is about to change: answered first — a tap queued
-    while the bot was down changes nothing — and read after the answer, so
-    nothing awaits between this read and the caller's save."""
+    while the bot was down changes nothing — and read after the answer.
+    The change itself goes through billing.update, mark_paid or remove:
+    they read the row once more under the lock every writer takes."""
     if not await _service(call, arg):
         return None
     if not await ack(call):
@@ -184,6 +188,9 @@ async def cb_paid(call: CallbackQuery):
         return
     if len(args) > 3 and args[3] == s.due.replace("-", ""):
         s = await billing.mark_paid(s)
+    if s is None:
+        await call.message.answer(t(GONE))
+        return
     when = day_words(s.due_date, year=True)
     if args[-1] == "a":
         words = (t("✅ {name}: записал оплату. Следующее списание — {date}, {amount}.") if s.amount else
@@ -215,8 +222,10 @@ async def cb_rm(call: CallbackQuery):
     if (s := await _service(call, call.data.split(":")[2])) is None or await _from_file(call, s):
         return
     if s := await _to_change(call, call.data.split(":")[2]):
-        await billing.remove(s.id)
-        await render(call, *await list_screen())
+        if await billing.remove(s.id, typed_only=True):
+            await render(call, *await list_screen())
+        else:       # the file took the entry over between the question and this tap: its card says so
+            await render(call, *await card(await billing.get(s.id) or s))
 
 
 # ── The checks of the server ─────────────────────────────────────────────────
@@ -251,9 +260,15 @@ async def cb_toggle(call: CallbackQuery):
         return
     if not (s := await _to_change(call, args[1])):
         return
-    s.checks = [u for u in s.checks if u != site["url"]] if site["url"] in s.checks else [*s.checks, site["url"]]
-    await billing.save(s)
-    await render(call, *await checks_screen(s))
+    url = site["url"]
+
+    def toggle(x: Service):
+        x.checks = [u for u in x.checks if u != url] if url in x.checks else [*x.checks, url]
+
+    if s := await billing.update(s.id, toggle):
+        await render(call, *await checks_screen(s))
+    else:
+        await call.message.answer(t(GONE))
 
 
 # ── The form ─────────────────────────────────────────────────────────────────
@@ -377,7 +392,8 @@ FILE_FIELDS = ("Обязательно только <code>name</code>; для н
                "Закрытый репозиторий читаю токеном GitHub из «🔌 Подключения» — ему нужен доступ на чтение "
                "Contents этого репозитория; открытый читается без токена.")
 FILE_ASK = ("📄 Пришли адрес файла: <code>владелец/репозиторий:путь/к/файлу.toml</code> — или ссылку на файл на "
-            "GitHub. Читаю основную ветку репозитория.")
+            "GitHub. Читаю основную ветку репозитория. Ветку из ссылки отбрасываю — если в её названии есть «/», "
+            "пришли адрес в первом виде.")
 
 
 def _file_button(label: str, data: str) -> InlineKeyboardButton:
