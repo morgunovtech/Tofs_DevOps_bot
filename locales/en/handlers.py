@@ -1384,6 +1384,67 @@ STRINGS: dict[str, str] = {
         "An address starting with https:// is needed. Or tap «No link».",
     "Шаги прервались — начни заново.": "The steps were interrupted — start over.",
     "✅ Записал «{name}».": "✅ Saved «{name}».",
+    "{icon} Следующее списание — {date} ({when}), {period}.": "{icon} Next charge — {date} ({when}), {period}.",
+    "✅ {name}: записал оплату. Следующее списание — {date}.": "✅ {name}: payment noted. Next charge — {date}.",
+    # ── handlers/billing.py: «📄 Список из GitHub» ──────────────────────────
+    "📄 Список из GitHub": "📄 List from GitHub",
+    "<b>С напоминанием</b>": "<b>With reminders</b>",
+    "<b>Списываются сами</b> — без напоминаний": "<b>Charged by themselves</b> — no reminders",
+    "… и ещё {n} — весь список в файле": "… and {n} more — the whole list is in the file",
+    "Записей с напоминанием нет.": "No entries with reminders.",
+    "📄 Из файла <code>{addr}</code>, прочитан {when}.": "📄 From the file <code>{addr}</code>, read {when}.",
+    "📄 Из файла <code>{addr}</code> — ещё не прочитан.": "📄 From the file <code>{addr}</code> — not read yet.",
+    "📄 Запись из файла{file} — название, сумма, период и ссылка меняются там. Дату веду сам; из файла беру её, "
+    "когда она там изменилась.":
+        "📄 An entry of the file{file} — its name, sum, period and link are changed there. I keep the date myself "
+        "and take it from the file when it changes there.",
+    "↗️ Файл на GitHub": "↗️ File on GitHub",
+    "Эта запись из файла — убери её там, и она исчезнет здесь.":
+        "This entry comes from the file — remove it there and it will go from here.",
+    "Список оплат можно вести файлом в своём репозитории GitHub — я читаю его раз в час. Записи с "
+    "<code>remind = true</code> становятся обычными: 🟠 за 7 и 3 дня, 🔴 в день списания, «✅ Оплачено» и "
+    "проверки сервера. Записи с <code>remind = false</code> списываются сами — их я только показываю, "
+    "отдельным списком.":
+        "The payments list can live as a file in your own GitHub repository — I read it once an hour. Entries with "
+        "<code>remind = true</code> become ordinary ones: 🟠 7 and 3 days before, 🔴 on the day of the charge, "
+        "«✅ Paid» and the server checks. Entries with <code>remind = false</code> are charged by themselves — "
+        "I only show them, as a separate list.",
+    "Обязательно только <code>name</code>; для напоминаний нужна и дата <code>next_charge</code>. "
+    "Закрытый репозиторий читаю токеном GitHub из «🔌 Подключения» — ему нужен доступ на чтение "
+    "Contents этого репозитория; открытый читается без токена.":
+        "Only <code>name</code> is required; reminders also need the date <code>next_charge</code>. "
+        "A private repository is read with the GitHub token from «🔌 Connections» — it needs read access to "
+        "Contents of that repository; a public one is read without a token.",
+    "📄 Пришли адрес файла: <code>владелец/репозиторий:путь/к/файлу.toml</code> — или ссылку на файл на "
+    "GitHub. Читаю основную ветку репозитория.":
+        "📄 Send the address of the file: <code>owner/repository:path/to/file.toml</code> — or a link to the file "
+        "on GitHub. I read the default branch of the repository.",
+    "📄 Указать файл": "📄 Set the file",
+    "Файл: <code>{addr}</code>": "File: <code>{addr}</code>",
+    " (из .env)": " (from .env)",
+    "с напоминанием — {reminded}, списываются сами — {silent}":
+        "with reminders — {reminded}, charged by themselves — {silent}",
+    "Показываю то, что прочитал {when}: {counts}.": "Showing what I read {when}: {counts}.",
+    "✅ Прочитан {when}: {counts}.": "✅ Read {when}: {counts}.",
+    "Ещё не прочитан — нажми «🔄 Прочитать снова».": "Not read yet — tap «🔄 Read again».",
+    "Читаю раз в час. Название, сумма, период, ссылка и заметка записи — всегда из файла. Дату "
+    "двигаю сам — по «✅ Оплачено» и когда сервер отвечает после списания; из файла беру её, "
+    "когда она там изменилась.":
+        "I read it once an hour. An entry's name, sum, period, link and note always come from the file. I move "
+        "the date myself — on «✅ Paid» and when the server answers after the charge; I take it from the file "
+        "when it changes there.",
+    "🔄 Прочитать снова": "🔄 Read again",
+    "✏️ Другой файл": "✏️ Another file",
+    "Не похоже на адрес файла. Нужно <code>владелец/репозиторий:путь/к/файлу.toml</code> "
+    "или ссылка вида <code>https://github.com/…/blob/…</code>. Попробуй ещё раз:":
+        "That does not look like a file address. It must be <code>owner/repository:path/to/file.toml</code> "
+        "or a link like <code>https://github.com/…/blob/…</code>. Try again:",
+    "Читаю файл…": "Reading the file…",
+    "Отключить список из файла? Записи с напоминанием останутся — дальше они меняются здесь, в чате. "
+    "Список «Списываются сами» исчезнет.":
+        "Disconnect the list from the file? The entries with reminders stay — from now on they are changed here, "
+        "in the chat. The «Charged by themselves» list will go.",
+    "Отключено": "Disconnected",
     # ── handlers/settings.py: the hub, «🔕 Тишина», «💾 Копия базы» ───────────
     "молчу до {mute}": "muted until {mute}",
     "тихие часы {hours}": "quiet hours {hours}",

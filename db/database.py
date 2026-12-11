@@ -1101,9 +1101,10 @@ async def backup_db(dest_path: str):
 # on a new server needs as they were (the webhook secret was the feedback
 # widget's public key until 3.15; the rule «heartbeat ≠ webhook» still reads it).
 _PRIVATE_STATE = ("""(key LIKE 'int:%' AND key NOT IN ('int:second_opinion', 'int:audience', 'int:cf_zone_id',
-                                                    'int:gsc_property', 'int:github_owner'))
+                                                    'int:gsc_property', 'int:github_owner',
+                                                    'int:billing_register'))
                      OR (key LIKE 'secret:%' AND key <> 'secret:webhook')
-                     OR key = 'helper_invite'""")
+                     OR key IN ('helper_invite', 'billing_file')""")
 
 
 async def shareable_copy(dest_path: str):

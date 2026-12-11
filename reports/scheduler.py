@@ -112,6 +112,7 @@ from services import (
     notifier,
     published,
     railway,
+    register,
     runtime,
     screenshots,
     search_closed,
@@ -3231,8 +3232,9 @@ def setup_scheduler() -> AsyncIOScheduler:
     job(lag.run, lambda: IntervalTrigger(hours=24, start_date=soon + timedelta(minutes=9), timezone=UTC),
         "deploy_lag", misfire_grace_time=3600)
     job(notifier.flush_queue, lambda: IntervalTrigger(minutes=10, timezone=UTC), "quiet_flush")
-    # Paid servers: 🟠 7 and 3 days before the charge, 🔴 on the day, the renewal (services.billing).
-    job(billing.run, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC), "billing")
+    # Paid servers: the payments file first (services.register), then 🟠 7 and 3 days before the
+    # charge, 🔴 on the day and the renewal (services.billing).
+    job(register.run, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC), "billing")
     if config.on_railway:
         # One reminder around day 25 of Railway's 30-day trial (services.railway).
         job(railway.remind_if_due, lambda: IntervalTrigger(hours=6, start_date=soon, timezone=UTC),

@@ -86,6 +86,7 @@ from services import (
     maintenance,
     notifier,
     railway,
+    register,
     screenshots,
     search_closed,
     seo_fixes,
@@ -1077,3 +1078,73 @@ async def test_server_payments_in_english(bot, db):
     await db.save_check(sid, "availability", "ok")
     await billing.run(now_local().replace(hour=23))
     english_only(bot.sent[-1]["text"])
+
+
+async def test_payments_file_in_english(bot, db, monkeypatch, cfg):
+    """📄 List from GitHub: the screens with and without a file, every reason
+    a read fails and an entry is skipped, both groups of the list, the card
+    of an entry of the file and the words of an entry without a sum."""
+    today = billing.today()
+    text = "".join(f'[[subscription]]\nname = "{name}"\n{more}\n' for name, more in (
+        ("Example VPS", f'amount = "€5"\nnext_charge = {today + timedelta(days=3)}\nnote = "a note"'),
+        ("No sum", f"next_charge = {today}\npanel = \"https://panel.example.com/\""),
+        ("Example Cloud", f'amount = "$3"\nperiod = "year"\nnext_charge = {today}\nremind = false'),
+        ("Example Mail", "remind = false"), ("Broken", 'period = "weekly"'), ("No date", "")))
+
+    async def fetch(addr):
+        return text
+    monkeypatch.setattr(register, "fetch", fetch)
+    state = FakeState()
+    for data, handler in (("bill:reg", "cb_file"), ("bill:reg:off", "cb_file_off_ask")):
+        await getattr(bill_screens, handler)(call := FakeCall(data))
+        _calls_english(call)
+    await bill_screens.cb_file_set(call := FakeCall("bill:reg:set"), state)
+    _calls_english(call)
+    for raw in ("nope", "someone/notes:payments.toml"):
+        await bill_screens.msg_file_address(msg := FakeMessage(raw), state)
+        for shown, kb in zip(msg.texts, msg.markups, strict=True):
+            screen_english(shown, kb)
+    by_name = {s.name: s for s in await billing.services()}
+    assert set(by_name) == {"Example VPS", "No sum"}
+    for data, handler in (("bill:list", "cb_list"), ("bill:reg", "cb_file"), ("bill:reg:sync", "cb_file_sync"),
+                          (f"bill:show:{by_name['Example VPS'].id}", "cb_show"),
+                          (f"bill:show:{by_name['No sum'].id}", "cb_show"),
+                          (f"bill:del:{by_name['No sum'].id}", "cb_del"),
+                          (f"bill:paid:{by_name['No sum'].id}:a", "cb_paid")):
+        await getattr(bill_screens, handler)(call := FakeCall(data))
+        _calls_english(call)
+    bare = by_name["No sum"]
+    for days in (7, 0, -2):
+        english_only(billing.reminder_text(bare, bare.due_date - timedelta(days=days)))
+    english_only(billing.line(bare, today))
+
+    sid = await db.activate_or_create_site("tcp://194.58.40.90:443")
+    bare.checks = ["tcp://194.58.40.90:443"]
+    await billing.save(bare)
+    await save_incident(sid, "availability", "Site down: Connection refused", "critical")
+    english_only(await billing.unpaid_line("tcp://194.58.40.90:443", None))
+    bare.due = (today - timedelta(days=1)).isoformat()
+    await billing.save(bare)
+    await db.resolve_incident(sid, "availability")
+    await db.save_check(sid, "availability", "ok")
+    await billing.run(now_local().replace(hour=23))
+    english_only(bot.sent[-1]["text"])
+
+    for reason in register.SKIPS:
+        english_only(register.skip_words(reason))
+    for kind in register.FAILS:
+        async def refuse(addr, kind=kind):
+            raise register.Unreadable(kind, 3 if kind == "toml" else None)
+        monkeypatch.setattr(register, "fetch", refuse)
+        for data, handler in (("bill:reg:sync", "cb_file_sync"), ("bill:list", "cb_list")):
+            await getattr(bill_screens, handler)(call := FakeCall(data))
+            _calls_english(call)
+    english_only(register.fail_words({"fail": {"kind": "toml"}})[0])
+
+    await bill_screens.cb_file_off(call := FakeCall("bill:reg:offok"))
+    _calls_english(call)
+    cfg(billing_register="someone/notes:payments.toml")
+    for data, handler in (("bill:reg", "cb_file"), ("bill:reg:off", "cb_file_off_ask"), ("bill:reg:offok", "cb_file_off"),
+                          ("bill:reg:env", "cb_file_env"), ("bill:list", "cb_list")):
+        await getattr(bill_screens, handler)(call := FakeCall(data))
+        _calls_english(call)

@@ -62,6 +62,7 @@ from services import (  # noqa: E402
     integrations,
     maintenance,
     notifier,
+    register,
     runtime,
     screenshots,
     secrets,
@@ -385,6 +386,7 @@ def _fresh_module_state(monkeypatch):
     monkeypatch.setattr(netcheck, "_lock", asyncio.Lock())
     monkeypatch.setattr(automation, "_lock", asyncio.Lock())
     monkeypatch.setattr(helpers, "_lock", asyncio.Lock())
+    monkeypatch.setattr(register, "_lock", asyncio.Lock())
     netcheck.reset()
     scheduler._cannot_check_noted.clear()
     screenshots._inflight.clear()

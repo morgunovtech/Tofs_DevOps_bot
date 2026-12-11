@@ -16,7 +16,13 @@ Nothing is said before the morning-report hour: the 🔴 of the day must not
 ring at midnight. State: bot_state «billing:<n>», one JSON per service — in
 the nightly copy and the Sunday file (a name, a sum, a date and the panel's
 address; no secret). Railway's own trial is a one-time question with its
-own words (services.railway); it shares the reminder's buttons (pay_row)."""
+own words (services.railway); it shares the reminder's buttons (pay_row).
+
+The list may also live as a file in the owner's GitHub repository
+(services.register): an entry read from it is the same Service with source
+«file» — its name, sum, period, panel and note are the file's, the bot
+keeps the date, the ladder step and the tied checks. Such an entry may
+carry no sum: every line here has its words for that."""
 
 import calendar
 import json
@@ -65,6 +71,9 @@ class Service:
     panel: str | None = None        # https:// only
     checks: list[str] = field(default_factory=list)   # addresses of the sites of this server
     said: int | None = None         # the ladder step already said for this date
+    source: str = ""                # «file»: read from the payments file (services.register)
+    file_due: str | None = None     # next_charge of the file as last read, ISO
+    note: str | None = None         # a line of the file for the card
 
     @property
     def due_date(self) -> date:
@@ -160,10 +169,10 @@ async def remove(sid: int):
     await set_state(f"{PREFIX}{sid}", None)
 
 
-async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None) -> Service:
+async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None, **more) -> Service:
     known = await services()
     s = Service(id=max((x.id for x in known), default=0) + 1, name=name, amount=amount, due=due.isoformat(),
-                day=day, months=months, panel=panel)
+                day=day, months=months, panel=panel, **more)
     await save(s)
     return s
 
@@ -201,7 +210,12 @@ def icon(s: Service, now: date) -> str:
 
 def line(s: Service, now: date) -> str:
     """«✅ justhost VPN — 6 янв 2027, ¥62.60»"""
-    return f"{icon(s, now)} {esc(s.name)} — {day_words(s.due_date, year=True)}, {esc(s.amount)}"
+    return f"{icon(s, now)} {esc(s.name)} — {with_sum(day_words(s.due_date, year=True), s)}"
+
+
+def with_sum(words: str, s: Service) -> str:
+    """«6 янв 2027, ¥62.60» — the sum after a date; an entry of the file may have none."""
+    return f"{words}, {esc(s.amount)}" if s.amount else words
 
 
 def pay_row(panel: str | None, panel_label: str, paid_text: str, paid_cb: str) -> list[InlineKeyboardButton]:
@@ -223,14 +237,17 @@ def reminder_kb(s: Service) -> InlineKeyboardMarkup:
 
 def reminder_text(s: Service, now: date) -> str:
     days = (s.due_date - now).days
+    said = {"name": esc(s.name), "when": when_words(s.due_date, now), "date": day_words(s.due_date),
+            "amount": esc(s.amount)}
     if days > 0:
-        head = t("🟠 {name}: {when}, {date}, спишется {amount}").format(
-            name=esc(s.name), when=when_words(s.due_date, now), date=day_words(s.due_date), amount=esc(s.amount))
+        head = (t("🟠 {name}: {when}, {date}, спишется {amount}") if s.amount else
+                t("🟠 {name}: списание {when}, {date}")).format(**said)
     elif days == 0:
-        head = t("🔴 {name}: сегодня спишется {amount}").format(name=esc(s.name), amount=esc(s.amount))
+        head = (t("🔴 {name}: сегодня спишется {amount}") if s.amount else
+                t("🔴 {name}: списание сегодня")).format(**said)
     else:
-        head = t("🔴 {name}: {date} должно было списаться {amount}").format(
-            name=esc(s.name), date=day_words(s.due_date), amount=esc(s.amount))
+        head = (t("🔴 {name}: {date} должно было списаться {amount}") if s.amount else
+                t("🔴 {name}: {date} должно было пройти списание")).format(**said)
     return (head + "\n" + t("Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.")
             + "\n" + t("Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено»."))
 
@@ -266,9 +283,11 @@ async def unpaid_line(url: str, since: datetime | None) -> str | None:
             continue
         where = (t(" в панели: <a href=\"{panel}\">{host}</a>").format(panel=esc(s.panel), host=esc(host_of(s.panel)))
                  if s.panel else "")
-        return t("💳 Похоже на блокировку за неоплату: {date} за «{name}» должно было списаться {amount}. "
-                 "Проверь баланс{where}.").format(date=day_words(s.due_date), name=esc(s.name),
-                                                  amount=esc(s.amount), where=where)
+        words = (t("💳 Похоже на блокировку за неоплату: {date} за «{name}» должно было списаться {amount}. "
+                   "Проверь баланс{where}.") if s.amount else
+                 t("💳 Похоже на блокировку за неоплату: {date} должно было пройти списание за «{name}». "
+                   "Проверь баланс{where}."))
+        return words.format(date=day_words(s.due_date), name=esc(s.name), amount=esc(s.amount), where=where)
     return None
 
 
@@ -287,10 +306,11 @@ async def _renewed(s: Service, now: date) -> bool:
         return False
     was = s.due_date
     await mark_paid(s, now)
-    await notifier.send(t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
-                          "Следующее — {next}, {amount}.").format(
-        name=esc(s.name), was=day_words(was), next=day_words(s.due_date, year=True), amount=esc(s.amount)),
-        Priority.NORMAL)
+    words = (t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
+               "Следующее — {next}, {amount}.") if s.amount else
+             t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}."))
+    await notifier.send(words.format(name=esc(s.name), was=day_words(was), next=day_words(s.due_date, year=True),
+                                     amount=esc(s.amount)), Priority.NORMAL)
     return True
 
 

@@ -37,6 +37,7 @@ from enum import StrEnum
 
 from config import config
 from db.database import get_state, set_state
+from utils import validate
 from utils.i18n import t
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ logger = logging.getLogger(__name__)
 KEYS = ("yandex_token", "bing_key", "gsc_property", "gsc_key", "deploy_hooks",
         "cf_api_token", "cf_zone_id", "cf_zone_name", "second_opinion", "self_heartbeat_url",
         "status_page_slug", "github_token", "github_owner", "crux_key",
-        "auto_redeploy", "auto_restart", "auto_cleanup", "region_speed", "audience")
+        "auto_redeploy", "auto_restart", "auto_cleanup", "region_speed", "audience", "billing_register")
 _values: dict[str, str] = {}
 _off: set[str] = set()      # switched off in the chat while .env still has a value
 
@@ -116,6 +117,7 @@ def env_value(key: str):
         "github_token": config.github_token,
         "github_owner": config.github_owner,
         "crux_key": config.crux_api_key,
+        "billing_register": config.billing_register,
     }.get(key)
 
 
@@ -287,6 +289,12 @@ def github_owner() -> str:
     return _get("github_owner", config.github_owner)
 
 
+def billing_register() -> str:
+    """Where the payments list lives, as it was typed («owner/repo:path» or
+    a link to the file) — services.register reads the address out of it."""
+    return _get("billing_register", config.billing_register)
+
+
 # ── Chrome UX Report ─────────────────────────────────────────────────────────
 
 def crux_key() -> str:
@@ -363,6 +371,7 @@ RULES: dict[str, Callable[[object], bool]] = {
     "auto_cleanup": lambda v: v in ("on", "off"),
     "region_speed": lambda v: v in ("on", "off"),
     "audience": _like(r"off|[a-z]{2}(?:,[a-z]{2}){0,4}"),
+    "billing_register": lambda v: validate.github_file(v) is not None,
 }
 
 
