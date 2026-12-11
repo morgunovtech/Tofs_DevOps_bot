@@ -54,6 +54,7 @@ from monitors import availability, dns_checker, links_checker, netcheck, parse_w
 from reports import scheduler  # noqa: E402
 from services import (  # noqa: E402
     automation,
+    billing,
     cf_audit,
     cloudflare,
     gsc,
@@ -62,6 +63,7 @@ from services import (  # noqa: E402
     integrations,
     maintenance,
     notifier,
+    register,
     runtime,
     screenshots,
     secrets,
@@ -385,6 +387,8 @@ def _fresh_module_state(monkeypatch):
     monkeypatch.setattr(netcheck, "_lock", asyncio.Lock())
     monkeypatch.setattr(automation, "_lock", asyncio.Lock())
     monkeypatch.setattr(helpers, "_lock", asyncio.Lock())
+    monkeypatch.setattr(register, "_lock", asyncio.Lock())
+    monkeypatch.setattr(billing, "_lock", asyncio.Lock())
     netcheck.reset()
     scheduler._cannot_check_noted.clear()
     screenshots._inflight.clear()

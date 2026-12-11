@@ -262,7 +262,7 @@ def report_lines(r: servers_mod.Report) -> list[str]:
 async def billing_lines() -> list[tuple[str, str]]:
     """(icon, line) per paid service, the nearest date first."""
     now = billing.today()
-    return [(billing.icon(s, now), f"{billing.icon(s, now)} {esc(s.name)} · {day_words(s.due_date)}, {esc(s.amount)}")
+    return [(billing.icon(s, now), f"{billing.icon(s, now)} {esc(s.name)} · {billing.with_sum(day_words(s.due_date), s)}")
             for s in sorted(await billing.services(), key=lambda s: s.due_date)]
 
 

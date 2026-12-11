@@ -20,7 +20,7 @@ from monitors.base import AvailabilityResult
 from monitors.ladder import step_to_say
 from reports import scheduler
 from reports.formatter import format_availability_alert
-from services import billing, causes, settings
+from services import billing, causes, notifier, settings
 from services.billing import STEPS
 from utils.clock import local_tz
 
@@ -164,6 +164,26 @@ async def test_a_dark_server_or_none_tied_keeps_the_date(bot, db):
     bare = await billing.add("VPS без проверок", "$5", due, due.day, 1, None)
     await billing.run(_at(due + timedelta(days=2)))
     assert (await billing.get(bare.id)).due == "2027-01-06"        # nothing to tell by
+
+
+async def test_paid_while_a_reminder_was_on_its_way_keeps_the_new_date(bot, db, monkeypatch):
+    """The hourly run read the row, Telegram took its time with the 🟠 —
+    and «✅ Оплачено» on an older reminder landed meanwhile: the run must
+    not write its older copy back over the new date."""
+    due = billing.today() + timedelta(days=3)
+    s = await billing.add("VPS", "$5", due, due.day, 1, None)
+    other = await billing.add("VPS 2", "$6", due, due.day, 1, None)
+    send = notifier.send
+
+    async def slow(text, *args, **kwargs):
+        await billing.mark_paid(s)
+        return await send(text, *args, **kwargs)
+    monkeypatch.setattr(notifier, "send", slow)
+    await billing.run(_at(billing.today()))
+    paid, said = await billing.get(s.id), await billing.get(other.id)
+    assert paid.due == billing.shift(due, due.day, 1).isoformat() and paid.said is None
+    assert (said.due, said.said) == (due.isoformat(), 3)        # the step is still noted for the one it was said for
+    assert len(bot.sent) == 2
 
 
 async def test_paid_by_the_owner_moves_past_today(db):

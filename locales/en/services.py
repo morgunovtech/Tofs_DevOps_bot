@@ -576,6 +576,68 @@ STRINGS: dict[str, str] = {
     " в панели: <a href=\"{panel}\">{host}</a>": " in the panel: <a href=\"{panel}\">{host}</a>",
     "✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}, {amount}.":
         "✅ {name}: the charge of {was} is past and the server answers — I count it as paid. Next — {next}, {amount}.",
+    "🟠 {name}: списание {when}, {date}": "🟠 {name}: a charge {when}, {date}",
+    "🔴 {name}: списание сегодня": "🔴 {name}: a charge today",
+    "🔴 {name}: {date} должно было пройти списание": "🔴 {name}: a charge was due {date}",
+    "💳 Похоже на блокировку за неоплату: {date} должно было пройти списание за «{name}». Проверь баланс{where}.":
+        "💳 Looks like a block for non-payment: a charge for «{name}» was due {date}. Check the balance{where}.",
+    "✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}.":
+        "✅ {name}: the charge of {was} is past and the server answers — I count it as paid. Next — {next}.",
+    # ── services/register.py: the payments list as a file in GitHub ─────────
+    "GitHub не принял токен": "GitHub rejected the token",
+    "Проверь, что токен не истёк, и введи новый: «🐙 GitHub» ниже.":
+        "Check that the token has not expired and enter a new one: «🐙 GitHub» below.",
+    "токен не может читать этот репозиторий": "the token cannot read this repository",
+    "Дай токену доступ на чтение Contents этого репозитория — в настройках токена на GitHub.":
+        "Give the token read access to Contents of this repository — in the token's settings on GitHub.",
+    "токен не видит репозиторий {repo}": "the token does not see the repository {repo}",
+    "Проверь адрес. Если он верный — токену нужен доступ на чтение Contents этого репозитория: "
+    "в настройках токена на GitHub.":
+        "Check the address. If it is right, the token needs read access to Contents of this repository: "
+        "in the token's settings on GitHub.",
+    "без токена GitHub не показывает репозиторий {repo} — он закрытый, или в адресе опечатка":
+        "without a token GitHub does not show the repository {repo} — it is private, or the address has a typo",
+    "Подключи токен с доступом на чтение Contents этого репозитория: «🐙 GitHub» ниже.":
+        "Connect a token with read access to Contents of this repository: «🐙 GitHub» below.",
+    "в основной ветке репозитория нет файла {path}": "the default branch of the repository has no file {path}",
+    "Проверь путь и что файл уже в основной ветке. Если всё верно — токену не хватает доступа на "
+    "чтение Contents этого репозитория.":
+        "Check the path and that the file is already on the default branch. If both are right, the token lacks "
+        "read access to Contents of this repository.",
+    "по этому адресу папка, а не файл": "this address is a folder, not a file",
+    "Укажи путь до самого файла.": "Give the path to the file itself.",
+    "файл больше 256 КБ": "the file is larger than 256 KB",
+    "Оставь в нём только список оплат.": "Keep only the payments list in it.",
+    "Попробую снова через час — или нажми «🔄 Прочитать снова».": "I will try again in an hour — or tap «🔄 Read again».",
+    "GitHub ограничил число запросов": "GitHub limited the number of requests",
+    "Попробую снова через час. С токеном GitHub лимит выше.":
+        "I will try again in an hour. With a GitHub token the limit is higher.",
+    "файл не разбирается как TOML": "the file does not parse as TOML",
+    "файл не разбирается как TOML — ошибка в строке {line}": "the file does not parse as TOML — an error on line {line}",
+    "Поправь файл — и нажми «🔄 Прочитать снова».": "Fix the file — and tap «🔄 Read again».",
+    "в файле нет записей [[subscription]]": "the file has no [[subscription]] entries",
+    "Каждая оплата — блок, который начинается строкой [[subscription]] в двойных скобках.":
+        "Every payment is a block that starts with the line [[subscription]] in double brackets.",
+    "адрес файла в .env не разобрать": "the file address in .env cannot be understood",
+    "Нужно владелец/репозиторий:путь/к/файлу.toml — поправь BILLING_REGISTER или укажи файл здесь.":
+        "It must be owner/repository:path/to/file.toml — fix BILLING_REGISTER or set the file here.",
+    "нет названия": "no name",
+    "название длиннее {name} символов": "the name is longer than {name} characters",
+    "название повторяется": "the name repeats",
+    "сумма — не текст в кавычках или длиннее {amount} символов":
+        "amount is not text in quotes or is longer than {amount} characters",
+    "period — не month, quarter, half-year или year": "period is not month, quarter, half-year or year",
+    "next_charge — не дата": "next_charge is not a date",
+    "дата дальше года": "the date is more than a year away",
+    "panel — не адрес https://": "panel is not an https:// address",
+    "remind — не true и не false": "remind is neither true nor false",
+    "note — не текст в кавычках": "note is not text in quotes",
+    "нет даты next_charge": "no next_charge date",
+    "с напоминанием уже {services} — больше не веду": "{services} entries with reminders already — I keep no more",
+    "без напоминаний уже {silent} — больше не показываю": "{silent} entries without reminders already — I show no more",
+    "⚠️ Файл не читается с {since}: {why}.": "⚠️ The file cannot be read since {since}: {why}.",
+    "«{name}» ({reason})": "«{name}» ({reason})",
+    "🟠 Пропущено записей из файла: {n} — {items}{more}.": "🟠 Entries of the file skipped: {n} — {items}{more}.",
     # ── services/railway.py ─────────────────────────────────────────────────
     "💳 Тариф Railway — пробный период длится 30 дней с регистрации. Потом Railway переводит аккаунт на бесплатный план с $1 в месяц, а мне нужно около $2: я остановлюсь, и никто не напишет. Ещё через 30 дней Railway удалит диск с базой. Перейди на Hobby — $5 в месяц, нужна карта, которой можно платить за рубежом (российские не подойдут).":
         "💳 Railway plan — the trial lasts 30 days from sign-up. Then Railway moves the account to the free plan with $1 a month, and I need about $2: I will stop, and nobody will write. 30 days later Railway deletes the disk with the database. Move to Hobby — $5 a month; a card that can pay abroad is needed (Russian ones will not do).",

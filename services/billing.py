@@ -16,12 +16,20 @@ Nothing is said before the morning-report hour: the 🔴 of the day must not
 ring at midnight. State: bot_state «billing:<n>», one JSON per service — in
 the nightly copy and the Sunday file (a name, a sum, a date and the panel's
 address; no secret). Railway's own trial is a one-time question with its
-own words (services.railway); it shares the reminder's buttons (pay_row)."""
+own words (services.railway); it shares the reminder's buttons (pay_row).
 
+The list may also live as a file in the owner's GitHub repository
+(services.register): an entry read from it is the same Service with source
+«file» — its name, sum, period, panel and note are the file's, the bot
+keeps the date, the ladder step and the tied checks. Such an entry may
+carry no sum: every line here has its words for that."""
+
+import asyncio
 import calendar
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta
 
@@ -52,6 +60,10 @@ MAX_NAME = 40
 MAX_AMOUNT = 24
 PERIODS = {1: "каждый месяц", 3: "раз в 3 месяца", 6: "раз в полгода", 12: "раз в год"}
 AHEAD_DAYS = 400             # a date further than this is a typo
+# Every change of a «billing:<n>» row — a tap in the chat, the hourly run, the
+# payments file — reads the row, changes it and saves it as one step under
+# this lock: none of them writes back a copy another has changed meanwhile.
+_lock = asyncio.Lock()
 
 
 @dataclass
@@ -65,6 +77,9 @@ class Service:
     panel: str | None = None        # https:// only
     checks: list[str] = field(default_factory=list)   # addresses of the sites of this server
     said: int | None = None         # the ladder step already said for this date
+    source: str = ""                # «file»: read from the payments file (services.register)
+    file_due: str | None = None     # next_charge of the file as last read, ISO
+    note: str | None = None         # a line of the file for the card
 
     @property
     def due_date(self) -> date:
@@ -156,27 +171,71 @@ async def save(s: Service):
     await set_state(f"{PREFIX}{s.id}", json.dumps(asdict(s), ensure_ascii=False))
 
 
-async def remove(sid: int):
-    await set_state(f"{PREFIX}{sid}", None)
+async def update(sid: int, change: Callable[[Service], object]) -> Service | None:
+    """The row as it is stored now, changed by `change` and saved — one step
+    under the lock. `change` sets only what its caller owns, so a date moved
+    by «✅ Оплачено» survives a read of the payments file and the file's
+    fields survive the tap. Returns the row as stored, None when it is gone."""
+    async with _lock:
+        s = await get(sid)
+        if s is None:
+            return None
+        before = asdict(s)
+        change(s)
+        if asdict(s) != before:
+            await save(s)
+        return s
 
 
-async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None) -> Service:
-    known = await services()
-    s = Service(id=max((x.id for x in known), default=0) + 1, name=name, amount=amount, due=due.isoformat(),
-                day=day, months=months, panel=panel)
-    await save(s)
-    return s
+async def remove(sid: int, typed_only: bool = False) -> bool:
+    """False, and the row stays, when typed_only and the payments file owns
+    it by now: it is removed in the file."""
+    async with _lock:
+        if typed_only and (s := await get(sid)) and s.source:
+            return False
+        await set_state(f"{PREFIX}{sid}", None)
+        return True
 
 
-async def mark_paid(s: Service, now: date | None = None) -> Service:
-    """«✅ Оплачено»: the next charge, one period on — and past today."""
-    now = now or today()
-    due = shift(s.due_date, s.day, s.months)
-    while due < now:
-        due = shift(due, s.day, s.months)
-    s.due, s.said = due.isoformat(), None
-    await save(s)
-    return s
+async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None,
+              **more) -> Service | None:
+    """A new row, None when MAX_SERVICES are there already. The count, the
+    next number and the row under it are one step under the lock: the chat
+    form and the payments file adding at once get two numbers and never
+    one row over the limit."""
+    async with _lock:
+        known = await services()
+        if len(known) >= MAX_SERVICES:
+            return None
+        s = Service(id=max((x.id for x in known), default=0) + 1, name=name, amount=amount, due=due.isoformat(),
+                    day=day, months=months, panel=panel, **more)
+        await save(s)
+        return s
+
+
+async def _pay(s: Service, now: date) -> tuple[Service | None, bool]:
+    """(the row as stored now, whether this call moved its date). The date
+    moves only while the row still stands on the charge `s` was read with:
+    a second tap, the renewal or a new date of the file that got there
+    first is not moved once more."""
+    seen, moved = s.due, []
+
+    def move(x: Service):
+        if x.due != seen:
+            return
+        due = shift(x.due_date, x.day, x.months)
+        while due < now:
+            due = shift(due, x.day, x.months)
+        x.due, x.said = due.isoformat(), None
+        moved.append(x.id)
+
+    return await update(s.id, move), bool(moved)
+
+
+async def mark_paid(s: Service, now: date | None = None) -> Service | None:
+    """«✅ Оплачено»: the next charge, one period on — and past today.
+    Returns the row as it is stored now, None when it is gone."""
+    return (await _pay(s, now or today()))[0]
 
 
 # ── Words ────────────────────────────────────────────────────────────────────
@@ -201,7 +260,12 @@ def icon(s: Service, now: date) -> str:
 
 def line(s: Service, now: date) -> str:
     """«✅ justhost VPN — 6 янв 2027, ¥62.60»"""
-    return f"{icon(s, now)} {esc(s.name)} — {day_words(s.due_date, year=True)}, {esc(s.amount)}"
+    return f"{icon(s, now)} {esc(s.name)} — {with_sum(day_words(s.due_date, year=True), s)}"
+
+
+def with_sum(words: str, s: Service) -> str:
+    """«6 янв 2027, ¥62.60» — the sum after a date; an entry of the file may have none."""
+    return f"{words}, {esc(s.amount)}" if s.amount else words
 
 
 def pay_row(panel: str | None, panel_label: str, paid_text: str, paid_cb: str) -> list[InlineKeyboardButton]:
@@ -223,14 +287,17 @@ def reminder_kb(s: Service) -> InlineKeyboardMarkup:
 
 def reminder_text(s: Service, now: date) -> str:
     days = (s.due_date - now).days
+    said = {"name": esc(s.name), "when": when_words(s.due_date, now), "date": day_words(s.due_date),
+            "amount": esc(s.amount)}
     if days > 0:
-        head = t("🟠 {name}: {when}, {date}, спишется {amount}").format(
-            name=esc(s.name), when=when_words(s.due_date, now), date=day_words(s.due_date), amount=esc(s.amount))
+        head = (t("🟠 {name}: {when}, {date}, спишется {amount}") if s.amount else
+                t("🟠 {name}: списание {when}, {date}")).format(**said)
     elif days == 0:
-        head = t("🔴 {name}: сегодня спишется {amount}").format(name=esc(s.name), amount=esc(s.amount))
+        head = (t("🔴 {name}: сегодня спишется {amount}") if s.amount else
+                t("🔴 {name}: списание сегодня")).format(**said)
     else:
-        head = t("🔴 {name}: {date} должно было списаться {amount}").format(
-            name=esc(s.name), date=day_words(s.due_date), amount=esc(s.amount))
+        head = (t("🔴 {name}: {date} должно было списаться {amount}") if s.amount else
+                t("🔴 {name}: {date} должно было пройти списание")).format(**said)
     return (head + "\n" + t("Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.")
             + "\n" + t("Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено»."))
 
@@ -266,9 +333,11 @@ async def unpaid_line(url: str, since: datetime | None) -> str | None:
             continue
         where = (t(" в панели: <a href=\"{panel}\">{host}</a>").format(panel=esc(s.panel), host=esc(host_of(s.panel)))
                  if s.panel else "")
-        return t("💳 Похоже на блокировку за неоплату: {date} за «{name}» должно было списаться {amount}. "
-                 "Проверь баланс{where}.").format(date=day_words(s.due_date), name=esc(s.name),
-                                                  amount=esc(s.amount), where=where)
+        words = (t("💳 Похоже на блокировку за неоплату: {date} за «{name}» должно было списаться {amount}. "
+                   "Проверь баланс{where}.") if s.amount else
+                 t("💳 Похоже на блокировку за неоплату: {date} должно было пройти списание за «{name}». "
+                   "Проверь баланс{where}."))
+        return words.format(date=day_words(s.due_date), name=esc(s.name), amount=esc(s.amount), where=where)
     return None
 
 
@@ -286,12 +355,22 @@ async def _renewed(s: Service, now: date) -> bool:
     if s.due_date >= now or not tied or not all([await _answers(sid, after) for sid in tied.values()]):
         return False
     was = s.due_date
-    await mark_paid(s, now)
-    await notifier.send(t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
-                          "Следующее — {next}, {amount}.").format(
-        name=esc(s.name), was=day_words(was), next=day_words(s.due_date, year=True), amount=esc(s.amount)),
-        Priority.NORMAL)
+    s, moved = await _pay(s, now)
+    if not moved:
+        return True         # paid or removed in the chat this very moment: nothing left to say about that charge
+    words = (t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
+               "Следующее — {next}, {amount}.") if s.amount else
+             t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}."))
+    await notifier.send(words.format(name=esc(s.name), was=day_words(was), next=day_words(s.due_date, year=True),
+                                     amount=esc(s.amount)), Priority.NORMAL)
     return True
+
+
+def _said(s: Service, due: str, step: int):
+    """The step is said for the charge it was sent for — not for the next
+    one, when «✅ Оплачено» was pressed while the reminder was on its way."""
+    if s.due == due:
+        s.said = step
 
 
 async def run(now: datetime | None = None):
@@ -300,9 +379,10 @@ async def run(now: datetime | None = None):
     now = now or now_local()
     if now.hour < settings.morning_hour():
         return
-    for s in await services():
+    for sid in [s.id for s in await services()]:
         try:
-            if await _renewed(s, now.date()):
+            # Read here, not once for all: the reminders before this one took their time to send.
+            if (s := await get(sid)) is None or await _renewed(s, now.date()):
                 continue
             step = step_to_say((s.due_date - now.date()).days, s.said, STEPS)
             if step is None:
@@ -310,7 +390,6 @@ async def run(now: datetime | None = None):
             sent = await notifier.send(reminder_text(s, now.date()), Priority.CRITICAL if step == 0 else Priority.NORMAL,
                                        reply_markup=reminder_kb(s))
             if sent:
-                s.said = step
-                await save(s)
+                await update(sid, lambda x, due=s.due, step=step: _said(x, due, step))
         except Exception:
-            logger.exception("Payment reminder of service %s failed", s.id)
+            logger.exception("Payment reminder of service %s failed", sid)

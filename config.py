@@ -311,6 +311,10 @@ class Config:
     github_token: str = os.getenv("GITHUB_TOKEN", "").strip()
     github_owner: str = os.getenv("GITHUB_OWNER", "").strip().lstrip("@")
 
+    # ── Payments list kept as a file in a GitHub repository (optional) ───────
+    # «owner/repo:path/to/file.toml» or a link to the file; read with GITHUB_TOKEN.
+    billing_register: str = os.getenv("BILLING_REGISTER", "").strip()
+
     # ── SEO/GEO monitor ──────────────────────────────────────────────────────
     seo_pages_sample: int = _int("SEO_PAGES_SAMPLE", 5, *validate.SEO_PAGES)
     seo_min_text_chars: int = _int("SEO_MIN_TEXT_CHARS", 400, *validate.SEO_MIN_TEXT)

@@ -5,6 +5,8 @@ says what it refused and falls back to its default. No project imports
 beyond utils.parse: config imports this module."""
 
 import json
+import re
+from urllib.parse import unquote, urlsplit
 
 from utils.parse import parse_hour_range
 
@@ -64,3 +66,36 @@ def headers_json(value) -> str | None:
         return None
     ok = isinstance(parsed, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in parsed.items())
     return value if ok else None
+
+
+_GH_FILE = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}):/*(.+)")
+_GH_LINK = re.compile(r"/([^/]+)/([^/]+)/(?:blob|raw)/[^/]+/(.+)")
+
+
+def github_file(value) -> str | None:
+    """«owner/repo:path/to/file» — from that form or from a link to the file
+    on GitHub («https://github.com/owner/repo/blob/main/path/to/file»), else
+    None. The branch of a link is dropped: the file is read from the
+    repository's default branch. The branch is the one segment after
+    «blob/» — where a branch name with a «/» in it ends cannot be told from
+    the link alone (…/blob/feature/x/a.toml is «a.toml» on «feature/x» as
+    much as «x/a.toml» on «feature»), so such a link gives a wrong path:
+    the prompt and the docs ask for the first form then, and the screen
+    shows the address as it was understood. The path keeps its spaces and letters as
+    they are; an empty, «.» or «..» segment, a backslash or a control
+    character refuses the whole value."""
+    if not isinstance(value, str) or len(value) > 500:
+        return None
+    value = value.strip()
+    if value.lower().startswith(("https://github.com/", "http://github.com/")):
+        link = _GH_LINK.fullmatch(unquote(urlsplit(value).path))
+        value = f"{link[1]}/{link[2]}:{link[3]}" if link else ""
+    m = _GH_FILE.fullmatch(value)
+    if not m or m[2] in (".", ".."):
+        return None
+    path = m[3].rstrip("/")
+    if len(path) > 200 or "\\" in path or any(ord(c) < 32 or ord(c) == 127 for c in path):
+        return None
+    if any(part in ("", ".", "..") or part != part.strip() for part in path.split("/")):
+        return None
+    return f"{m[1]}/{m[2]}:{path}"
