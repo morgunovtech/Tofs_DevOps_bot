@@ -197,9 +197,16 @@ async def remove(sid: int, typed_only: bool = False) -> bool:
         return True
 
 
-async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None, **more) -> Service:
-    async with _lock:       # the next number and the row under it: two adds at once get two numbers
+async def add(name: str, amount: str, due: date, day: int, months: int, panel: str | None,
+              **more) -> Service | None:
+    """A new row, None when MAX_SERVICES are there already. The count, the
+    next number and the row under it are one step under the lock: the chat
+    form and the payments file adding at once get two numbers and never
+    one row over the limit."""
+    async with _lock:
         known = await services()
+        if len(known) >= MAX_SERVICES:
+            return None
         s = Service(id=max((x.id for x in known), default=0) + 1, name=name, amount=amount, due=due.isoformat(),
                     day=day, months=months, panel=panel, **more)
         await save(s)

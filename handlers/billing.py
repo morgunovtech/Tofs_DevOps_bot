@@ -370,6 +370,13 @@ async def _finish(target: Message | CallbackQuery, state: FSMContext, panel: str
         await render(target, t("Шаги прервались — начни заново."), InlineKeyboardMarkup(inline_keyboard=[
             _back_to_list()]))
         return
+    if s is None:         # the payments file filled the list while the form was open
+        await render(target, t("Не записал «{name}» ({date}, {amount}): оплат с напоминанием уже {n} — больше не веду. "
+                               "Убери одну из них — здесь или в файле — и добавь снова.").format(
+            name=esc(data["bill_name"]), date=day_words(date.fromisoformat(data["bill_due"]), year=True),
+            amount=esc(data["bill_amount"]), n=billing.MAX_SERVICES),
+            InlineKeyboardMarkup(inline_keyboard=[_back_to_list()]))
+        return
     text, kb = await checks_screen(s)
     await render(target, t("✅ Записал «{name}».").format(name=esc(s.name)) + "\n\n" + text, kb)
 

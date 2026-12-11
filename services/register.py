@@ -330,23 +330,19 @@ async def _apply(parsed: Parsed, now: date) -> list[list[str]]:
     for s in await billing.services():
         if s.source and _key(s.name) not in keep:
             await billing.remove(s.id)
-    known = await billing.services()
     ids: dict[str, int] = {}
-    for s in known:
+    for s in await billing.services():
         ids.setdefault(_key(s.name), s.id)
-    count, left_out = len(known), []
+    left_out = []
     for e in reminded:
         sid = ids.get(_key(e.name))
-        if sid is not None:
-            if await billing.update(sid, lambda s, e=e: _merge(s, e, now)):
-                continue
-            count -= 1          # removed in the chat this very moment: it is a new one now
-        if count >= billing.MAX_SERVICES:
-            left_out.append([e.name, "many"])
+        if sid is not None and await billing.update(sid, lambda s, e=e: _merge(s, e, now)):
             continue
-        await billing.add(e.name, e.amount, roll(e.next, e.months, now), e.next.day, e.months, e.panel,
-                          source="file", file_due=e.next.isoformat(), note=e.note)
-        count += 1
+        # Not there (or removed in the chat this very moment): a new one — while there is room;
+        # billing.add counts under its lock, the chat form may be adding too.
+        if await billing.add(e.name, e.amount, roll(e.next, e.months, now), e.next.day, e.months, e.panel,
+                             source="file", file_due=e.next.isoformat(), note=e.note) is None:
+            left_out.append([e.name, "many"])
     return left_out
 
 

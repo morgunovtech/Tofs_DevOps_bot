@@ -455,6 +455,32 @@ async def test_two_adds_at_once_get_two_numbers(hub):
     assert set(await _named()) == {"Hand", "Hand 2", "Example VPS"} and await billing.get(typed.id) == typed
 
 
+async def test_the_limit_holds_when_the_form_and_the_file_add_at_once(hub):
+    """Nine entries, the form is on its last step — and the file brings the
+    tenth: the form's entry would be the eleventh."""
+    for n in range(1, 10):
+        await billing.add(f"Typed {n}", "$5", date(2027, 1, 6), 6, 1, None)
+    state = FakeState(bill_name="One <more>", bill_amount="$7", bill_due="2027-01-09", bill_day=9, bill_months=1)
+    await state.set_state(screens.BillingForm.panel)
+    await register.sync()
+    call = FakeCall("billf:skip")
+    await screens.cb_skip_panel(call, state)
+    assert len(await billing.services()) == billing.MAX_SERVICES and "One <more>" not in await _named()
+    assert call.message.texts[-1].startswith("Не записал «One &lt;more&gt;» (9 янв 2027, $7): оплат с напоминанием уже 10")
+    assert buttons(call.message.markups[-1]) == ["← Оплата серверов"] and state.state is None
+    assert await billing.add("Eleventh", "$5", date(2027, 1, 6), 6, 1, None) is None
+
+    # …and truly at once: one free place, the file and two adds reach for it.
+    await billing.remove((await _named())["Example VPS"].id)
+    await integrations.set_value("billing_register", None)          # no file while the place is freed
+    made = await asyncio.gather(billing.add("A", "$1", date(2027, 1, 6), 6, 1, None),
+                                billing.add("B", "$1", date(2027, 1, 6), 6, 1, None))
+    assert [m is None for m in made].count(True) == 1 and len(await billing.services()) == billing.MAX_SERVICES
+    await integrations.set_value("billing_register", ADDR)
+    state = await register.sync()                                   # the file's entry finds no room and says so
+    assert ["Example VPS", "many"] in state["skipped"] and len(await billing.services()) == billing.MAX_SERVICES
+
+
 def _right_after_the_read(monkeypatch, act) -> list:
     """`act` starts the moment a row has been read for a change — before that
     change is saved — and gets 0.2 s to get in first. Returns its task."""

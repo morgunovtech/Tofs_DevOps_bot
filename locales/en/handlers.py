@@ -1388,6 +1388,10 @@ STRINGS: dict[str, str] = {
     "✅ {name}: записал оплату. Следующее списание — {date}.": "✅ {name}: payment noted. Next charge — {date}.",
     # ── handlers/billing.py: «📄 Список из GitHub» ──────────────────────────
     "📄 Список из GitHub": "📄 List from GitHub",
+    "Не записал «{name}» ({date}, {amount}): оплат с напоминанием уже {n} — больше не веду. "
+    "Убери одну из них — здесь или в файле — и добавь снова.":
+        "«{name}» ({date}, {amount}) is not saved: there are {n} payments with reminders already — I keep no more. "
+        "Remove one of them — here or in the file — and add it again.",
     "<b>С напоминанием</b>": "<b>With reminders</b>",
     "<b>Списываются сами</b> — без напоминаний": "<b>Charged by themselves</b> — no reminders",
     "… и ещё {n} — весь список в файле": "… and {n} more — the whole list is in the file",
