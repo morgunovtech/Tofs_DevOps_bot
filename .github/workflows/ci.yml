@@ -54,8 +54,12 @@ jobs:
       - run: pytest -q --cov --cov-report=xml
       # SonarQube Cloud (Automatic Analysis is off: this is the only analysis),
       # once per run, with the coverage of the leg the image is built on.
+      # Its outage is not ours: a 502 from SonarCloud (main, 2026-12-14) made
+      # the leg red, Railway skipped the deploy and pip-audit never ran. The
+      # verdict stays SonarCloud's own check, which land waits for.
       - if: matrix.python == '3.13' && env.SONAR_TOKEN != ''
         name: SonarQube Cloud scan
+        continue-on-error: true
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
       # Known vulnerabilities fail the build. Usually a Dependabot bump is the
       # fix; when aiogram's upper bounds keep the fixed version out, the step
