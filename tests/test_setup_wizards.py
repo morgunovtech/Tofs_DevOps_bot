@@ -4,7 +4,6 @@ checked before «✅ сохранён»; the screen does not wait for probes in 
 
 import asyncio
 import json
-import time
 from urllib.parse import parse_qs, urlparse
 
 from aiogram import Bot
@@ -145,20 +144,23 @@ async def test_the_checklist_asks_probes_together_and_more_asks_none(bot, db, cf
     cfg(yandex_webmaster_token="y" * 30, github_token="g" * 40)
     await integrations.load()
     calls = []
+    running, peak = [0], [0]
 
     async def slow(result):
         calls.append(result)
+        running[0] += 1
+        peak[0] = max(peak[0], running[0])
         await asyncio.sleep(0.3)
+        running[0] -= 1
         return result
 
     monkeypatch.setattr(setup, "_web_ok", lambda: slow(True))
     monkeypatch.setattr(yandex_webmaster, "check_token", lambda: slow(Probe.OK))
     monkeypatch.setattr(github, "check_token", lambda token=None: slow((Probe.OK, "me")))
     setup.forget_probes()
-    started = time.monotonic()
     items = {i.key: i for i in await setup.build_items()}
-    assert time.monotonic() - started < 0.6 and items["github"].status == "ok" and items["yandex"].status == "ok"
-    assert len(calls) == 3
+    assert items["github"].status == "ok" and items["yandex"].status == "ok"
+    assert len(calls) == 3 and peak[0] == 3          # together, not one by one; no stopwatch on a busy runner
     calls.clear()
     await about.cb_modules(FakeCall("about:modules:setup"))
     assert calls == []
