@@ -179,3 +179,50 @@ async def test_a_disconnected_token_is_wiped_from_the_live_file(db, tmp_path):
     conn = await db.get_db()
     await conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     assert TOKEN.encode() not in open(tmp_path / "test.db", "rb").read()
+
+
+async def test_external_copy_distinguishes_queries_and_rejoins_only_local_values(db, tmp_path):
+    base = "https://api.example.test/health"
+    urls = [base + "?customer=sample-account-" + n for n in ("1", "2", "3")]
+    await db.activate_or_create_site(base)
+    ids = [await db.activate_or_create_site(url) for url in urls]
+    await db.update_site_settings(ids[0], http_headers="private-headers")
+    await db.deactivate_site(ids[2])
+    await db.save_check(ids[0], "availability", "ok")
+    copy = tmp_path / "out.db"
+    await shareable_copy(str(copy))
+    assert b"sample-account-" not in copy.read_bytes()
+    assert b"private-headers" not in copy.read_bytes()
+    info = database.probe_copy(str(copy))
+    assert await db.preview_sites(info) == ({base, *urls[:2]}, 0)
+    assert info["urls"] == [base] and len(info["query_refs"]) == 2
+    assert "secret:query_match" not in info["state"]
+    count, _ = await restore_from_file(str(copy))
+    assert count == 3 and (await db.get_site(ids[0]))["http_headers"] == "private-headers"
+    assert [s["url"] for s in await db.get_all_sites()] == [base, *urls[:2]]
+    assert (await db.get_site(ids[2]))["active"] == 0
+    assert (await db.get_last_check(ids[0], "availability"))["status"] == "ok"
+
+
+async def test_external_copy_never_runs_a_request_without_its_query(db, tmp_path):
+    url = "https://api.example.test/health?customer=sample-account"
+    sid = await db.activate_or_create_site(url)
+    await db.save_check(sid, "availability", "ok")
+    local = str(tmp_path / "local.db")
+    await backup_db(local)
+    assert url.encode() in (tmp_path / "local.db").read_bytes()
+    copy = str(tmp_path / "out.db")
+    await shareable_copy(copy)
+    # A new server knows neither the original URL nor the matching key.
+    original = db.db_file()
+    await db.close_db()
+    try:
+        db.configure(str(tmp_path / "empty.db"))
+        await db.init_db()
+        assert await db.preview_sites(database.probe_copy(copy)) == (set(), 1)
+        count, _ = await restore_from_file(copy)
+        assert count == 0 and not await db.get_all_sites()
+        assert (await db.get_last_check(sid, "availability"))["status"] == "ok"
+    finally:
+        await db.close_db()
+        db.configure(original)

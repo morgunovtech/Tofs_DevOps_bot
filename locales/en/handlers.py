@@ -964,6 +964,10 @@ STRINGS: dict[str, str] = {
         "Connection keys and the headers and bodies of API checks the copy lacks stay as they are now (on a new server they must be entered again).",
     "В копии окон тишины: {windows}, сайтов на паузе «🔧 Я чиню»: {paused}.": "Maintenance windows in the copy: {windows}, sites paused with «🔧 I'm fixing it»: {paused}.",
     "Владелец и помощники останутся как сейчас, ": "The owner and the helpers stay as they are now, ",
+    "⚠️ В копии нет параметров адресов API. Проверок без параметров: {n}. "
+    "Они останутся выключенными. Добавь полные адреса заново.":
+        "⚠️ The copy omits API query parameters. Checks missing their parameters: {n}. "
+        "They will stay disabled. Add the full addresses again.",
     "секреты ссылок — тоже.": "the link secrets too.",
     "секреты ссылок возьму из копии — старые ссылки задач продолжат работать.": "the link secrets come from the copy — the old job links keep working.",
     " Текущая база сохранится рядом.": " The current database is kept next to it.",

@@ -4,6 +4,7 @@ incidents and snapshots, translated where the bot shows them."""
 from __future__ import annotations
 
 STRINGS: dict[str, str] = {
+    "внутренняя ошибка проверки, подробности в журнале бота": "internal check error, see the bot log for details",
     # ── monitors/host_checker.py ────────────────────────────────────────────
     "Диск на сервере бота": "The bot server's disk",
     "Диск с базой бота": "The bot database's disk",

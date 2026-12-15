@@ -166,6 +166,11 @@ async def _scheduler_alive() -> bool:
     return alive is None or (datetime.now(UTC) - alive).total_seconds() / 60 <= ALIVE_STALE_MIN
 
 
+def _measured(stats: dict) -> float | None:
+    """An empty window and a measured outage are different outcomes."""
+    return stats["uptime_pct"] if stats.get("total_checks") else None
+
+
 async def build_payload() -> dict:
     t = _t()
     now = datetime.now(UTC)
@@ -211,8 +216,8 @@ async def build_payload() -> dict:
             "api": is_api_check(s["url"], s.get("http_method")),
             "state": state,
             "ms": (last or {}).get("response_time_ms") if state not in ("down", "checking", "nodata") else None,
-            "up24": (await get_uptime_stats(s["id"], hours=24))["uptime_pct"] if has_data else None,
-            **{f"up{days}d": stats["uptime_pct"] for days, stats in windows.items()},
+            "up24": _measured(await get_uptime_stats(s["id"], hours=24)) if has_data else None,
+            **{f"up{days}d": _measured(stats) for days, stats in windows.items()},
             "problems": sorted(t["types"][k] for k in incidents if k != "availability"),
             "checked_at": _fmt(checked, "%H:%M"),
             "checked_at_iso": _iso(checked),
@@ -249,7 +254,7 @@ async def build_payload() -> dict:
             "any_degraded": any(s["state"] == "degraded" for s in sites),
             "any_stale": any(s["state"] in ("stale", "nodata") for s in sites),
             "all_pending": bool(sites) and all(s["state"] == "pending" for s in sites),
-            "any_maint": maintenance.maintenance_now(None),
+            "any_maint": any(s["state"] == "maint" for s in sites),
             "last_check_ago_min": min(ages) if ages else None,
             "now": f"{_fmt(now)} {zone_label()}",        # visitors may live in another zone
             "generated_at": now.isoformat(timespec="seconds")}
@@ -287,6 +292,8 @@ def _status(p: dict) -> str:
         return "stale"
     if p["any_maint"]:
         return "maintenance"
+    if not p["sites"] or p["all_pending"]:
+        return "stale"
     return "up"
 
 
@@ -297,14 +304,14 @@ def _banner(p: dict) -> tuple[str, str]:
         return "banner-down", words["down"]
     if status == "degraded":
         return "banner-warn", words["degraded"]
-    if status == "stale":
-        return "banner-stale", words["stale"]
     if status == "maintenance":
         return "banner-maint", words["maintenance"]
     if not p["sites"]:
         return "banner-maint", words["empty"]
     if p["all_pending"]:
         return "banner-maint", words["pending"]
+    if status == "stale":
+        return "banner-stale", words["stale"]
     return "banner-up", words["up"]
 
 
@@ -387,7 +394,7 @@ async def badge_pct(site_id: int) -> tuple[bool, float | None]:
     else:
         found, pct = True, None
         if await get_last_check(site_id, "availability"):
-            pct = (await get_uptime_over_days(site_id, 7))["uptime_pct"]
+            pct = _measured(await get_uptime_over_days(site_id, 7))
     if len(_badge_cache) > 256:  # bound memory against id scans
         _badge_cache.clear()
     _badge_cache[site_id] = (now, found, pct)
