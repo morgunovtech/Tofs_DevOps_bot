@@ -1152,3 +1152,11 @@ async def test_payments_file_in_english(bot, db, monkeypatch, cfg):
                           ("bill:reg:env", "cb_file_env"), ("bill:list", "cb_list")):
         await getattr(bill_screens, handler)(call := FakeCall(data))
         _calls_english(call)
+
+
+async def test_restore_warns_about_unmatched_api_parameters_in_english(db):
+    info = {"urls": [], "query_refs": ["https://example.test/api#tofs-query-1-unmatched"], "state": {}}
+    question = await sites._db_question(info, "bot-copy.db")
+    english_only(question)
+    assert "Checks missing their parameters: 1." in question
+    assert "They will stay disabled. Add the full addresses again." in question
