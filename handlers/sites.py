@@ -42,6 +42,7 @@ from db.database import (
     get_site,
     get_state,
     get_uptime_over_days,
+    preview_sites,
     probe_copy,
     restore_from_file,
     set_state,
@@ -1226,9 +1227,12 @@ def _list(urls: list[str]) -> str:
 async def _db_question(info: dict, name: str) -> str:
     """What «✅ Восстановить» will change — said before the button."""
     now = {s["url"] for s in await get_all_sites()}
-    theirs = set(info["urls"])
+    theirs, missing = await preview_sites(info)
     lines = [t("💾 «{name}» — копия базы бота. Восстановить из неё сайты, настройки и подключения?").format(name=esc(name)),
              t("Сайтов в копии: {n}, сейчас: {n2}.").format(n=len(theirs), n2=len(now))]
+    if missing:
+        lines.append(t("⚠️ В копии нет параметров адресов API. Проверок без параметров: {n}. "
+                       "Они останутся выключенными. Добавь полные адреса заново.").format(n=missing))
     if gone := sorted(now - theirs):
         lines.append(t("Пропадут: {list}.").format(list=_list(gone)))
     if new := sorted(theirs - now):

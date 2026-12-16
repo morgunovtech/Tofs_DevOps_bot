@@ -9,8 +9,10 @@ can't interleave statements into each other's transactions.
 import asyncio
 import contextlib
 import glob
+import hmac
 import logging
 import os
+import secrets
 import shutil
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -1107,11 +1109,55 @@ _PRIVATE_STATE = ("""(key LIKE 'int:%' AND key NOT IN ('int:second_opinion', 'in
                      OR key IN ('helper_invite', 'billing_file')""")
 
 
+# A request URL is unique, but two checks can differ only by their query.
+# Give each an opaque, installation-specific reference in external copies.
+# Inactive rows stay inactive. Older versions also skip the placeholders.
+_QUERY_KEY = "secret:query_match"
+_QUERY_MARK = "#tofs-query-"
+
+
+def _query_ref(url: str, key: str, active: int) -> str:
+    tag = hmac.digest(key.encode(), url.encode(), "sha256").hex()
+    return f"{url.partition('?')[0]}{_QUERY_MARK}{active}-{tag}"
+
+
+async def _mask_queries(copy: aiosqlite.Connection):
+    rows = await (await copy.execute("SELECT id, url, active FROM sites WHERE instr(url, '?') > 0")).fetchall()
+    if not rows:
+        return
+    # Generate once under the same write lock as all other bot settings.
+    # The key never leaves the local database (see _PRIVATE_STATE).
+    async with _tx() as live:
+        key = await get_state(_QUERY_KEY)
+        if not key:
+            key = secrets.token_hex(32)
+            await _put_state(live, _QUERY_KEY, key)
+    await copy.executemany("UPDATE sites SET url = ?, active = 0 WHERE id = ?",
+                           [(_query_ref(url, key, active), sid) for sid, url, active in rows])
+
+
+async def _query_matches() -> dict[str, tuple[str, int]]:
+    key = await get_state(_QUERY_KEY)
+    if not key:
+        return {}
+    rows = await _all("SELECT url FROM sites WHERE instr(url, '?') > 0")
+    return {_query_ref(r["url"], key, active): (r["url"], active) for r in rows for active in (0, 1)}
+
+
+async def preview_sites(info: dict) -> tuple[set[str], int]:
+    """Active URLs after restore and how many need fresh input from the owner."""
+    urls = set(info["urls"])
+    refs = info.get("query_refs", [])
+    matches = await _query_matches() if refs else {}
+    urls.update(matches[ref][0] for ref in refs if ref in matches)
+    return urls, sum(ref not in matches for ref in refs)
+
+
 async def shareable_copy(dest_path: str):
     """A copy of the database fit to leave the server (the weekly file in
     Telegram, «💾 Скачать копию базы»): without the tokens typed into the
     chat wizards (int:*), generated secrets (secret:*), a pending helper
-    invite, request headers and bodies of API checks, visitors' IP
+    invite, request queries, headers and bodies of API checks, visitors' IP
     addresses. The values are gone from the file, not only from its tables:
     VACUUM rebuilds it without the freed pages."""
     try:
@@ -1120,6 +1166,7 @@ async def shareable_copy(dest_path: str):
             await db.execute("PRAGMA journal_mode=DELETE")
             await db.execute("PRAGMA secure_delete=ON")
             await db.execute("DELETE FROM bot_state WHERE " + _PRIVATE_STATE)
+            await _mask_queries(db)
             await db.execute("UPDATE sites SET http_headers = NULL, http_body = NULL")
             await db.execute("UPDATE feedback SET ip_address = NULL")
             await db.commit()
@@ -1136,7 +1183,7 @@ async def shareable_copy(dest_path: str):
 # A copy is data, not a grant of access.
 ACCESS_KEYS = ("admin_chat_id", "admin_user_id", "admin_chat_moved", "helpers", "helper_invite")
 # The bot's own secrets and their revocation marks (services.secrets).
-SECRET_KEYS = ("secret:webhook", "secret:heartbeat", "secret:shots",
+SECRET_KEYS = (_QUERY_KEY, "secret:webhook", "secret:heartbeat", "secret:shots",
                "secret:webhook:revoked", "secret:heartbeat:revoked")
 RESTORE_BAK_KEEP = 3
 
@@ -1179,7 +1226,9 @@ def probe_copy(path: str) -> dict:
                 raise ValueError("в файле нет таблицы sites")
             urls = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 1 ORDER BY url")]
             state = dict(con.execute("SELECT key, value FROM bot_state")) if "bot_state" in tables else {}
-            return {"urls": urls, "state": state, "version": version}
+            refs = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 0 AND instr(url, ?) > 0",
+                                               (_QUERY_MARK + "1-",))]
+            return {"urls": urls, "state": state, "version": version, "query_refs": refs}
         finally:
             con.close()
     except sqlite3.DatabaseError as e:
@@ -1187,7 +1236,8 @@ def probe_copy(path: str) -> dict:
 
 
 def _copy_rows(src: str, dst: str, keep: dict[str, str | None],
-               fill_state: list[tuple[str, str]] = (), fill_requests: list[tuple[str, str | None, str | None]] = ()
+               fill_state: list[tuple[str, str]] = (), fill_requests: list[tuple[str, str | None, str | None]] = (),
+               matches: dict[str, tuple[str, int]] | None = None
                ) -> dict[str, int]:
     """Worker thread. `dst` is a fresh database with OUR migrations; the copy's
     rows of OUR tables go in column by column, so nothing of the file's own
@@ -1213,6 +1263,10 @@ def _copy_rows(src: str, dst: str, keep: dict[str, str | None],
                     con.execute(f'INSERT INTO main."{table}" ({cols}) SELECT {cols} FROM src."{table}"')
             counts[table] = con.execute(f'SELECT COUNT(*) FROM main."{table}"').fetchone()[0]
         con.executemany("INSERT OR IGNORE INTO main.bot_state (key, value) VALUES (?, ?)", list(fill_state))
+        # Only restore a full URL already present on this installation.
+        # On a fresh server keep the history but never probe a stripped URL.
+        for ref, (url, active) in (matches or {}).items():
+            con.execute("UPDATE main.sites SET url = ?, active = ? WHERE url = ? AND active = 0", (url, active, ref))
         for url, headers, body in fill_requests:
             con.execute("UPDATE main.sites SET http_headers = ? WHERE url = ? AND http_headers IS NULL", (headers, url))
             con.execute("UPDATE main.sites SET http_body = ? WHERE url = ? AND http_body IS NULL", (body, url))
@@ -1269,7 +1323,7 @@ async def restore_from_file(path: str) -> tuple[int, str]:
         async with aiosqlite.connect(fresh) as conn:
             await migrate(conn, upto=max(info["version"], 1))
             await conn.commit()
-        await asyncio.to_thread(_copy_rows, path, fresh, keep, fill_state, fill_requests)
+        await asyncio.to_thread(_copy_rows, path, fresh, keep, fill_state, fill_requests, await _query_matches())
         async with aiosqlite.connect(fresh) as conn:
             await migrate(conn)
             await conn.commit()
@@ -1292,4 +1346,4 @@ async def restore_from_file(path: str) -> tuple[int, str]:
         await init_db()
         raise ValueError(f"не смог открыть восстановленную базу ({e}) — вернул прежнюю") from e
     _rotate_baks()
-    return len(info["urls"]), bak
+    return len(await get_active_site_urls()), bak

@@ -420,11 +420,12 @@ async def check_availability(url: str, manage: bool = True, site: dict | None = 
         logger.warning("%s: request settings rejected: %s", site_label(url), e)
         r.status, r.transient = "unknown", True
         r.error = t("настройки запроса не принимаются: {e}").format(e=e)
-    except Exception as e:
-        # Anything else must degrade to ONE failed check, not escape into the
-        # batch — but loudly: a bug here would read as «all sites are down».
+    except Exception:
+        # A bug in the measuring instrument tells us nothing about the site.
+        # Use the scheduler's once-per-episode "cannot check" notification.
         logger.exception("Availability probe crashed for %s", site_label(url))
-        r.status, r.error = "error", str(e) or type(e).__name__
+        r.status, r.transient = "unknown", True
+        r.error = t("внутренняя ошибка проверки, подробности в журнале бота")
 
     if r.ok or r.status_code is not None:
         netcheck.note_answer()                 # the network is up: a site answered
