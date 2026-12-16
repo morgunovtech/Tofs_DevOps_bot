@@ -779,6 +779,7 @@ STRINGS: dict[str, str] = {
     "порт {port} открыт": "port {port} open",
     "порты {ports} открыты": "ports {ports} open",
     "копия базы: {words}": "database copy: {words}",
+    "ℹ️ Подробнее": "ℹ️ Details",
 }
 
 # Russian singular → (English singular, English plural).

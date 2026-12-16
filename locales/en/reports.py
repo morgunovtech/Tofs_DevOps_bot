@@ -465,8 +465,8 @@ STRINGS: dict[str, str] = {
         "This is the page's structured data (JSON-LD). Google can still show the rich result, but without this data. Indexing and the plain search result are not affected.",
     "Обычно это поле с неверным форматом (дата, адрес, число) или пропавшее после правки шаблона.":
         "Usually it is a field in the wrong format (a date, an address, a number) or one that got lost in a template edit.",
-    "Что делать:\n• Исправь поле в разметке страницы — какое, сказано в строке ниже.\n• Проверь страницу в Rich Results Test, потом в Search Console нажми «Проверить исправление».\nGoogle обновит данные после переобхода — я скажу, когда замечаний не станет.":
-        "What to do:\n• Fix the field in the page's markup — the line below names it.\n• Check the page in the Rich Results Test, then press «Validate fix» in Search Console.\nGoogle updates its data after the next crawl — I will say when no remarks are left.",
+    "Что делать:\n• Исправь поле в разметке страницы — какое, Google пишет в последних строках («ℹ️ Подробнее»).\n• Проверь страницу в Rich Results Test, потом в Search Console нажми «Проверить исправление».\nGoogle обновит данные после переобхода — я скажу, когда замечаний не станет.":
+        "What to do:\n• Fix the field in the page's markup — Google names it in the last lines («ℹ️ Details»).\n• Check the page in the Rich Results Test, then press «Validate fix» in Search Console.\nGoogle updates its data after the next crawl — I will say when no remarks are left.",
     "ошибка": "error",
     "предупреждение": "warning",
     "и ещё {n}": "and {n} more",

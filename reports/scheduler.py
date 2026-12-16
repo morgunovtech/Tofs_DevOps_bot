@@ -133,7 +133,9 @@ from services.actions import (
     group_keyboard,
     heartbeat_keyboard,
     seo_fix_keyboard,
+    without_explain,
 )
+from services.humanize import Brief
 from services.notifier import Priority
 from utils import validate
 from utils.clock import day_words, local_tz, now_local, stamp, to_local
@@ -1200,15 +1202,20 @@ async def _track_slow(r, slow_ms: int):
 
 async def _notify_transitions(results: list[CheckResult], alert, recovery,
                               priority=lambda r: Priority.NORMAL, keyboard=None):
-    """Alert on incident_new (with «ℹ️ Что делать» for the incident),
-    a one-liner on recovery."""
+    """Alert on incident_new (with «ℹ️ Что делать» for the incident; a
+    short 🟠 — humanize.Brief — has its steps in the text and «ℹ️ Подробнее»
+    instead), a one-liner on recovery."""
     for r in results:
         with _isolated(f"Alert for {site_label(r.url)} ({type(r).__name__})"):
             if r.incident_new:
                 msg = alert(r)
                 if msg:
                     kb = keyboard(r) if keyboard else explain_keyboard(r.incident_id)
-                    await _alert_once(r.incident_id, r.site_id, clip(msg), priority(r), kb)
+                    if isinstance(msg, Brief):
+                        kb = without_explain(kb)      # the notifier clips both forms
+                    else:
+                        msg = clip(msg)
+                    await _alert_once(r.incident_id, r.site_id, msg, priority(r), kb)
                 elif r.incident_id:
                     await _record_alert(r.incident_id, True)   # silent by design: nothing is owed
             elif r.recovered:
@@ -1704,7 +1711,7 @@ def _rich_state(raw: str | None) -> dict:
     return data if isinstance(data, dict) and isinstance(data.get("told"), list) else {"told": []}
 
 
-def format_rich_alert(label: str, issues: list[dict]) -> str:
+def format_rich_alert(label: str, issues: list[dict]) -> Brief:
     """Google's remarks on the page's structured data, by the alert anatomy:
     headline → what it means → what it usually is → what to do → Google's
     own words last. An ERROR stops the rich result, a WARNING trims it —
@@ -1718,7 +1725,7 @@ def format_rich_alert(label: str, issues: list[dict]) -> str:
                else t("Это структурированные данные страницы (JSON-LD). Расширенный результат Google показать может, "
                       "но без этих данных. На индексацию и обычную выдачу это не влияет."))
     usual = t("Обычно это поле с неверным форматом (дата, адрес, число) или пропавшее после правки шаблона.")
-    steps = t("Что делать:\n• Исправь поле в разметке страницы — какое, сказано в строке ниже.\n"
+    steps = t("Что делать:\n• Исправь поле в разметке страницы — какое, Google пишет в последних строках («ℹ️ Подробнее»).\n"
               "• Проверь страницу в Rich Results Test, потом в Search Console нажми «Проверить исправление».\n"
               "Google обновит данные после переобхода — я скажу, когда замечаний не станет.")
     words = {"error": t("ошибка"), "warning": t("предупреждение")}
@@ -1726,7 +1733,7 @@ def format_rich_alert(label: str, issues: list[dict]) -> str:
             for i in issues[:RICH_SHOWN]]
     if len(issues) > RICH_SHOWN:
         tech.append(t("и ещё {n}").format(n=len(issues) - RICH_SHOWN))
-    return f"{head}\n{meaning}\n{usual}\n\n{steps}\n\n<i>" + "\n".join(tech) + "</i>"
+    return Brief(f"{head}\n{meaning}\n{usual}\n\n{steps}\n\n<i>" + "\n".join(tech) + "</i>", f"{head}\n\n{steps}")
 
 
 async def _google_rich(site: dict, google: dict):
@@ -1970,11 +1977,12 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
     if overdue and not alerted:
         expl = humanize.explanation("heartbeat")
         if job.heard:
-            text = (t("🟠 «{job}» молчит: {detail}, а выходит на связь {rhythm}.").format(
-                        job=esc(name), detail=detail, rhythm=heartbeats.every(interval_min))
-                    + f"\n{expl.meaning}\n\n"
-                    + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause))
-                    + f"\n\n{esc(humanize.steps_block(expl))}")
+            head = t("🟠 «{job}» молчит: {detail}, а выходит на связь {rhythm}.").format(
+                job=esc(name), detail=detail, rhythm=heartbeats.every(interval_min))
+            steps = esc(humanize.steps_block(expl))
+            text = Brief(f"{head}\n{expl.meaning}\n\n"
+                         + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause)) + f"\n\n{steps}",
+                         f"{head}\n\n{steps}")
         else:
             # Never in touch at all: the task was added but not connected —
             # nothing failed, so no «крон упал»; the fix is one tap.
@@ -2053,11 +2061,12 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
                       text=t("📋 Отчёт {name}").format(name=title), callback_data=f"blk:seen:{job.name}")]])
                   if len(f"blk:seen:{job.name}".encode()) <= 64 else None)
         else:
-            text = "\n".join([
-                t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
-                    job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval)),
-                t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
-                "", t("Посмотри её лог и запусти вручную."), *closed])
+            head = t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
+                job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval))
+            todo = t("Посмотри её лог и запусти вручную.")
+            text = Brief("\n".join([
+                head, t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
+                "", todo, *closed]), "\n".join([head, "", todo, *closed]))
             priority, kb = Priority.NORMAL, heartbeat_keyboard([job.name], seen={job.name})
         if await notifier.send(text, priority, reply_markup=kb):
             await set_state(key, json.dumps({"line": line, "text": words,
@@ -2109,15 +2118,15 @@ async def run_host_checks():
             useless = ("\n\n" + t("Почистить docker было нечего: место занимают не образы — смотри тома и логи "
                                    "(docker system df).") if cleaned is not None and not cleaned["bytes"] else "")
             # Percent and gigabytes are both measured after the prune, so they agree.
-            sent = await notifier.send(
-                t("{icon} {disk} заполнен на {pct}% ({used} из {total} GB).").format(
-                    icon=humanize.level_icon(level), disk=t(result["label"]), pct=result["pct_after"],
-                    used=result["used_gb_after"], total=result["total_gb"])
-                + (t(" Почистить docker сам не смог: Docker не отвечает.") if result.get("cleanup_failed") else "")
-                + f"\n{expl.meaning}\n\n"
-                + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause))
-                + f"\n\n{esc(humanize.steps_block(expl))}" + useless,
-                notifier.priority_for(level))
+            head = (t("{icon} {disk} заполнен на {pct}% ({used} из {total} GB).").format(
+                        icon=humanize.level_icon(level), disk=t(result["label"]), pct=result["pct_after"],
+                        used=result["used_gb_after"], total=result["total_gb"])
+                    + (t(" Почистить docker сам не смог: Docker не отвечает.") if result.get("cleanup_failed") else ""))
+            steps = esc(humanize.steps_block(expl)) + useless
+            full = (f"{head}\n{expl.meaning}\n\n"
+                    + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause)) + f"\n\n{steps}")
+            sent = await notifier.send(full if level == "critical" else Brief(full, f"{head}\n\n{steps}"),
+                                       notifier.priority_for(level))
             if sent:
                 try:
                     await set_state("disk_alerted", level)

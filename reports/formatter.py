@@ -21,6 +21,7 @@ from monitors.visitor_checker import VisitorsResult
 from services import crux, humanize, seo_fixes
 from services.humanize import (
     UNCHECKED,
+    Brief,
     describe_error,
     explain,
     fmt_seconds,
@@ -40,6 +41,19 @@ def _tech(*parts) -> str:
     """Grey technical footer: '<i>HTTP 502 · 0.81 с</i>'."""
     bits = [humanize.technical(str(p)) for p in parts if p not in (None, "", "—")]
     return f"\n<i>{esc(' · '.join(bits))}</i>" if bits else ""
+
+
+def _usual(expl) -> str:
+    return t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause))
+
+
+def _brief(header: str, about: str, expl, *, tech: str = "", act: str = "") -> Brief:
+    """A 🟠 alert by ~/BOT_PRINCIPLES.md §3: the message is the header and
+    what to do (act — a line that belongs with the steps, a registrar's
+    name); about — what it means and the subject — the usual cause and the
+    technical line wait behind «ℹ️ Подробнее»."""
+    steps = esc(steps_block(expl)) + (f"\n{act}" if act else "")
+    return Brief(f"{header}\n{about}\n\n{_usual(expl)}\n\n{steps}{tech}", f"{header}\n\n{steps}")
 
 
 # ── Availability ─────────────────────────────────────────────────────────────
@@ -158,8 +172,10 @@ def format_ssl_alert(r: SslResult) -> str:
     what = esc(describe_error(r.error))
     header = f"{icon} {label}: {what}"
     note = t(" Автопродление не сработало: сертификат не менялся, хотя срок уже близко.") if r.renewal_note else ""
-    return (f"{header}\n{expl.meaning}{note}"
-            + _tech(r.error, t("выдан {issuer}").format(issuer=r.ssl_info.issuer) if r.ssl_info and r.ssl_info.issuer else None))
+    tech = _tech(r.error, t("выдан {issuer}").format(issuer=r.ssl_info.issuer) if r.ssl_info and r.ssl_info.issuer else None)
+    if r.severity == "warning":
+        return _brief(header, f"{expl.meaning}{note}", expl, tech=tech)
+    return f"{header}\n{expl.meaning}{note}" + tech
 
 
 def format_domain_alert(r: DomainResult) -> str:
@@ -170,8 +186,10 @@ def format_domain_alert(r: DomainResult) -> str:
     icon = level_icon(r.severity)
     registrar = r.domain_info.registrar if r.domain_info and r.domain_info.registrar not in ("", "Unknown") else ""
     where = t(" Продлевается у регистратора: {registrar}.").format(registrar=esc(registrar)) if registrar else ""
-    return (f"{icon} {label}: {esc(describe_error(r.error))}\n{expl.meaning}{where}"
-            + _tech(r.error))
+    header = f"{icon} {label}: {esc(describe_error(r.error))}"
+    if r.severity == "warning":
+        return _brief(header, expl.meaning, expl, tech=_tech(r.error), act=where.strip())
+    return f"{header}\n{expl.meaning}{where}" + _tech(r.error)
 
 
 # ── Links / deep / SEO / DNS ─────────────────────────────────────────────────
@@ -196,11 +214,12 @@ def format_links_report(r: LinksResult) -> str:
     if not r.broken:
         return ""
     n = len(r.broken)
-    lines = [t("🟠 На {label} {n} {links}").format(
-                 label=esc(site_label(r.url)), n=n,
-                 links=plural(n, "ссылка не открывается", "ссылки не открываются", "ссылок не открываются")),
-             explain("links", "").meaning, *link_lines(r.broken, from_llms=r.from_llms), t(LINK_FIX)]
-    return "\n".join(lines)
+    head = t("🟠 На {label} {n} {links}").format(
+        label=esc(site_label(r.url)), n=n,
+        links=plural(n, "ссылка не открывается", "ссылки не открываются", "ссылок не открываются"))
+    which = link_lines(r.broken, from_llms=r.from_llms)
+    return Brief("\n".join([head, explain("links", "").meaning, *which, t(LINK_FIX)]),
+                 "\n".join([head, "", t(LINK_FIX)]))
 
 
 def pending_note(pending: list) -> str:
@@ -218,7 +237,7 @@ def _deep_page_error(code: int) -> str:
 def format_deep_alert(r) -> str:
     expl = explain("deep", r.error)
     errors = "\n".join(f"  • {esc(u)} — {esc(_deep_page_error(code))}" for u, code in r.errors[:5])
-    return f"🟠 {esc(site_label(r.url))}: {esc(describe_error(r.error))}\n{expl.meaning}\n{errors}"
+    return _brief(f"🟠 {esc(site_label(r.url))}: {esc(describe_error(r.error))}", f"{expl.meaning}\n{errors}", expl)
 
 
 def format_reach_alert(r) -> str:
@@ -286,11 +305,12 @@ def format_dns_change(change: DnsChange) -> str:
     what, changed, vanished = _DNS_KINDS.get(change["rtype"],
                                              ("запись {rtype}", "изменилась", "пропала"))
     what = t(what).format(rtype=change["rtype"])
-    return (t("{icon} У {host} {verb} {what}").format(icon=icon, host=esc(change["host"]),
-                                                      verb=t(vanished if gone else changed), what=what)
-            + f"\n{expl.meaning}\n\n"
+    header = t("{icon} У {host} {verb} {what}").format(icon=icon, host=esc(change["host"]),
+                                                       verb=t(vanished if gone else changed), what=what)
+    full = (f"{header}\n{expl.meaning}\n\n"
             + t("Было: {old}").format(old=esc(change["old"])) + "\n" + t("Стало: {new}").format(new=esc(change["new"]))
-            + "\n\n" + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause)) + f"\n\n{esc(steps_block(expl))}")
+            + f"\n\n{_usual(expl)}\n\n{esc(steps_block(expl))}")
+    return full if change["critical"] else Brief(full, f"{header}\n\n{esc(steps_block(expl))}")
 
 
 # ── Mail ─────────────────────────────────────────────────────────────────────
@@ -378,11 +398,10 @@ def format_security_recovery(r: SecurityResult) -> str:
 
 def format_visitors_alert(r: VisitorsResult) -> str:
     expl = explain("visitors", r.error)
-    return (t("🟠 {label}: медленно у настоящих посетителей").format(label=esc(site_label(r.url))) + "\n"
-            + t("{values} — так у 3 из 4 посетителей, у остальных ещё дольше ({source}).").format(
-                values=esc(crux.describe(r.values)), source=crux.source())
-            + f"\n{esc(expl.meaning)}\n\n"
-            + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause)) + f"\n\n{esc(steps_block(expl))}")
+    values = t("{values} — так у 3 из 4 посетителей, у остальных ещё дольше ({source}).").format(
+        values=esc(crux.describe(r.values)), source=crux.source())
+    return _brief(t("🟠 {label}: медленно у настоящих посетителей").format(label=esc(site_label(r.url))),
+                  f"{values}\n{esc(expl.meaning)}", expl)
 
 
 def format_visitors_recovery(r: VisitorsResult) -> str:

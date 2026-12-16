@@ -32,6 +32,7 @@ from monitors.availability import answer_text
 from services import cloudflare, github, notifier
 from services.cloudflare import CloudflareError
 from services.github import GitHubError
+from services.humanize import Brief
 from services.notifier import Priority
 from utils.clock import day_words, to_local
 from utils.i18n import t
@@ -111,15 +112,20 @@ async def _api_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str]]:
             continue
         tag, label = repo["release"], esc(site_label(url))
         out[key] = (
-            "\n".join([
-                t("🟠 API {label} отстаёт от релиза {tag} уже {days} дн.: отвечает версией {deployed}").format(
-                    label=label, tag=esc(tag), days=_days(released_at), deployed=esc(deployed)),
-                t("Код релиза влит, но не задеплоен: те, кто зовёт API, получают старую версию."),
-                "", t("Что делать: посмотри последний деплой (Cloudflare → Workers или Pages → Deployments) и "
-                      "запусти его снова, если он упал."),
-                "", f"<i>{esc(repo['name'])} · {esc(tag)} · {_when(released_at)}</i>"]),
+            _brief(t("🟠 API {label} отстаёт от релиза {tag} уже {days} дн.: отвечает версией {deployed}").format(
+                       label=label, tag=esc(tag), days=_days(released_at), deployed=esc(deployed)),
+                   t("Код релиза влит, но не задеплоен: те, кто зовёт API, получают старую версию."),
+                   t("Что делать: посмотри последний деплой (Cloudflare → Workers или Pages → Deployments) и "
+                     "запусти его снова, если он упал."),
+                   f"<i>{esc(repo['name'])} · {esc(tag)} · {_when(released_at)}</i>"),
             _release_kb(repo, tag), t("API {label}").format(label=label))
     return out, judged
+
+
+def _brief(head: str, meaning: str, todo: str, tech: str) -> Brief:
+    """🟠 by ~/BOT_PRINCIPLES.md §3: the message is the headline and what to
+    do; what it means and the technical line wait behind «ℹ️ Подробнее»."""
+    return Brief("\n".join([head, meaning, "", todo, "", tech]), "\n".join([head, "", todo]))
 
 
 async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str]]:
@@ -147,13 +153,12 @@ async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str]
         if committed_at <= deployed_at or datetime.now(UTC) - committed_at < LAG:
             continue                                       # deployed, or a deployment may still come today
         out[key] = (
-            "\n".join([
-                t("🟠 Worker {script} отстаёт от кода: последний коммит в {dir}/ от {committed}, задеплоен {deployed}").format(
-                    script=esc(script), dir=WORKER_DIR, committed=_when(committed_at), deployed=_when(deployed_at)),
-                t("Изменения в {dir}/ влиты, но на {host} работает прежняя версия.").format(dir=WORKER_DIR, host=esc(host)),
-                "", t("Что делать: задеплой Worker (wrangler deploy или кнопка в Cloudflare → Workers) или проверь, "
-                      "почему упал автоматический деплой."),
-                "", f"<i>{esc(repo['name'])}/{WORKER_DIR} · {esc(script)}</i>"]),
+            _brief(t("🟠 Worker {script} отстаёт от кода: последний коммит в {dir}/ от {committed}, задеплоен {deployed}").format(
+                       script=esc(script), dir=WORKER_DIR, committed=_when(committed_at), deployed=_when(deployed_at)),
+                   t("Изменения в {dir}/ влиты, но на {host} работает прежняя версия.").format(dir=WORKER_DIR, host=esc(host)),
+                   t("Что делать: задеплой Worker (wrangler deploy или кнопка в Cloudflare → Workers) или проверь, "
+                     "почему упал автоматический деплой."),
+                   f"<i>{esc(repo['name'])}/{WORKER_DIR} · {esc(script)}</i>"),
             None, t("Worker {script}").format(script=esc(script)))
     return out, judged
 
