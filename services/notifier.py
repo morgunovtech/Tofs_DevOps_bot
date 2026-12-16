@@ -641,6 +641,13 @@ def _explain_only(markup: InlineKeyboardMarkup | None) -> str | None:
     return datas[0] if datas[0].startswith("inc_explain:") else None
 
 
+def _headline(text: str) -> str:
+    """The alert's own first line, past a delivery note above it («⏳ Задержалось с …»)."""
+    lines = [line for line in text.split("\n") if line.strip()]
+    own = [line for line in lines if not line.startswith(("⏳", "🕒"))]
+    return (own or lines or [""])[0]
+
+
 def _digest_kb(explains: list[tuple[int, str]]) -> InlineKeyboardMarkup | None:
     buttons = [InlineKeyboardButton(text=f"ℹ️ {n}", callback_data=data) for n, data in explains]
     rows = [buttons[i:i + 4] for i in range(0, len(buttons), 4)]
@@ -682,7 +689,7 @@ async def flush_queue():
                 return
             continue
         # A short 🟠 is one line in the digest, its headline; «ℹ️ N» brings the full form.
-        said = row["text"].split("\n", 1)[0] if explain and explain.startswith(MORE) else row["text"]
+        said = _headline(row["text"]) if explain and explain.startswith(MORE) else row["text"]
         body = f"{stamp} · {said}" if stamp else said
         if batch and (len(text) + len(body) + 8 > SAFE_LIMIT or (explain and len(explains) >= DIGEST_BUTTONS)):
             if not await _deliver_batch(text, batch, _digest_kb(explains)):

@@ -138,3 +138,7 @@ async def test_the_list_of_broken_links_is_behind_the_details():
     r = LinksResult(url="https://example.com", site_id=1, broken=[LinkCheck("https://example.com/gone", 404, False)])
     brief = format_links_report(r)
     assert "/gone" in str(brief) and "/gone" not in brief.short
+
+
+def test_a_late_short_alert_keeps_its_headline_in_the_digest():
+    assert notifier._headline("⏳ Задержалось с 03:12, отправляю сейчас:\n\n🟠 Диск 91 %\n\nшаги") == "🟠 Диск 91 %"
