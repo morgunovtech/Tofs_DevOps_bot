@@ -532,6 +532,21 @@ def steps_block(expl: Explanation) -> str:
     return t("Что делать:") + "\n" + "\n".join(f"• {s}" for s in expl.steps)
 
 
+class Brief(str):
+    """A 🟠 alert (~/BOT_PRINCIPLES.md §3): the string is the full form —
+    headline, what it means, what it usually is, what to do, the technical
+    line — and .short is what the message shows: the headline and what to
+    do. services.notifier sends .short and keeps the full form behind
+    «ℹ️ Подробнее»; anywhere else it reads as the full text."""
+
+    short: str
+
+    def __new__(cls, full: str, short: str):
+        obj = super().__new__(cls, full)
+        obj.short = short
+        return obj
+
+
 # ── Uptime in minutes, not percent ───────────────────────────────────────────
 
 def downtime(stats: dict) -> str:

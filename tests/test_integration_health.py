@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from conftest import buttons
+from conftest import buttons, full_text
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -251,22 +251,27 @@ async def test_a_remark_on_structured_data_is_said_once_and_closed_with_its_leng
         assert len(bot.sent) == 1                                    # the first look says it
         msg = bot.sent[0]
         assert msg["silent"] is True
-        assert msg["text"] == (
+        assert msg["text"] == (                                  # short (~/BOT_PRINCIPLES.md §3): headline and steps
+            "🟠 Google нашёл недочёт в разметке ex.test: Profile page\n\n"
+            "Что делать:\n• Исправь поле в разметке страницы — какое, Google пишет в последних строках («ℹ️ Подробнее»).\n"
+            "• Проверь страницу в Rich Results Test, потом в Search Console нажми «Проверить исправление».\n"
+            "Google обновит данные после переобхода — я скажу, когда замечаний не станет.")
+        assert await full_text(msg) == (
             "🟠 Google нашёл недочёт в разметке ex.test: Profile page\n"
             "Это структурированные данные страницы (JSON-LD). Расширенный результат Google показать может, но без "
             "этих данных. На индексацию и обычную выдачу это не влияет.\n"
             "Обычно это поле с неверным форматом (дата, адрес, число) или пропавшее после правки шаблона.\n\n"
-            "Что делать:\n• Исправь поле в разметке страницы — какое, сказано в строке ниже.\n"
+            "Что делать:\n• Исправь поле в разметке страницы — какое, Google пишет в последних строках («ℹ️ Подробнее»).\n"
             "• Проверь страницу в Rich Results Test, потом в Search Console нажми «Проверить исправление».\n"
             "Google обновит данные после переобхода — я скажу, когда замечаний не станет.\n\n"
             f"<i>Profile page · предупреждение: {DATE_CREATED}</i>")
-        assert buttons(msg["reply_markup"]) == ["🔎 Поиск и ИИ", "↗️ Search Console", "↗️ Rich Results Test"]
+        assert buttons(msg["reply_markup"]) == ["🔎 Поиск и ИИ", "↗️ Search Console", "↗️ Rich Results Test", "ℹ️ Подробнее"]
         assert (await sitestatus.get(sid))["google"]["rich_issues"][0]["severity"] == "warning"
         await scheduler.run_index_checks()
         assert len(bot.sent) == 1                                    # the same remark: silence
         google.inspect_body = answer((DATE_CREATED, "WARNING"), (DATE_MODIFIED, "ERROR"))
         await scheduler.run_index_checks()
-        text = bot.sent[-1]["text"]
+        text = await full_text(bot.sent[-1])
         assert len(bot.sent) == 2 and text.startswith("🟠 Google нашёл ошибку в разметке ex.test: Profile page\n")
         assert "не покажет страницу в поиске расширенным результатом" in text
         assert text.index("ошибка: ") < text.index("предупреждение: ")

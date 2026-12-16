@@ -945,6 +945,26 @@ async def delete_notifications(ids: list[int]):
         await db.commit()
 
 
+# ── The full text behind a short 🟠 alert («ℹ️ Подробнее») ──────────────────
+
+DETAILS_MAX = 500     # the newest are kept: a month of 🟠 at a busy pace
+
+
+async def save_alert_details(text: str) -> int:
+    """Keep the full form of a short alert; its id goes into the button."""
+    async with _tx() as db:
+        cursor = await db.execute("INSERT INTO alert_details (text) VALUES (?)", (text,))
+        row_id = cursor.lastrowid
+        await db.execute("DELETE FROM alert_details WHERE id NOT IN "
+                         "(SELECT id FROM alert_details ORDER BY id DESC LIMIT ?)", (DETAILS_MAX,))
+    return row_id
+
+
+async def get_alert_details(row_id: int) -> str | None:
+    row = await _one("SELECT text FROM alert_details WHERE id = ?", (row_id,))
+    return row["text"] if row else None
+
+
 # ── Undelivered messages (Telegram did not take them) ────────────────────────
 
 OUTBOX_MAX = 50

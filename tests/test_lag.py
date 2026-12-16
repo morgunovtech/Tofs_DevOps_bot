@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from conftest import full_text
 from test_i18n import screen_english
 
 from services import cloudflare, github, integrations, lag
@@ -113,7 +114,8 @@ async def test_a_worker_deployed_before_its_newest_commit(bot, db, world, worker
     await lag.run()
     [msg] = bot.sent
     assert msg["text"].startswith("🟠 Worker fp-api отстаёт от кода: последний коммит в worker/ от ")
-    assert "на fp.ex.test работает прежняя версия" in msg["text"]
+    assert "на fp.ex.test работает прежняя версия" in await full_text(msg)
+    assert "Что делать: задеплой Worker" in msg["text"] and "прежняя версия" not in msg["text"]   # short: §3
     workers["modified_on"] = iso(NOW - timedelta(hours=1))
     await lag.run()
     assert bot.sent[-1]["text"] == "✅ Worker fp-api: задеплоено то, что влито, — больше не отстаёт."

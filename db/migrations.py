@@ -260,9 +260,24 @@ async def m11_covering_checks_index(db):
                      "ON checks(site_id, check_type, checked_at, status, response_time_ms)")
 
 
+async def m12_alert_details(db):
+    # The full text of a short 🟠 alert (~/BOT_PRINCIPLES.md §3): the message
+    # shows the headline and what to do, «ℹ️ Подробнее» opens this text in
+    # place. Kept as it was sent — by the tap the site may have changed. A
+    # new table only: the previous version ignores it, so a rollback may
+    # lower user_version by one and keep the data.
+    await _script(db, """
+        CREATE TABLE IF NOT EXISTS alert_details (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            text TEXT NOT NULL,
+            created_at TEXT DEFAULT (datetime('now'))
+        );
+    """)
+
+
 MIGRATIONS = [m1_base_schema, m2_site_dials_and_indexes, m3_drop_dead_columns, m4_queued_buttons, m5_outbox,
               m6_visitor_speed, m7_drop_visitor_samples, m8_incident_alerted_at, m9_checks_scheduled,
-              m10_uptime_by_time, m11_covering_checks_index]
+              m10_uptime_by_time, m11_covering_checks_index, m12_alert_details]
 
 
 async def migrate(db, upto: int | None = None) -> int:

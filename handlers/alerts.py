@@ -8,14 +8,14 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from aiogram import F, Router
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from db.database import get_active_incidents, get_state, set_state
+from db.database import DETAILS_MAX, get_active_incidents, get_alert_details, get_state, set_state
 from handlers.common import CANCEL, STALE_TAP, ack, cb_args, cb_int, render, site_by_cb
 from monitors.availability import check_availability
 from reports.formatter import incident_line
-from services import automation, humanize, maintenance, settings
+from services import automation, humanize, maintenance, notifier, settings
 from services.actions import purge_cf_cache, trigger_redeploy
 from services.screenshots import fetch_screenshot
 from utils.clock import now_local, stamp
@@ -54,6 +54,38 @@ async def _ask(call: CallbackQuery, action: str, site: dict):
     await call.message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text=button, callback_data=f"act:ok:{action}:{site['id']}:{stamp}"),
         InlineKeyboardButton(text=t(CANCEL), callback_data=f"act:no:{site['id']}")]]))
+
+
+@router.callback_query(F.data.startswith(notifier.MORE))
+async def cb_alert_more(call: CallbackQuery):
+    """«ℹ️ Подробнее» under a short 🟠 alert (~/BOT_PRINCIPLES.md §3): the
+    same message grows to the full form kept when it was sent, the button
+    goes, the others stay. «:d» — the «ℹ️ N» of a digest: the full form
+    comes below it, the digest stays as it is."""
+    parts = call.data.split(":")
+    details_id = cb_int(parts[1]) if len(parts) > 1 else None
+    text = await get_alert_details(details_id) if details_id is not None else None
+    if not text:
+        await ack(call, t("Подробностей уже нет: храню их для последних {n} тревог.").format(n=DETAILS_MAX),
+                  show_alert=True)
+        return
+    await ack(call)
+    message = call.message
+    if message is None or not hasattr(message, "edit_text"):
+        return          # too old for Telegram to hand it over: nothing to grow
+    if parts[-1] == "d":
+        await message.answer(text)
+        return
+    rows = [[b for b in row if b.callback_data != call.data] for row in
+            (message.reply_markup.inline_keyboard if message.reply_markup else [])]
+    rows = [row for row in rows if row]
+    first = (message.text or "").split("\n", 1)[0]
+    late = f"{first}\n\n" if first.startswith(("🕒", "⏳")) else ""     # when it should have arrived stays
+    try:
+        await message.edit_text(late + text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
+    except TelegramBadRequest as e:
+        if "not modified" not in str(e):
+            await message.answer(text)          # the message can no longer be edited: below it
 
 
 # Registered BEFORE cb_alert_action: its F.data.startswith("act:") would take «act:ok:…» first.

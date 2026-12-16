@@ -11,6 +11,7 @@ from aiogram.exceptions import TelegramForbiddenError
 from aiogram.methods import SendMessage
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from conftest import full_text
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -244,7 +245,8 @@ async def test_a_record_that_vanished_is_said_at_once(bot, db, monkeypatch):
     await scheduler.run_dns_checks()
     zone.answers[("ex.test", "A")] = []
     await scheduler.run_dns_checks()
-    assert len(bot.sent) == 1 and "Стало: —" in bot.sent[0]["text"]
+    assert len(bot.sent) == 1 and "Стало: —" in await full_text(bot.sent[0])
+    assert bot.sent[0]["text"].startswith("🟠 У ex.test пропал адрес сервера (запись A)\n\nЧто делать:\n• ")   # short: §3
 
 
 async def test_dns_that_stops_answering_is_said_once(bot, db, monkeypatch):

@@ -348,6 +348,17 @@ class FakeState:
         return dict(self.data)
 
 
+async def full_text(message: dict) -> str:
+    """The full form of a sent alert: what «ℹ️ Подробнее» keeps behind a
+    short 🟠 (services.notifier, details=), or the text itself."""
+    kb = message.get("reply_markup")
+    for row in (kb.inline_keyboard if kb else []):
+        for b in row:
+            if (b.callback_data or "").startswith("more:"):
+                return await database.get_alert_details(int(b.callback_data.split(":")[1]))
+    return message["text"]
+
+
 def buttons(kb) -> list[str]:
     """Flat list of button labels of an inline keyboard."""
     return [b.text for row in kb.inline_keyboard for b in row]

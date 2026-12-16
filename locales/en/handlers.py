@@ -1705,6 +1705,7 @@ STRINGS: dict[str, str] = {
     "✅ Резервная копия базы — {when}. Делаю каждую ночь; сервер забрал её в {took} — в Telegram по воскресеньям не присылаю, пока он забирает.": "✅ Database backup — {when}. I make one every night; the server took it at {took} — no Sunday copy in Telegram while it does.",
     "🔗 Адрес для своего сервера — по нему он забирает копию без секретов, например, ночью на Zima и дальше в B2:\n<code>{url}</code>\nОн меняется вместе с адресами задач — кнопкой «🔑 Адрес мог утечь — сменить» в карточке задачи.": "🔗 The address for your own server — it takes the copy without secrets from here, for example every night to Zima and on to B2:\n<code>{url}</code>\nIt changes together with the task addresses — the «🔑 The address may have leaked — change it» button on a task card.",
     "🔗 Адрес, по которому свой сервер забирает копию, показываю только в личке со мной.": "🔗 The address your own server takes the copy from is shown only in a private chat with me.",
+    "Подробностей уже нет: храню их для последних {n} тревог.": "The details are gone: I keep them for the last {n} alerts.",
 }
 
 # Russian singular → (English singular, English plural).

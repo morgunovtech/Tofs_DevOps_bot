@@ -162,6 +162,16 @@ def explain_keyboard(incident_id: int | None, *extra_rows: list[InlineKeyboardBu
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+def without_explain(markup: InlineKeyboardMarkup | None) -> InlineKeyboardMarkup | None:
+    """A short 🟠 alert has its steps in the text and «ℹ️ Подробнее» under
+    it (~/BOT_PRINCIPLES.md §3): «ℹ️ Что делать» would say the same twice."""
+    if markup is None:
+        return None
+    rows = [[b for b in row if not (b.callback_data or "").startswith("inc_explain:")] for row in markup.inline_keyboard]
+    rows = [row for row in rows if row]
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
 def seo_fix_keyboard(site_id: int, codes: list[str], *, numbered: bool = False, on_alert: bool = False,
                      extra_rows: tuple[list[InlineKeyboardButton], ...] = ()) -> InlineKeyboardMarkup:
     """One «💡 …» button per kind of search/AI finding → its steps screen

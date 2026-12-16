@@ -3,7 +3,7 @@ verdict, the card, the 👥 screen and the key wizard — and nothing to install
 on the site."""
 
 from aiohttp.test_utils import TestClient, TestServer
-from conftest import FakeCall, FakeMessage, FakeState, buttons
+from conftest import FakeCall, FakeMessage, FakeState, buttons, full_text
 
 from db.database import get_active_incidents, get_db
 from handlers import setup
@@ -75,8 +75,9 @@ async def test_slow_for_visitors_is_said_quietly_and_its_end_too(bot, db, monkey
     await scheduler.run_visitor_checks()
     msg = bot.sent[-1]
     assert msg["text"].startswith("🟠 ex.test: медленно у настоящих посетителей") and msg["silent"] is True
-    assert "страница появляется за 5.2 с — медленно" in msg["text"]
-    assert "посетители Chrome за 28 дней, данные Google" in msg["text"]
+    assert "Что делать:" in msg["text"] and "5.2 с" not in msg["text"]      # short: §3
+    assert "страница появляется за 5.2 с — медленно" in await full_text(msg)
+    assert "посетители Chrome за 28 дней, данные Google" in await full_text(msg)
     assert {"↗️ PageSpeed Insights", "⚡ Скорость у посетителей"} <= set(buttons(msg["reply_markup"]))
     [inc] = await get_active_incidents()
     assert inc["message"] == "у посетителей страница появляется за 5.2 с"

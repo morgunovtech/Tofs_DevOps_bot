@@ -68,9 +68,11 @@ from db.database import (
     outbox_peek,
     peek_notifications,
     queue_notification,
+    save_alert_details,
     set_state,
 )
 from services import health, helpers, maintenance, runtime, settings
+from services.humanize import Brief
 from utils.clock import now_local, stamp, to_local
 from utils.i18n import plural, t
 from utils.text import SAFE_LIMIT, clip, parse_iso_utc, parse_sqlite_utc
@@ -180,7 +182,7 @@ def what_rings_through_mute() -> str:
 async def send(text: str, priority: Priority = Priority.NORMAL, *,
                reply_markup=None, site_id: int | None = None, always_ring: bool = False,
                to_helpers: bool = False, helper_text: str | None = None, announces: int | None = None,
-               resolves: int | None = None) -> Message | bool:
+               resolves: int | None = None, details: str | None = None) -> Message | bool:
     """The sent Message when delivered now, True when queued, False when
     dropped or failed — so `if sent:` keeps working for one-shot flags.
     With «будить только когда сайт лёг» on, CRITICAL messages that are not
@@ -196,8 +198,15 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
     a pause or a maintenance window holds it instead of dropping it.
     resolves=<incident id>: the message says the problem is gone — it passes
     a pause or a window only when the fall itself was announced (a ✅ about a
-    fall nobody heard of would ring at night for nothing)."""
+    fall nobody heard of would ring at night for nothing).
+
+    details=<full text>: text is the short form of a 🟠 alert — the headline
+    and what to do (~/BOT_PRINCIPLES.md §3); the full form is kept and
+    «ℹ️ Подробнее» under the message opens it in place (handlers.alerts).
+    When the database will not keep it, the full form goes instead."""
     original = priority
+    if isinstance(text, Brief) and details is None:
+        text, details = text.short, str(text)
     if priority is Priority.CRITICAL and settings.ring_only_down() and not always_ring:
         priority = Priority.NORMAL
     # The last line of defence on length: callers that need every line
@@ -206,6 +215,8 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
     if not runtime.admin_chat_id() or _bot is None:
         logger.warning("No admin yet, dropping message: %s", text[:60])
         return False
+    if details and details.strip() != text.strip():
+        text, reply_markup = await _short(text, clip(details), reply_markup)
     if site_id is not None and await maintenance.is_paused(site_id) \
             and not (resolves is not None and await announced_at(resolves)):
         if announces is not None:
@@ -237,6 +248,26 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
     if result and announces is not None:
         await _mark_announced(announces)
     return result
+
+
+MORE = "more:"      # «ℹ️ Подробнее»: more:<alert_details id>; «:d» — the «ℹ️ N» of a digest
+
+
+def more_button(details_id: int) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=t("ℹ️ Подробнее"), callback_data=f"more:{details_id}")
+
+
+async def _short(text: str, details: str, reply_markup) -> tuple[str, InlineKeyboardMarkup | None]:
+    """The short text with «ℹ️ Подробнее» last under it — what to do comes first — or the full text
+    when the database refuses to keep it: a long alert beats a lost one."""
+    try:
+        details_id = await save_alert_details(details)
+    except sqlite3.OperationalError as e:
+        health.db_write_failed(e)
+        logger.warning("Could not keep the full form of an alert — sending it whole: %s", e)
+        return details, reply_markup
+    rows = list(reply_markup.inline_keyboard) if reply_markup is not None else []
+    return text, InlineKeyboardMarkup(inline_keyboard=[*rows, [more_button(details_id)]])
 
 
 # ── Pauses and windows postpone, they do not throw away ─────────────────────
@@ -590,11 +621,16 @@ def _stamp(created_at: str | None) -> str:
 
 
 def _explain_only(markup: InlineKeyboardMarkup | None) -> str | None:
-    """The callback of a keyboard that is only «ℹ️ Что делать»: such a message
-    joins the digest under a numbered button; any other keyboard does
-    something and travels with its own message."""
+    """The callback of a keyboard that is only «ℹ️ Что делать» or only
+    «ℹ️ Подробнее»: such a message joins the digest under a numbered button
+    (the full form of a short alert then comes below the digest — «:d»);
+    any other keyboard does something and travels with its own message."""
     datas = [b.callback_data for row in (markup.inline_keyboard if markup else []) for b in row]
-    return datas[0] if len(datas) == 1 and (datas[0] or "").startswith("inc_explain:") else None
+    if len(datas) != 1 or not datas[0]:
+        return None
+    if datas[0].startswith(MORE):
+        return f"{datas[0]}:d"
+    return datas[0] if datas[0].startswith("inc_explain:") else None
 
 
 def _digest_kb(explains: list[tuple[int, str]]) -> InlineKeyboardMarkup | None:
