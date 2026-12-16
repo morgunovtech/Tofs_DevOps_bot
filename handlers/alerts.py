@@ -63,17 +63,19 @@ async def cb_alert_more(call: CallbackQuery):
     goes, the others stay. «:d» — the «ℹ️ N» of a digest: the full form
     comes below it, the digest stays as it is."""
     parts = call.data.split(":")
-    details_id = cb_int(parts[1]) if len(parts) > 1 else None
+    details_id = cb_int(parts[1]) if len(parts) > 2 else None
     text = await get_alert_details(details_id) if details_id is not None else None
+    if text and notifier.details_tag(text) != parts[2]:
+        text = None         # the number was given again after a restore: not this alert's details
     if not text:
         await ack(call, t("Подробностей уже нет: храню их для последних {n} тревог.").format(n=DETAILS_MAX),
                   show_alert=True)
         return
     await ack(call)
     message = call.message
-    if message is None or not hasattr(message, "edit_text"):
-        return          # too old for Telegram to hand it over: nothing to grow
-    if parts[-1] == "d":
+    if message is None:
+        return
+    if parts[-1] == "d" or not hasattr(message, "edit_text"):    # a digest, or too old to grow: below it
         await message.answer(text)
         return
     rows = [[b for b in row if b.callback_data != call.data] for row in

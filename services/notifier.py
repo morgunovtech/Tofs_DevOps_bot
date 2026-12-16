@@ -33,6 +33,7 @@ the incident is already open, so the next check has nothing new to say.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import sqlite3
@@ -250,11 +251,18 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
     return result
 
 
-MORE = "more:"      # «ℹ️ Подробнее»: more:<alert_details id>; «:d» — the «ℹ️ N» of a digest
+MORE = "more:"      # «ℹ️ Подробнее»: more:<alert_details id>:<tag>; «:d» — the «ℹ️ N» of a digest
 
 
-def more_button(details_id: int) -> InlineKeyboardButton:
-    return InlineKeyboardButton(text=t("ℹ️ Подробнее"), callback_data=f"more:{details_id}")
+def details_tag(text: str) -> str:
+    """A few hex digits of the full text, carried by the button: a restored
+    backup starts the ids again, and a button from before must not open the
+    details of a later alert that got its number."""
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def more_button(details_id: int, tag: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=t("ℹ️ Подробнее"), callback_data=f"more:{details_id}:{tag}")
 
 
 async def _short(text: str, details: str, reply_markup) -> tuple[str, InlineKeyboardMarkup | None]:
@@ -267,7 +275,7 @@ async def _short(text: str, details: str, reply_markup) -> tuple[str, InlineKeyb
         logger.warning("Could not keep the full form of an alert — sending it whole: %s", e)
         return details, reply_markup
     rows = list(reply_markup.inline_keyboard) if reply_markup is not None else []
-    return text, InlineKeyboardMarkup(inline_keyboard=[*rows, [more_button(details_id)]])
+    return text, InlineKeyboardMarkup(inline_keyboard=[*rows, [more_button(details_id, details_tag(details))]])
 
 
 # ── Pauses and windows postpone, they do not throw away ─────────────────────
@@ -673,7 +681,9 @@ async def flush_queue():
             if not await _deliver_batch(clip(alone), [row], markup):
                 return
             continue
-        body = f"{stamp} · {row['text']}" if stamp else row["text"]
+        # A short 🟠 is one line in the digest, its headline; «ℹ️ N» brings the full form.
+        said = row["text"].split("\n", 1)[0] if explain and explain.startswith(MORE) else row["text"]
+        body = f"{stamp} · {said}" if stamp else said
         if batch and (len(text) + len(body) + 8 > SAFE_LIMIT or (explain and len(explains) >= DIGEST_BUTTONS)):
             if not await _deliver_batch(text, batch, _digest_kb(explains)):
                 return

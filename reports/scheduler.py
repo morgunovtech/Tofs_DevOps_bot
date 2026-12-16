@@ -2061,11 +2061,12 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
                       text=t("📋 Отчёт {name}").format(name=title), callback_data=f"blk:seen:{job.name}")]])
                   if len(f"blk:seen:{job.name}".encode()) <= 64 else None)
         else:
-            text = "\n".join([
-                t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
-                    job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval)),
-                t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
-                "", t("Посмотри её лог и запусти вручную."), *closed])
+            head = t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
+                job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval))
+            todo = t("Посмотри её лог и запусти вручную.")
+            text = Brief("\n".join([
+                head, t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
+                "", todo, *closed]), "\n".join([head, "", todo, *closed]))
             priority, kb = Priority.NORMAL, heartbeat_keyboard([job.name], seen={job.name})
         if await notifier.send(text, priority, reply_markup=kb):
             await set_state(key, json.dumps({"line": line, "text": words,

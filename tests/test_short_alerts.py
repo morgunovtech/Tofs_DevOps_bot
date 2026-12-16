@@ -14,9 +14,9 @@ from test_i18n import english_only, screen_english
 
 from db import database
 from handlers import alerts
-from monitors.base import SslInfo, SslResult
+from monitors.base import LinkCheck, LinksResult, SslInfo, SslResult
 from reports import scheduler
-from reports.formatter import format_ssl_alert
+from reports.formatter import format_links_report, format_ssl_alert
 from services import notifier, runtime
 from services.actions import explain_keyboard
 from services.humanize import Brief
@@ -76,7 +76,7 @@ async def test_a_short_alert_in_the_digest_opens_below_it(bot, db):
     await notifier.set_mute(None)
     await notifier.flush_queue()
     [digest] = bot.sent
-    assert "🟠 a\n\nшаги" in digest["text"] and "полно" not in digest["text"]
+    assert "· 🟠 a\n\n2." in digest["text"] and "шаги" not in digest["text"]    # one line: the headline
     datas = [b.callback_data for row in digest["reply_markup"].inline_keyboard for b in row]
     assert buttons(digest["reply_markup"]) == ["ℹ️ 1", "ℹ️ 2"]
     assert datas[0].startswith("more:") and datas[0].endswith(":d") and datas[1] == "inc_explain:3:a"
@@ -101,7 +101,7 @@ async def test_details_past_their_keeping_say_so(bot, db, monkeypatch):
     monkeypatch.setattr(runtime, "_user_id", "777")
     session = MockedSession()
     tg = Bot(token="123456:TEST", session=session)
-    await DP.feed_raw_update(tg, _callback(777, f"more:{ids[0]}", 1))      # routed: no other handler takes it
+    await DP.feed_raw_update(tg, _callback(777, f"more:{ids[0]}:{notifier.details_tag('t0')}", 1))      # routed: no other handler takes it
     [answer] = [m for m in session.calls if isinstance(m, AnswerCallbackQuery)]
     assert answer.show_alert and "Подробностей уже нет" in answer.text
 
@@ -116,8 +116,25 @@ async def test_the_short_form_its_details_and_the_button_speak_english(bot, db):
         screen_english(msg["text"], msg["reply_markup"])
         assert buttons(msg["reply_markup"]) == ["ℹ️ Details"]
         english_only(await full_text(msg))
-        call = FakeCall("more:999")
+        call = FakeCall("more:999:00000000")
         await alerts.cb_alert_more(call)
         english_only(call.answers[0])
     finally:
         i18n.set_language("ru")
+
+
+async def test_a_button_from_before_a_restore_does_not_open_a_later_alert(bot, db):
+    """A restored backup starts the ids again: the tag on the button tells the two apart."""
+    details_id = await database.save_alert_details("🟠 b\nпозже")
+    call = FakeCall(f"more:{details_id}:{notifier.details_tag('🟠 a\nраньше')}")
+    await alerts.cb_alert_more(call)
+    assert "Подробностей уже нет" in call.answers[0] and call.message.texts == []
+    call = FakeCall(f"more:{details_id}:{notifier.details_tag('🟠 b\nпозже')}")
+    await alerts.cb_alert_more(call)
+    assert call.message.texts == ["🟠 b\nпозже"]
+
+
+async def test_the_list_of_broken_links_is_behind_the_details():
+    r = LinksResult(url="https://example.com", site_id=1, broken=[LinkCheck("https://example.com/gone", 404, False)])
+    brief = format_links_report(r)
+    assert "/gone" in str(brief) and "/gone" not in brief.short

@@ -218,9 +218,8 @@ def format_links_report(r: LinksResult) -> str:
         label=esc(site_label(r.url)), n=n,
         links=plural(n, "ссылка не открывается", "ссылки не открываются", "ссылок не открываются"))
     which = link_lines(r.broken, from_llms=r.from_llms)
-    # The list is what to fix: it stays in the short form too.
     return Brief("\n".join([head, explain("links", "").meaning, *which, t(LINK_FIX)]),
-                 "\n".join([head, *which, t(LINK_FIX)]))
+                 "\n".join([head, "", t(LINK_FIX)]))
 
 
 def pending_note(pending: list) -> str:
