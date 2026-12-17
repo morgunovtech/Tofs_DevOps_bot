@@ -74,16 +74,6 @@ def _when(dt: datetime) -> str:
     return day_words(to_local(dt))
 
 
-def _repo_by_host(repos: list[dict]) -> dict[str, dict]:
-    """host → the repository whose homepage it is; a host two repositories
-    claim is nobody's (no guessing)."""
-    out: dict[str, dict | None] = {}
-    for r in repos:
-        host = host_of(r["homepage"])
-        out[host] = None if host in out else r
-    return {h: r for h, r in out.items() if r}
-
-
 def _release_kb(repo: dict, tag: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text=t("🔗 Релиз {tag}").format(tag=tag), url=f"{repo['url']}/releases/tag/{tag}")]])
@@ -170,7 +160,7 @@ async def run():
     if not github.available():
         return
     try:
-        repos = _repo_by_host(await github.published_repos())
+        repos = github.repo_by_host(await github.published_repos())
     except GitHubError as e:
         logger.info("Deployed vs released: GitHub said %s", e)
         return

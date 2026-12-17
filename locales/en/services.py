@@ -780,6 +780,27 @@ STRINGS: dict[str, str] = {
     "порты {ports} открыты": "ports {ports} open",
     "копия базы: {words}": "database copy: {words}",
     "ℹ️ Подробнее": "ℹ️ Details",
+    # services/claude_fix.py — «🤖 Починить с Claude»
+    "Эту помеху правкой в репозитории не исправить — шаги на экране.": "A change in the repository cannot fix this one — the steps are on the screen.",
+    "Нужен GitHub: ⚙️ Настройки → 🔌 Подключения → 🐙 GitHub.": "GitHub is needed: ⚙️ Settings → 🔌 Connections → 🐙 GitHub.",
+    "Claude уже чинит это — пришлю ссылку на PR, как только он будет готов.": "Claude is already fixing this — I will send the PR link as soon as it is ready.",
+    "⚠️ GitHub не ответил — попробуй позже.": "⚠️ GitHub did not answer — try again later.",
+    "В репозитории {repo} нет рабочего процесса {workflow} — добавь его (docs/SETUP.md, «🤖 Починить с Claude») и ключ ANTHROPIC_API_KEY в секреты репозитория.": "The repository {repo} has no workflow {workflow} — add it (docs/SETUP.md, «🤖 Fix with Claude») and the key ANTHROPIC_API_KEY to the repository's secrets.",
+    "Не знаю, из какого репозитория {label}: у репозитория на GitHub в поле Website должен стоять адрес сайта.": "I do not know which repository {label} comes from: the repository's Website field on GitHub must hold the site's address.",
+    "🤖 Claude взялся за {label} в {repo}. Обычно это 5–15 минут; пришлю ссылку на PR — сливать или нет, решаешь ты.": "🤖 Claude took on {label} in {repo}. It usually takes 5–15 minutes; I will send the PR link — whether to merge it is up to you.",
+    "GitHub не дал запустить рабочий процесс: токену бота нужно право Actions: write на {repo} (docs/SETUP.md).": "GitHub would not start the workflow: the bot's token needs Actions: write on {repo} (docs/SETUP.md).",
+    "Рабочий процесс {workflow} в {repo} не принимает запуск от бота — сверь его с docs/SETUP.md.": "The workflow {workflow} in {repo} does not accept a start from the bot — compare it with docs/SETUP.md.",
+    "⚠️ GitHub ответил ошибкой {status} — попробуй позже.": "⚠️ GitHub answered with error {status} — try again later.",
+    "🤖 Claude подготовил правку для {label}: {title}. Открыть PR сам я не смог — токену бота нужно право Pull requests: write; правка лежит в ветке, PR открывается по кнопке.": "🤖 Claude prepared a fix for {label}: {title}. I could not open the PR myself — the bot's token needs Pull requests: write; the change is on a branch, the button opens the PR.",
+    "⚠️ Не смог спросить GitHub: {why}.": "⚠️ Could not ask GitHub: {why}.",
+    "🤖 Claude подготовил правку для {label}: {title}.\nОна ждёт тебя в PR — проверь и слей, если всё верно; после выкладки нажми «🔄 Проверить снова» в «🔎 Поиск и ИИ».": "🤖 Claude prepared a fix for {label}: {title}.\nIt waits for you in a PR — review it and merge if it is right; once it is live, tap «🔄 Check again» in «🔎 Search and AI».",
+    "⚠️ Claude не справился с {label} ({title}) — запуск закончился ошибкой. Шаги в «🔎 Поиск и ИИ» остаются в силе.": "⚠️ Claude could not fix {label} ({title}) — the run ended with an error. The steps in «🔎 Search and AI» still hold.",
+    "🤖 Claude посмотрел {label} ({title}) и не нашёл, что поменять в репозитории — почему, написано в отчёте запуска. Дальше — шаги в «🔎 Поиск и ИИ».": "🤖 Claude looked at {label} ({title}) and found nothing to change in the repository — the run's report says why. Next — the steps in «🔎 Search and AI».",
+    "⚠️ Claude не начал чинить {label}: рабочий процесс в {repo} не запустился.": "⚠️ Claude did not start fixing {label}: the workflow in {repo} did not start.",
+    "⚠️ Claude чинит {label} больше часа — дальше не жду. Что с запуском — по ссылке.": "⚠️ Claude has been fixing {label} for over an hour — I stop waiting. The link shows what happened to the run.",
+    "🔗 Открыть PR": "🔗 Open the PR",
+    "🔗 Запуск на GitHub": "🔗 The run on GitHub",
+    "🔗 PR #{n}": "🔗 PR #{n}",
 }
 
 # Russian singular → (English singular, English plural).

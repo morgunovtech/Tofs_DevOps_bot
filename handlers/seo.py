@@ -18,7 +18,7 @@ from handlers.common import STALE_TAP, ack, render, site_by_cb, with_running_bar
 from monitors.base import SeoProblem
 from monitors.seo_checker import check_all_seo, incident_message
 from reports.scheduler import tell_search_reopened
-from services import bing, index_status, notifier, search_closed, seo_fixes, sitestatus
+from services import bing, claude_fix, index_status, notifier, search_closed, seo_fixes, sitestatus
 from services import hosting as hosting_svc
 from services.actions import closed_on_purpose_button, seo_fix_keyboard
 from services.humanize import level_icon
@@ -300,7 +300,10 @@ def fix_text(url: str, code: str, seo: dict, hosting: str | None) -> str:
 
 
 def fix_keyboard(site_id: int, url: str, code: str, hosting: str | None) -> InlineKeyboardMarkup:
-    rows = [[InlineKeyboardButton(text=label, url=target)] for label, target in seo_fixes.links(code, hosting, url)]
+    rows = []
+    if claude_fix.offered(code):
+        rows.append([InlineKeyboardButton(text=t("🤖 Починить с Claude"), callback_data=f"cfix:{site_id}:{code}")])
+    rows += [[InlineKeyboardButton(text=label, url=target)] for label, target in seo_fixes.links(code, hosting, url)]
     rows.append([InlineKeyboardButton(text=t("🔄 Проверить снова"), callback_data=f"seo_live:{site_id}"),
                  InlineKeyboardButton(text=t("← Назад"), callback_data=f"seo_site:{site_id}")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -397,6 +400,24 @@ async def cb_seo_fix(call: CallbackQuery):
         await call.message.answer(clip(text), reply_markup=kb)   # the 🔴 alert stays as it was
     else:
         await render(call, text, kb)
+
+
+@router.callback_query(F.data.startswith("cfix:"))
+async def cb_claude_fix(call: CallbackQuery):
+    """cfix:<site>:<code> — Claude fixes the finding in the site's repository
+    (services.claude_fix); the answer goes below the fix screen, the PR comes later."""
+    parts = call.data.split(":")
+    site = await site_by_cb(parts[1]) if len(parts) == 3 else None
+    if not site:
+        await ack(call, t("Сайт не найден"), show_alert=True)
+        return
+    await ack(call, t("Запускаю…"))
+    snap = await sitestatus.get(site["id"])
+    code = parts[2]
+    found = [p.get("message", "") for p in ((snap.get("seo") or {}).get("problems") or []) if p.get("code") == code]
+    answer = await claude_fix.start(site["id"], site["url"], code, found, snap.get("hosting"))
+    if call.message is not None:
+        await call.message.answer(answer)
 
 
 async def apply_choice(site_id: int, on_purpose: bool) -> None:

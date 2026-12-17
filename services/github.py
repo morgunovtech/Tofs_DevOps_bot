@@ -33,6 +33,7 @@ from services import integrations, updates
 from services.integrations import Probe
 from utils.i18n import plural, t
 from utils.text import err_text, esc, esc_attr
+from utils.urls import host_of
 
 logger = logging.getLogger(__name__)
 
@@ -272,13 +273,14 @@ async def last_commit_at(name: str, path: str) -> datetime | None:
         return None
 
 
-_PUBLISHED_FIELDS = "nameWithOwner url homepageUrl isArchived latestRelease { tagName publishedAt }"
+_PUBLISHED_FIELDS = ("nameWithOwner url homepageUrl isArchived defaultBranchRef { name } "
+                     "latestRelease { tagName publishedAt }")
 
 
 async def published_repos() -> list[dict]:
     """The owner's repositories that say where they live (the «homepage»
-    field), with their latest release: {name, url, homepage, release,
-    released_at}. Archived ones are left out. Raises GitHubError."""
+    field), with their latest release: {name, url, homepage, branch,
+    release, released_at}. Archived ones are left out. Raises GitHubError."""
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         _, nodes, _, _ = await _repositories(session, _PUBLISHED_FIELDS, integrations.github_owner())
     out = []
@@ -287,9 +289,21 @@ async def published_repos() -> list[dict]:
         if n.get("isArchived") or not home.startswith(("https://", "http://")):
             continue
         release = n.get("latestRelease") if isinstance(n.get("latestRelease"), dict) else {}
+        branch = n.get("defaultBranchRef") if isinstance(n.get("defaultBranchRef"), dict) else {}
         out.append({"name": n["nameWithOwner"], "url": n.get("url") or f"https://github.com/{n['nameWithOwner']}",
-                    "homepage": home, "release": release.get("tagName"), "released_at": release.get("publishedAt")})
+                    "homepage": home, "branch": branch.get("name") or "main",
+                    "release": release.get("tagName"), "released_at": release.get("publishedAt")})
     return out
+
+
+def repo_by_host(repos: list[dict]) -> dict[str, dict]:
+    """host → the repository whose homepage it is; a host two repositories
+    claim is nobody's (no guessing)."""
+    out: dict[str, dict | None] = {}
+    for r in repos:
+        host = host_of(r["homepage"])
+        out[host] = None if host in out else r
+    return {h: r for h, r in out.items() if r}
 
 
 async def run_watch():
