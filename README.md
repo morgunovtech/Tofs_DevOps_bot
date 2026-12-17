@@ -209,6 +209,7 @@ The project cannot be removed completely without this list.
 | The SonarQube Cloud project `morgunovtech_Tofs_DevOps_bot` and its GitHub App installed on the repository (the «SonarCloud Code Analysis» check in pull requests), analysed from CI with the `SONAR_TOKEN` repository secret | sonarcloud.io; GitHub → Settings → Applications; repo → Settings → Secrets; sonarcloud.io → My Account → Security | delete the project; uninstall the app; revoke the token in SonarQube Cloud (My Account → Security) and delete the `SONAR_TOKEN` secret |
 | The GitHub Sponsors listing behind the «Sponsor» button (`.github/FUNDING.yml`) | github.com/sponsors/morgunovtech | unpublish the listing; delete the file |
 | The optional secret `DS_SYNC_TOKEN` (a fine-grained PAT: contents and pull requests write) for the weekly design-system sync PR | GitHub → Settings → Secrets | delete the secret; without it the workflow needs «Allow GitHub Actions to create and approve pull requests» |
+| In each site repository with «🤖 Fix with Claude»: the workflow `.github/workflows/claude-fix.yml` (a caller of morgunovtech/ci), the secret `ANTHROPIC_API_KEY`, the branches `claude-fix/…` it pushes; the GitHub token's Actions and Pull requests write | the site's repository; console.anthropic.com | delete the workflow and the secret, revoke the key in the Anthropic console, delete leftover branches; take the two rights off the token |
 
 ## Further reading
 

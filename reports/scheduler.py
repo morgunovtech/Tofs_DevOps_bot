@@ -98,6 +98,7 @@ from services import (
     bing,
     causes,
     cf_audit,
+    claude_fix,
     cloudflare,
     crux,
     github,
@@ -3215,6 +3216,7 @@ def setup_scheduler() -> AsyncIOScheduler:
     job(run_deep_checks, lambda: _cron(**specs["deep_checks"]), "deep_checks", misfire_grace_time=300)
     # Watchers.
     job(run_heartbeat_watch, lambda: IntervalTrigger(minutes=10, timezone=UTC), "heartbeat_watch")
+    job(claude_fix.watch, lambda: IntervalTrigger(minutes=3, timezone=UTC), "claude_fix_watch")
     job(run_host_checks, lambda: IntervalTrigger(minutes=30, timezone=UTC), "host_checks")
     job(run_reach_checks, lambda: IntervalTrigger(minutes=30, timezone=UTC), "reach_checks")
     job(run_container_watch, lambda: IntervalTrigger(minutes=10, timezone=UTC), "container_watch")
