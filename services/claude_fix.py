@@ -10,6 +10,10 @@ workflow commits it to the branch branch_of(code, run id) and pushes. The
 bot watches the run and then opens the PR itself, with its own token: a PR
 opened by the workflow's GITHUB_TOKEN would start no CI. A run that pushed
 no branch found nothing to change; a failed run is said so, with its link.
+Which run is ours GitHub says itself: the start asks for the run's id
+(return_run_details) and the job keeps it — two taps a few seconds apart
+never share a run. The message about how a job ended is kept in the job
+until the notifier takes it: a paused site gets it when the pause ends.
 The key is the repository's secret ANTHROPIC_API_KEY. The bot's GitHub
 token needs «Actions: write» and «Pull requests: write» on the site
 repositories (docs/SETUP.md).
@@ -21,6 +25,7 @@ headline, steps and what the audit saw — never text taken from the page.
 Nothing is merged here.
 """
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -47,6 +52,11 @@ _TIMEOUT = aiohttp.ClientTimeout(total=20)
 _HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "TofsDevOps"}
 INPUT_LIMIT = 3000   # characters per workflow input: GitHub caps the whole payload
+
+# A tap and the watcher both read, change and write the pending jobs; a tap
+# also waits for GitHub in between. One lock around each read-modify-write
+# (a start holds it across its dispatch — one request, at most _TIMEOUT).
+_lock = asyncio.Lock()
 
 # A fix that is a file of the site: robots.txt, the sitemap, the <head> of
 # a page, its markup. Hosting, Cloudflare and search-console findings stay
@@ -106,15 +116,19 @@ async def start(site_id: int, url: str, code: str, found: list[str], hosting: st
         return t("Не знаю, из какого репозитория {label}: у репозитория на GitHub в поле Website должен "
                  "стоять адрес сайта.").format(label=esc(site_label(url)))
     key = f"{repo['name']}:{code}"
-    pending = await _pending()
-    if key in pending:
-        return t("Claude уже чинит это — пришлю ссылку на PR, как только он будет готов.")
-    status = await _dispatch(repo, _inputs(url, code, found, hosting))
-    if status == 204:
-        pending[key] = {"repo": repo["name"], "code": code, "site_id": site_id, "url": url,
-                        "at": datetime.now(UTC).isoformat(timespec="seconds")}
-        await _save(pending)
-        logger.info("claude-fix started: %s %s", repo["name"], code)
+    async with _lock:
+        pending = await _pending()
+        if key in pending:
+            return t("Claude уже чинит это — пришлю ссылку на PR, как только он будет готов.")
+        at = datetime.now(UTC).isoformat(timespec="seconds")
+        status, run_id = await _dispatch(repo, _inputs(url, code, found, hosting))
+        if status in (200, 204):
+            pending[key] = {"repo": repo["name"], "code": code, "site_id": site_id, "url": url, "at": at}
+            if run_id is not None:
+                pending[key]["run_id"] = run_id
+            await _save(pending)
+    if status in (200, 204):
+        logger.info("claude-fix started: %s %s (run %s)", repo["name"], code, run_id)
         return t("🤖 Claude взялся за {label} в {repo}. Обычно это 5–15 минут; пришлю ссылку на PR — "
                  "сливать или нет, решаешь ты.").format(label=esc(site_label(url)), repo=esc(repo["name"]))
     if status == 404:
@@ -129,18 +143,33 @@ async def start(site_id: int, url: str, code: str, found: list[str], hosting: st
         t("⚠️ GitHub ответил ошибкой {status} — попробуй позже.").format(status=status)
 
 
-async def _dispatch(repo: dict, inputs: dict[str, str]) -> int | None:
+async def _dispatch(repo: dict, inputs: dict[str, str]) -> tuple[int | None, int | None]:
+    """(HTTP status, the id of the run it started). GitHub answers 200 with
+    the run's id when asked for it (return_run_details); a server that does
+    not know the option answers 204 and the run is then found by its time."""
     target = f"{API}/repos/{repo['name']}/actions/workflows/{WORKFLOW}/dispatches"
+    body = {"ref": repo.get("branch") or "main", "inputs": inputs, "return_run_details": True}
     try:
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session, \
-                session.post(target, json={"ref": repo.get("branch") or "main", "inputs": inputs},
-                             headers=_headers()) as resp:
-            if resp.status != 204:
+                session.post(target, json=body, headers=_headers()) as resp:
+            if resp.status not in (200, 204):
                 logger.warning("claude-fix dispatch to %s: HTTP %s", repo["name"], resp.status)
-            return resp.status
+                return resp.status, None
+            run_id = None
+            if resp.status == 200:
+                # GitHub has accepted the start: a body that breaks off or is
+                # not JSON costs the id, not the job — its run is found by time.
+                try:
+                    details = await resp.json(content_type=None)
+                except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+                    logger.warning("claude-fix dispatch to %s: started, the run's id unread: %s",
+                                   repo["name"], err_text(e))
+                    details = None
+                run_id = details.get("workflow_run_id") if isinstance(details, dict) else None
+            return resp.status, run_id if isinstance(run_id, int) and not isinstance(run_id, bool) else None
     except (aiohttp.ClientError, TimeoutError) as e:
         logger.warning("claude-fix dispatch to %s failed: %s", repo["name"], err_text(e))
-        return None
+        return None, None
 
 
 async def _call(session: aiohttp.ClientSession, method: str, path: str, *, json_body: dict | None = None,
@@ -204,23 +233,49 @@ async def _open_pr(session: aiohttp.ClientSession, job: dict, run: dict, branch:
                 label=label, title=title), kb)
 
 
-async def _outcome(session: aiohttp.ClientSession, job: dict,
-                   now: datetime) -> tuple[str, InlineKeyboardMarkup | None] | None:
-    """The message for a finished job, or None while it is still going."""
-    since = parse_iso_utc(job.get("at") or "") or now
-    label, repo, code = esc(site_label(job["url"])), job["repo"], job["code"]
-    title = esc(seo_fixes.fix(code).title)
+async def _run_of(session: aiohttp.ClientSession, job: dict, since: datetime,
+                  taken: frozenset[int]) -> dict | None:
+    """The job's run; {} — GitHub has none; None — GitHub did not say.
+
+    A job that knows its run asks for exactly that one. A job without the id
+    (GitHub answered the start with 204, or it was started by 3.24.0) takes
+    the first run after its tap that no other pending job has named — and
+    names it: watch() keeps job["run_id"], so the choice does not move when
+    the other job is done and gone."""
+    repo = job["repo"]
+    if job.get("run_id") is not None:
+        status, run = await _call(session, "GET", f"/repos/{repo}/actions/runs/{job['run_id']}")
+        if status == 404:
+            return {}
+        return run if status == 200 and isinstance(run, dict) else None
     status, runs = await _call(session, "GET", f"/repos/{repo}/actions/workflows/{WORKFLOW}/runs",
                                event="workflow_dispatch", per_page="10")
     if status is None or not isinstance(runs, dict):
         return None
-    mine = _after(runs.get("workflow_runs"), since)
+    mine = [r for r in _after(runs.get("workflow_runs"), since)
+            if isinstance(r.get("id"), int) and r["id"] not in taken]
     if not mine:
+        return {}
+    run = min(mine, key=lambda r: str(r.get("created_at")))
+    job["run_id"] = run["id"]
+    return run
+
+
+async def _outcome(session: aiohttp.ClientSession, job: dict, now: datetime,
+                   taken: frozenset[int] = frozenset()) -> tuple[str, InlineKeyboardMarkup | None] | None:
+    """The message for a finished job, or None while it is still going.
+    taken — the runs other pending jobs have named as theirs."""
+    since = parse_iso_utc(job.get("at") or "") or now
+    label, repo, code = esc(site_label(job["url"])), job["repo"], job["code"]
+    title = esc(seo_fixes.fix(code).title)
+    run = await _run_of(session, job, since, taken)
+    if run is None:
+        return None
+    if not run:
         if now - since > NO_RUN_AFTER:
             return (t("⚠️ Claude не начал чинить {label}: рабочий процесс в {repo} не запустился.").format(
                 label=label, repo=esc(repo)), None)
         return None
-    run = min(mine, key=lambda r: str(r.get("created_at")))   # the first run after the tap is ours
     link = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text=t("🔗 Запуск на GitHub"), url=str(run.get("html_url")))]])
     if run.get("status") != "completed":
@@ -242,25 +297,65 @@ async def _outcome(session: aiohttp.ClientSession, job: dict,
     return await _open_pr(session, job, run, branch, str(run.get("head_branch") or "main"))
 
 
+def _pack(text: str, kb: InlineKeyboardMarkup | None) -> dict:
+    """A finished job's message as the pending state keeps it: the text and
+    its one link button."""
+    button = kb.inline_keyboard[0][0] if kb is not None and kb.inline_keyboard else None
+    return {"text": text, "button": [button.text, button.url] if button is not None and button.url else None}
+
+
+def _unpack(say: dict) -> tuple[str, InlineKeyboardMarkup | None]:
+    button = say.get("button")
+    if not (isinstance(button, list) and len(button) == 2):
+        return str(say.get("text") or ""), None
+    return str(say.get("text") or ""), InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text=str(button[0]), url=str(button[1]))]])
+
+
+async def _keep(key: str, at: str | None, **fields):
+    """What the watcher learnt about a job, into the stored job: its run
+    (run_id), so the next watch asks for the same one, and its finished
+    message (say), so a notifier that does not take it now (a paused site)
+    gets the same words later and no second PR."""
+    async with _lock:
+        pending = await _pending()
+        if key in pending and pending[key].get("at") == at:
+            pending[key].update(fields)
+            await _save(pending)
+
+
 async def watch():
-    """Every few minutes while something is pending: tell how each job ended."""
+    """Every few minutes while something is pending: tell how each job ended.
+    A job leaves the list only when the notifier took its message (sent,
+    queued or kept for a retry)."""
     pending = await _pending()
-    if not pending or not github.available():
+    if not pending:
         return
     now = datetime.now(UTC)
-    done = []
+    done = {}
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         for key, job in pending.items():
             try:
-                outcome = await _outcome(session, job, now)
+                say = job.get("say") if isinstance(job.get("say"), dict) else None
+                if say is None:
+                    if not github.available():   # a kept message needs no GitHub, an unfinished job does
+                        continue
+                    taken = frozenset(j["run_id"] for k, j in pending.items()
+                                      if k != key and j.get("run_id") is not None)
+                    named = job.get("run_id")
+                    outcome = await _outcome(session, job, now, taken)
+                    if job.get("run_id") != named:
+                        await _keep(key, job.get("at"), run_id=job["run_id"])
+                    if outcome is None:
+                        continue
+                    say = _pack(*outcome)
+                    await _keep(key, job.get("at"), say=say)
+                text, kb = _unpack(say)
+                if await notifier.send(text, reply_markup=kb, site_id=job.get("site_id")):
+                    done[key] = job.get("at")
             except Exception:
                 logger.exception("claude-fix watch failed for %s", key)
-                continue
-            if outcome is None:
-                continue
-            text, kb = outcome
-            await notifier.send(text, reply_markup=kb, site_id=job.get("site_id"))
-            done.append(key)
     if done:
-        fresh = await _pending()   # a tap may have added a job meanwhile
-        await _save({k: v for k, v in fresh.items() if k not in done})
+        async with _lock:
+            fresh = await _pending()   # a tap may have added a job meanwhile
+            await _save({k: v for k, v in fresh.items() if not (k in done and v.get("at") == done[k])})

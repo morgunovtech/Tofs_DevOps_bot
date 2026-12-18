@@ -3,6 +3,7 @@ workflow with its own words, then opens the PR from the branch the run
 pushed — or says that the run found nothing to change or failed. GitHub is
 a local server; the repositories are a stub."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,10 +12,9 @@ from aiohttp.test_utils import TestServer
 from test_i18n import buttons, screen_english
 
 from handlers.seo import fix_keyboard
-from services import claude_fix, github, integrations
+from services import claude_fix, github, integrations, maintenance
 from utils import i18n
 
-NOW = datetime.now(UTC)
 REPO = {"name": "me/fp", "url": "https://github.com/me/fp", "homepage": "https://fp.ex.test",
         "branch": "main", "release": None, "released_at": None}
 
@@ -25,15 +25,31 @@ def iso(dt: datetime) -> str:
 
 @pytest.fixture
 async def gh(db, monkeypatch):
-    """A GitHub with one repository; `state` says how it answers and records what it was asked."""
-    state = {"dispatch": 204, "runs": [], "branch": True, "pull": 201, "calls": [], "repos": [REPO]}
+    """A GitHub with one repository; `state` says how it answers and records what it was asked.
+    A start is answered as GitHub answers it — 200 with the run's id, 42 and up."""
+    state = {"dispatch": 200, "next_run": 42, "runs": [], "branch": True, "pull": 201, "calls": [], "repos": [REPO]}
 
     async def repos():
         return state["repos"]
 
     async def dispatch(request):
         state["calls"].append(("dispatch", await request.json(), request.headers.get("Authorization")))
-        return web.Response(status=state["dispatch"])
+        await asyncio.sleep(0)                       # a real GitHub takes a while: a second tap gets its turn
+        if state["dispatch"] == "cut":               # accepted, and the answer breaks off
+            resp = web.StreamResponse(status=200, headers={"Content-Type": "application/json", "Content-Length": "64"})
+            await resp.prepare(request)
+            await resp.write(b'{"workflow_run')
+            request.transport.close()
+            return resp
+        if state["dispatch"] != 200:
+            return web.Response(status=state["dispatch"])
+        state["next_run"] += 1
+        return web.json_response({"workflow_run_id": state["next_run"] - 1})
+
+    async def one_run(request):
+        state["calls"].append(("run", request.match_info["id"]))
+        found = [r for r in state["runs"] if str(r["id"]) == request.match_info["id"]]
+        return web.json_response(found[0]) if found else web.Response(status=404)
 
     async def runs(request):
         state["calls"].append(("runs", dict(request.query)))
@@ -56,6 +72,7 @@ async def gh(db, monkeypatch):
     app = web.Application()
     app.router.add_post("/repos/me/fp/actions/workflows/claude-fix.yml/dispatches", dispatch)
     app.router.add_get("/repos/me/fp/actions/workflows/claude-fix.yml/runs", runs)
+    app.router.add_get("/repos/me/fp/actions/runs/{id}", one_run)
     app.router.add_get("/repos/me/fp/git/ref/heads/{ref:.+}", ref)
     app.router.add_get("/repos/me/fp/commits/{ref:.+}", commit)
     app.router.add_post("/repos/me/fp/pulls", pulls)
@@ -69,7 +86,7 @@ async def gh(db, monkeypatch):
 def run(run_id=42, status="completed", conclusion="success", minutes_ago=0):
     return {"id": run_id, "status": status, "conclusion": conclusion, "head_branch": "main",
             "html_url": f"https://github.com/me/fp/actions/runs/{run_id}",
-            "created_at": iso(NOW + timedelta(minutes=1) - timedelta(minutes=minutes_ago))}
+            "created_at": iso(datetime.now(UTC) + timedelta(minutes=1) - timedelta(minutes=minutes_ago))}
 
 
 async def tap(code="desc_len"):
@@ -92,7 +109,8 @@ async def test_a_tap_starts_the_workflow_with_the_bots_own_words(gh):
     assert answer.startswith("🤖 Claude взялся за fp.ex.test в me/fp.")
     [(kind, body, auth)] = gh["calls"]
     assert kind == "dispatch" and auth == "Bearer ghp_" + "x" * 36
-    assert body["ref"] == "main"
+    assert body["ref"] == "main" and body["return_run_details"] is True
+    assert (await claude_fix._pending())["me/fp:desc_len"]["run_id"] == 42
     assert set(body["inputs"]) == {"url", "code", "title", "found", "steps"}
     assert body["inputs"]["code"] == "desc_len" and body["inputs"]["url"] == "https://fp.ex.test"
     assert "194 символа" in body["inputs"]["found"] and body["inputs"]["steps"].startswith("1. ")
@@ -166,6 +184,94 @@ async def test_a_run_that_never_started(bot, gh, monkeypatch):
     monkeypatch.setattr(claude_fix, "NO_RUN_AFTER", timedelta(0))
     await claude_fix.watch()
     assert "рабочий процесс в me/fp не запустился" in bot.sent[0]["text"]
+
+
+async def test_two_taps_seconds_apart_keep_their_own_runs(bot, gh):
+    await tap("desc_len")                            # run 42
+    await tap("no_title")                            # run 43, the same minute
+    gh["runs"] = [run(run_id=42, status="in_progress"), run(run_id=43)]
+    await claude_fix.watch()
+    [msg] = bot.sent                                 # the second finding's own run, not the first after the tap
+    assert next(c[1] for c in gh["calls"] if c[0] == "pull")["head"] == "claude-fix/no_title-43"
+    assert buttons(msg["reply_markup"]) == ["🔗 PR #7"]
+    assert list(await claude_fix._pending()) == ["me/fp:desc_len"]      # the first one is still going
+    assert not any(c[0] == "runs" for c in gh["calls"])                 # nobody guessed by the time
+
+
+async def test_a_github_that_names_no_run_is_matched_by_time(bot, gh):
+    gh["dispatch"] = 204
+    assert (await tap()).startswith("🤖 Claude взялся")
+    assert "run_id" not in (await claude_fix._pending())["me/fp:desc_len"]
+    gh["runs"] = [run(run_id=7, minutes_ago=30), run(run_id=8)]       # 7 was there before the tap
+    await claude_fix.watch()
+    assert next(c[1] for c in gh["calls"] if c[0] == "pull")["head"] == "claude-fix/desc_len-8"
+
+
+async def test_a_start_whose_answer_breaks_off_is_still_a_job(bot, gh):
+    gh["dispatch"] = "cut"
+    assert (await tap()).startswith("🤖 Claude взялся")              # GitHub took it: not «попробуй позже»
+    assert "run_id" not in (await claude_fix._pending())["me/fp:desc_len"]
+    gh["runs"] = [run(run_id=9)]
+    await claude_fix.watch()
+    assert next(c[1] for c in gh["calls"] if c[0] == "pull")["head"] == "claude-fix/desc_len-9"
+
+
+async def test_a_run_found_by_time_stays_the_jobs_run(bot, gh):
+    await tap("no_title")                            # run 42, named by GitHub
+    gh["dispatch"] = 204
+    await tap("desc_len")                            # no id: its run is 43, found by time
+    gh["runs"] = [run(run_id=42, status="in_progress"), run(run_id=43, status="in_progress")]
+    await claude_fix.watch()
+    assert (await claude_fix._pending())["me/fp:desc_len"]["run_id"] == 43      # kept, not chosen again
+    gh["runs"] = [run(run_id=42), run(run_id=43, status="in_progress")]
+    await claude_fix.watch()                         # the neighbour is done and leaves the list
+    assert list(await claude_fix._pending()) == ["me/fp:desc_len"] and len(bot.sent) == 1
+    await claude_fix.watch()
+    assert len(bot.sent) == 1                        # still waiting for 43 — not «nothing to change» from 42
+    gh["runs"] = [run(run_id=42), run(run_id=43)]
+    await claude_fix.watch()
+    assert [c[1]["head"] for c in gh["calls"] if c[0] == "pull"] == ["claude-fix/no_title-42", "claude-fix/desc_len-43"]
+
+
+async def test_taps_at_the_same_moment(gh):
+    same = await asyncio.gather(tap(), tap())
+    assert sum(a.startswith("🤖 Claude взялся") for a in same) == 1 and sum("уже чинит" in a for a in same) == 1
+    await asyncio.gather(tap("no_title"), tap("og_image"))
+    assert sum(c[0] == "dispatch" for c in gh["calls"]) == 3            # one start per finding
+    assert set(await claude_fix._pending()) == {"me/fp:desc_len", "me/fp:no_title", "me/fp:og_image"}
+
+
+async def test_a_paused_site_hears_the_result_when_the_pause_ends(bot, gh, db):
+    sid = await db.activate_or_create_site("https://fp.ex.test")
+    await claude_fix.start(sid, "https://fp.ex.test", "desc_len", [], None)
+    await maintenance.pause_site(sid, 60)
+    gh["runs"] = [run()]
+    await claude_fix.watch()
+    await claude_fix.watch()
+    assert bot.sent == []                            # silence, as asked
+    assert "say" in (await claude_fix._pending())["me/fp:desc_len"]     # owed, not dropped
+    await maintenance.pause_site(sid, None)
+    await claude_fix.watch()
+    [msg] = bot.sent
+    assert msg["text"].startswith("🤖 Claude подготовил правку") and buttons(msg["reply_markup"]) == ["🔗 PR #7"]
+    assert sum(c[0] == "pull" for c in gh["calls"]) == 1                # one PR, however many times it was asked
+    assert await claude_fix._pending() == {}
+
+
+async def test_a_kept_result_is_told_without_the_github_token(bot, gh, db, monkeypatch):
+    sid = await db.activate_or_create_site("https://fp.ex.test")
+    await claude_fix.start(sid, "https://fp.ex.test", "desc_len", [], None)
+    await tap("no_title")                            # a second job, still going
+    await maintenance.pause_site(sid, 60)
+    gh["runs"] = [run()]
+    await claude_fix.watch()
+    await maintenance.pause_site(sid, None)
+    monkeypatch.setattr(github, "available", lambda: False)             # «🗑 Отключить» in the meantime
+    calls = len(gh["calls"])
+    await claude_fix.watch()
+    assert len(bot.sent) == 1 and bot.sent[0]["text"].startswith("🤖 Claude подготовил правку")
+    assert len(gh["calls"]) == calls                 # the kept words went out; GitHub was not asked
+    assert list(await claude_fix._pending()) == ["me/fp:no_title"]      # the unfinished job waits for the token
 
 
 async def test_in_english(bot, gh):
