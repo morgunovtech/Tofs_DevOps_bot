@@ -258,15 +258,17 @@ async def test_the_cloudflare_token_step_opens_the_form_with_every_right(bot, db
 
 
 async def test_the_yandex_guide_names_the_permission_yandex_has(bot, db, monkeypatch):
-    """Yandex has no webmaster:read: its app form offers webmaster:hostinfo."""
+    """Yandex has no webmaster:read: its app form offers webmaster:hostinfo, and
+    a host summary also needs webmaster:verify (403 «Required scope: COMMON»)."""
     call = FakeCall("setup:yx")
     await setup.cb_guide_yandex(call)
     text = call.message.texts[-1]
-    assert "webmaster:hostinfo" in text and "webmaster:read" not in text
+    assert "webmaster:hostinfo" in text and "webmaster:verify" in text and "webmaster:read" not in text
     assert "response_type=token&amp;client_id=" in text          # Telegram's HTML wants & escaped
     msg = FakeMessage("y" * 30)
     state = FakeState()
     await state.set_state(setup.SetupForm.yx_token)
     monkeypatch.setattr(yandex_webmaster, "check_token", lambda: _const(Probe.REJECTED))
     await setup.msg_yx_token(msg, state)
-    assert any("webmaster:hostinfo" in m for m in msg.texts) and not any("webmaster:read" in m for m in msg.texts)
+    assert any("webmaster:hostinfo" in m and "webmaster:verify" in m for m in msg.texts)
+    assert not any("webmaster:read" in m for m in msg.texts)

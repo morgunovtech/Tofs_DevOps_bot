@@ -328,6 +328,61 @@ async def test_a_mirror_does_not_hide_the_main_host_and_one_host_does_not_lose_a
     assert got["example.com"]["alert_problems"] == {"FATAL": 1} and "broken.test" not in got
 
 
+def _yandex_without_verify() -> web.Application:
+    """A token issued with webmaster:hostinfo only: /user and the host list
+    answer, every host summary is 403 — what Yandex says, word for word."""
+    async def user(request):
+        return web.json_response({"user_id": 7})
+
+    async def hosts(request):
+        return web.json_response({"hosts": [
+            {"host_id": "https:example.com:443", "ascii_host_url": "https://example.com/", "verified": True}]})
+
+    async def summary(request):
+        return web.json_response({
+            "error_code": "ACCESS_FORBIDDEN",
+            "error_message": "Access to this resource is not allowed with scopes available for this application. "
+                             "Required scope: COMMON, application scopes: [ALL_SCOPES, HOST_LIST, EXTERNAL_LINKS]"},
+            status=403)
+    app = web.Application()
+    app.router.add_get("/user", user)
+    app.router.add_get("/user/7/hosts", hosts)
+    app.router.add_get("/user/7/hosts/{host}/summary", summary)
+    return app
+
+
+async def test_a_token_without_webmaster_verify_is_refused_and_says_which_right(bot, db, monkeypatch):
+    """The probe once asked /user only, which such a token passes: «🔌 Подключения»
+    showed ✅ while every site card said «токен не принят (HTTP 403)»."""
+    async with TestServer(_yandex_without_verify()) as srv:
+        monkeypatch.setattr(yandex_webmaster, "BASE", str(srv.make_url("")).rstrip("/"))
+        await integrations.set_value("yandex_token", "y0_fake")
+        assert await yandex_webmaster.check_token() is integrations.Probe.REJECTED
+        assert await yandex_webmaster.get_summaries() is None
+    h = await integrations.health("yandex")
+    assert h["refused"] and "webmaster:verify" in h["reason"]
+
+
+async def test_a_host_yandex_has_not_loaded_does_not_fail_the_probe(bot, db, monkeypatch):
+    async def user(request):
+        return web.json_response({"user_id": 7})
+
+    async def hosts(request):
+        return web.json_response({"hosts": [
+            {"host_id": "https:new.test:443", "ascii_host_url": "https://new.test/", "verified": True}]})
+
+    async def summary(request):
+        return web.json_response({"error_code": "HOST_NOT_LOADED"}, status=404)
+    app = web.Application()
+    app.router.add_get("/user", user)
+    app.router.add_get("/user/7/hosts", hosts)
+    app.router.add_get("/user/7/hosts/{host}/summary", summary)
+    async with TestServer(app) as srv:
+        monkeypatch.setattr(yandex_webmaster, "BASE", str(srv.make_url("")).rstrip("/"))
+        await integrations.set_value("yandex_token", "y0_fake")
+        assert await yandex_webmaster.check_token() is integrations.Probe.OK
+
+
 async def test_yandex_alert_speaks_words_and_is_asked_once(bot, db, monkeypatch):
     for i in range(3):
         await db.activate_or_create_site(f"https://s{i}.test")

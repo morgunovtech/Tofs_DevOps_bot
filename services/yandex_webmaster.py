@@ -2,7 +2,9 @@
 Yandex.Webmaster API v4 client — indexing status and site problems.
 
 Setup: create an app at https://oauth.yandex.ru with the `webmaster:hostinfo`
-permission (Yandex has no `webmaster:read`), get its token at
+and `webmaster:verify` permissions (Yandex has no `webmaster:read`; without
+`webmaster:verify` the host list answers but every host summary is 403
+ACCESS_FORBIDDEN «Required scope: COMMON»), get its token at
 /authorize?response_type=token&client_id=… and enter it in the chat
 («🔌 Подключения») or put it in .env as YANDEX_WEBMASTER_TOKEN. The token
 sees every host verified for that Yandex account, so one token covers all
@@ -40,6 +42,14 @@ class TokenRejected(Exception):
     """Yandex answered 401/403: the token expired, was revoked or lacks the scope."""
 
 
+def _refusal(status: int, body: str) -> str:
+    """Why Yandex turned the token down, in words the owner can act on: a 403
+    that names a scope is the app's missing right, not a dead token."""
+    if status == 403 and "scope" in body.lower():
+        return t("у приложения нет права webmaster:verify (HTTP 403)")
+    return t("токен не принят (HTTP {status})").format(status=status)
+
+
 def available() -> bool:
     return bool(integrations.yandex_token())
 
@@ -51,7 +61,7 @@ def _headers() -> dict:
 async def _get(session: aiohttp.ClientSession, path: str) -> dict | None:
     async with session.get(BASE + path, headers=_headers()) as resp:
         if resp.status in (401, 403):
-            raise TokenRejected(t("токен не принят (HTTP {status})").format(status=resp.status))
+            raise TokenRejected(_refusal(resp.status, await resp.text()))
         if resp.status != 200:
             # A 5xx page is HTML: reading it as JSON would abort every host.
             logger.warning("Yandex.Webmaster %s HTTP %s: %s", path, resp.status, (await resp.text())[:200])
@@ -63,19 +73,31 @@ _PROBE_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 
 async def check_token() -> Probe:
-    """One GET /user with the configured token — the three-way probe for
-    the wizard and «🔌 Подключения»: a token Yandex refused is REJECTED,
-    a Webmaster that did not answer is UNREACHABLE (the token is not to
-    blame). Counting the hosts is get_summaries' job."""
+    """The three-way probe for the wizard and «🔌 Подключения»: a token Yandex
+    refused is REJECTED, a Webmaster that did not answer is UNREACHABLE (the
+    token is not to blame). GET /user alone is not enough: a token without
+    webmaster:verify passes it and the host list, and is refused on every
+    host summary — so the probe asks for one summary, as the site card does.
+    Counting the hosts is get_summaries' job."""
     try:
         async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
-            async with session.get(BASE + "/user", headers=_headers()) as resp:
-                if resp.status == 200:
-                    return Probe.OK
-                if resp.status in (401, 403):
-                    return Probe.REJECTED
-                logger.warning("Yandex.Webmaster /user HTTP %s", resp.status)
-    except (aiohttp.ClientError, TimeoutError) as e:
+            user = await _get(session, "/user")
+            if not user:
+                return Probe.UNREACHABLE
+            uid = user.get("user_id")
+            hosts = await _get(session, f"/user/{uid}/hosts")
+            if not hosts:
+                return Probe.UNREACHABLE
+            main = next(iter(_main_hosts(hosts.get("hosts") or []).values()), None)
+            if main is not None:
+                # Only a refusal counts here: a host Yandex has not loaded yet
+                # (404) says nothing about the token.
+                await _get(session, f"/user/{uid}/hosts/{main['host_id']}/summary")
+            return Probe.OK
+    except TokenRejected as e:
+        logger.warning("Yandex.Webmaster probe: %s", err_text(e))
+        return Probe.REJECTED
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:
         logger.warning("Yandex.Webmaster probe failed: %s", err_text(e))
     return Probe.UNREACHABLE
 

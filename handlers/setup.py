@@ -280,7 +280,7 @@ async def build_items(probe: bool = True) -> list[Item]:
         answer = probed.get("yandex", Probe.OK)
         if answer is Probe.REJECTED:
             items.append(Item("yandex", "warn", t("Яндекс.Вебмастер"),
-                              t("токен есть, но Яндекс его не принял: токен истёк или у приложения нет права webmaster:hostinfo"),
+                              t("токен есть, но Яндекс его не принял: токен истёк или у приложения нет прав webmaster:hostinfo и webmaster:verify"),
                               (t("🔎 Яндекс: проверить"), "setup:yx")))
         elif answer is Probe.OK:
             items.append(Item("yandex", "ok", t("Яндекс.Вебмастер")))
@@ -913,7 +913,7 @@ async def cb_guide_yandex(call: CallbackQuery):
     src = integrations.source("yandex_token")
     state_line = {"bot": t("Токен введён в боте."), "env": t("Токен взят из .env."),
                   "off": t(OFF_LINE)}.get(src, t("Пока не подключено."))
-    await render(call, (t("🔎 Яндекс.Вебмастер\n\n{state_line}\n\nДаёт число страниц в поиске, ИКС и тревоги о фатальных проблемах сайта.\n\n1. Открой <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → «Создать» → «Для авторизации пользователей». Название и иконка — любые, платформа «Веб-сервисы», Redirect URI <code>https://oauth.yandex.ru/verification_code</code>, в дополнительных правах — только <b>webmaster:hostinfo</b>.\n2. Открой <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=</code> и допиши ClientID со страницы приложения — Яндекс покажет токен. Надпись «Сервис не верифицирован» не мешает: приложение твоё.\n3. Нажми «🔑 Ввести токен» и пришли его сюда — я сразу проверю живым запросом.").format(state_line=state_line)),
+    await render(call, (t("🔎 Яндекс.Вебмастер\n\n{state_line}\n\nДаёт число страниц в поиске, ИКС и тревоги о фатальных проблемах сайта.\n\n1. Открой <a href=\"https://oauth.yandex.ru/\">oauth.yandex.ru</a> → «Создать» → «Для авторизации пользователей». Название и иконка — любые, платформа «Веб-сервисы», Redirect URI <code>https://oauth.yandex.ru/verification_code</code>, в дополнительных правах — <b>webmaster:hostinfo</b> и <b>webmaster:verify</b>.\n2. Открой <code>https://oauth.yandex.ru/authorize?response_type=token&amp;client_id=</code> и допиши ClientID со страницы приложения — Яндекс покажет токен. Надпись «Сервис не верифицирован» не мешает: приложение твоё.\n3. Нажми «🔑 Ввести токен» и пришли его сюда — я сразу проверю живым запросом.\n\nПриложение уже есть, но без <b>webmaster:verify</b>? На oauth.yandex.ru открой его → «Редактировать», добавь это право, сохрани и получи токен заново (шаг 2): старый токен нового права не получит.").format(state_line=state_line)),
                  _yx_kb())
 
 
@@ -939,7 +939,7 @@ async def msg_yx_token(message: Message, state: FSMContext):
         await integrations.set_value("yandex_token", previous)
         if was_off:
             await integrations.switch_off("yandex_token")
-        await message.answer(t("❌ Яндекс не принял токен (401/403): проверь, что у приложения есть право webmaster:hostinfo и токен не истёк — и пришли другой, или «✖️ Отмена»."), reply_markup=cancel_kb("setup:yx"))
+        await message.answer(t("❌ Яндекс не принял токен (401/403): проверь, что у приложения есть права webmaster:hostinfo и webmaster:verify и токен получен после того, как их выдали, — и пришли другой, или «✖️ Отмена»."), reply_markup=cancel_kb("setup:yx"))
         return
     await state.clear()
     forget_probes()
