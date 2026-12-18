@@ -2,7 +2,9 @@
 Yandex.Webmaster API v4 client — indexing status and site problems.
 
 Setup: create an app at https://oauth.yandex.ru with the `webmaster:hostinfo`
-permission (Yandex has no `webmaster:read`), get its token at
+and `webmaster:verify` permissions (Yandex has no `webmaster:read`; without
+`webmaster:verify` the host list answers but every host summary is 403
+ACCESS_FORBIDDEN «Required scope: COMMON»), get its token at
 /authorize?response_type=token&client_id=… and enter it in the chat
 («🔌 Подключения») or put it in .env as YANDEX_WEBMASTER_TOKEN. The token
 sees every host verified for that Yandex account, so one token covers all
@@ -36,8 +38,30 @@ last_hosts: dict[str, set[str]] = {}
 ALERT_SEVERITIES = {"FATAL", "CRITICAL"}
 
 
+async def _body(resp: aiohttp.ClientResponse) -> str:
+    """The text of a refusal, for its reason only: a body that could not be
+    read must not turn a 401/403 into «did not answer»."""
+    try:
+        return await resp.text()
+    except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError):
+        return ""
+
+
 class TokenRejected(Exception):
     """Yandex answered 401/403: the token expired, was revoked or lacks the scope."""
+
+
+def _refusal(status: int, body: str) -> str:
+    """Why Yandex turned the token down, in words the owner can act on: a 403
+    that names a scope is the app's missing right, not a dead token."""
+    low = body.lower()
+    if status == 403 and "required scope: common" in low:
+        return t("у приложения нет права webmaster:verify (HTTP 403)")
+    if status == 403 and ("required scope: host_list" in low or "required scope: external_links" in low):
+        return t("у приложения нет права webmaster:hostinfo (HTTP 403)")
+    if status == 403 and "scope" in low:
+        return t("у приложения нет прав webmaster:hostinfo и webmaster:verify (HTTP 403)")
+    return t("токен не принят (HTTP {status})").format(status=status)
 
 
 def available() -> bool:
@@ -51,7 +75,7 @@ def _headers() -> dict:
 async def _get(session: aiohttp.ClientSession, path: str) -> dict | None:
     async with session.get(BASE + path, headers=_headers()) as resp:
         if resp.status in (401, 403):
-            raise TokenRejected(t("токен не принят (HTTP {status})").format(status=resp.status))
+            raise TokenRejected(_refusal(resp.status, await _body(resp)))
         if resp.status != 200:
             # A 5xx page is HTML: reading it as JSON would abort every host.
             logger.warning("Yandex.Webmaster %s HTTP %s: %s", path, resp.status, (await resp.text())[:200])
@@ -63,19 +87,38 @@ _PROBE_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 
 async def check_token() -> Probe:
-    """One GET /user with the configured token — the three-way probe for
-    the wizard and «🔌 Подключения»: a token Yandex refused is REJECTED,
-    a Webmaster that did not answer is UNREACHABLE (the token is not to
-    blame). Counting the hosts is get_summaries' job."""
+    """The three-way probe for the wizard and «🔌 Подключения»: a token Yandex
+    refused is REJECTED, a Webmaster that did not answer is UNREACHABLE (the
+    token is not to blame). GET /user alone is not enough: a token without
+    webmaster:verify passes it and the host list, and is refused on every
+    host summary — so the probe asks for one summary, as the site card does.
+    Counting the hosts is get_summaries' job."""
     try:
         async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
-            async with session.get(BASE + "/user", headers=_headers()) as resp:
-                if resp.status == 200:
-                    return Probe.OK
+            user = await _get(session, "/user")
+            if not user:
+                return Probe.UNREACHABLE
+            uid = user.get("user_id")
+            hosts = await _get(session, f"/user/{uid}/hosts")
+            if not hosts:
+                return Probe.UNREACHABLE
+            main = next(iter(_main_hosts(hosts.get("hosts") or []).values()), None)
+            if main is None:
+                return Probe.OK
+            async with session.get(f"{BASE}/user/{uid}/hosts/{main['host_id']}/summary",
+                                   headers=_headers()) as resp:
                 if resp.status in (401, 403):
-                    return Probe.REJECTED
-                logger.warning("Yandex.Webmaster /user HTTP %s", resp.status)
-    except (aiohttp.ClientError, TimeoutError) as e:
+                    raise TokenRejected(_refusal(resp.status, await _body(resp)))
+                # A host Yandex has not loaded yet (404) says nothing against
+                # the token; a 5xx or 429 left the right unchecked.
+                if resp.status in (200, 404):
+                    return Probe.OK
+                logger.warning("Yandex.Webmaster summary probe HTTP %s", resp.status)
+                return Probe.UNREACHABLE
+    except TokenRejected as e:
+        logger.warning("Yandex.Webmaster probe: %s", err_text(e))
+        return Probe.REJECTED
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:
         logger.warning("Yandex.Webmaster probe failed: %s", err_text(e))
     return Probe.UNREACHABLE
 

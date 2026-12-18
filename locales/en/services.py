@@ -555,6 +555,9 @@ STRINGS: dict[str, str] = {
     "… (обрезано)": "… (truncated)",
     "Search Console ответил HTTP {status}": "Search Console answered HTTP {status}",
     "токен не принят (HTTP {status})": "the token was rejected (HTTP {status})",
+    "у приложения нет права webmaster:verify (HTTP 403)": "the application lacks the webmaster:verify permission (HTTP 403)",
+    "у приложения нет права webmaster:hostinfo (HTTP 403)": "the application lacks the webmaster:hostinfo permission (HTTP 403)",
+    "у приложения нет прав webmaster:hostinfo и webmaster:verify (HTTP 403)": "the application lacks the webmaster:hostinfo and webmaster:verify permissions (HTTP 403)",
     "Вебмастер не ответил": "Webmaster did not answer",
     "Вебмастер не ответил ({err_text})": "Webmaster did not answer ({err_text})",
     # ── services/billing.py ─────────────────────────────────────────────────
