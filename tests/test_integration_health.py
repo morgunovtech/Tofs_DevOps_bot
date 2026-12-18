@@ -368,6 +368,8 @@ def test_a_scope_refusal_names_the_right_yandex_asked_for():
     host_list = "Access ... not allowed. Required scope: HOST_LIST, application scopes: [COMMON]"
     assert "webmaster:verify" in yandex_webmaster._refusal(403, common)
     assert "webmaster:hostinfo" in yandex_webmaster._refusal(403, host_list)
+    assert "webmaster:verify" not in yandex_webmaster._refusal(403, host_list)
+    assert "webmaster:hostinfo и webmaster:verify" in yandex_webmaster._refusal(403, "Required scope: OTHER")
     assert "HTTP 401" in yandex_webmaster._refusal(401, "")
 
 

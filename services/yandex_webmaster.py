@@ -38,6 +38,15 @@ last_hosts: dict[str, set[str]] = {}
 ALERT_SEVERITIES = {"FATAL", "CRITICAL"}
 
 
+async def _body(resp: aiohttp.ClientResponse) -> str:
+    """The text of a refusal, for its reason only: a body that could not be
+    read must not turn a 401/403 into «did not answer»."""
+    try:
+        return await resp.text()
+    except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError):
+        return ""
+
+
 class TokenRejected(Exception):
     """Yandex answered 401/403: the token expired, was revoked or lacks the scope."""
 
@@ -48,6 +57,8 @@ def _refusal(status: int, body: str) -> str:
     low = body.lower()
     if status == 403 and "required scope: common" in low:
         return t("у приложения нет права webmaster:verify (HTTP 403)")
+    if status == 403 and ("required scope: host_list" in low or "required scope: external_links" in low):
+        return t("у приложения нет права webmaster:hostinfo (HTTP 403)")
     if status == 403 and "scope" in low:
         return t("у приложения нет прав webmaster:hostinfo и webmaster:verify (HTTP 403)")
     return t("токен не принят (HTTP {status})").format(status=status)
@@ -64,7 +75,7 @@ def _headers() -> dict:
 async def _get(session: aiohttp.ClientSession, path: str) -> dict | None:
     async with session.get(BASE + path, headers=_headers()) as resp:
         if resp.status in (401, 403):
-            raise TokenRejected(_refusal(resp.status, await resp.text()))
+            raise TokenRejected(_refusal(resp.status, await _body(resp)))
         if resp.status != 200:
             # A 5xx page is HTML: reading it as JSON would abort every host.
             logger.warning("Yandex.Webmaster %s HTTP %s: %s", path, resp.status, (await resp.text())[:200])
@@ -97,7 +108,7 @@ async def check_token() -> Probe:
             async with session.get(f"{BASE}/user/{uid}/hosts/{main['host_id']}/summary",
                                    headers=_headers()) as resp:
                 if resp.status in (401, 403):
-                    raise TokenRejected(_refusal(resp.status, await resp.text()))
+                    raise TokenRejected(_refusal(resp.status, await _body(resp)))
                 # A host Yandex has not loaded yet (404) says nothing against
                 # the token; a 5xx or 429 left the right unchecked.
                 if resp.status in (200, 404):
