@@ -157,9 +157,13 @@ async def _dispatch(repo: dict, inputs: dict[str, str]) -> tuple[int | None, int
                 return resp.status, None
             run_id = None
             if resp.status == 200:
+                # GitHub has accepted the start: a body that breaks off or is
+                # not JSON costs the id, not the job — its run is found by time.
                 try:
                     details = await resp.json(content_type=None)
-                except ValueError:
+                except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+                    logger.warning("claude-fix dispatch to %s: started, the run's id unread: %s",
+                                   repo["name"], err_text(e))
                     details = None
                 run_id = details.get("workflow_run_id") if isinstance(details, dict) else None
             return resp.status, run_id if isinstance(run_id, int) and not isinstance(run_id, bool) else None
@@ -235,7 +239,9 @@ async def _run_of(session: aiohttp.ClientSession, job: dict, since: datetime,
 
     A job that knows its run asks for exactly that one. A job without the id
     (GitHub answered the start with 204, or it was started by 3.24.0) takes
-    the first run after its tap that no other pending job has named."""
+    the first run after its tap that no other pending job has named — and
+    names it: watch() keeps job["run_id"], so the choice does not move when
+    the other job is done and gone."""
     repo = job["repo"]
     if job.get("run_id") is not None:
         status, run = await _call(session, "GET", f"/repos/{repo}/actions/runs/{job['run_id']}")
@@ -246,8 +252,13 @@ async def _run_of(session: aiohttp.ClientSession, job: dict, since: datetime,
                                event="workflow_dispatch", per_page="10")
     if status is None or not isinstance(runs, dict):
         return None
-    mine = [r for r in _after(runs.get("workflow_runs"), since) if r.get("id") not in taken]
-    return min(mine, key=lambda r: str(r.get("created_at"))) if mine else {}
+    mine = [r for r in _after(runs.get("workflow_runs"), since)
+            if isinstance(r.get("id"), int) and r["id"] not in taken]
+    if not mine:
+        return {}
+    run = min(mine, key=lambda r: str(r.get("created_at")))
+    job["run_id"] = run["id"]
+    return run
 
 
 async def _outcome(session: aiohttp.ClientSession, job: dict, now: datetime,
@@ -301,13 +312,15 @@ def _unpack(say: dict) -> tuple[str, InlineKeyboardMarkup | None]:
         text=str(button[0]), url=str(button[1]))]])
 
 
-async def _keep_say(key: str, at: str | None, say: dict):
-    """The message is ready: into the job, so a notifier that does not take
-    it now (a paused site) gets the same words later and no second PR."""
+async def _keep(key: str, at: str | None, **fields):
+    """What the watcher learnt about a job, into the stored job: its run
+    (run_id), so the next watch asks for the same one, and its finished
+    message (say), so a notifier that does not take it now (a paused site)
+    gets the same words later and no second PR."""
     async with _lock:
         pending = await _pending()
         if key in pending and pending[key].get("at") == at:
-            pending[key]["say"] = say
+            pending[key].update(fields)
             await _save(pending)
 
 
@@ -316,7 +329,7 @@ async def watch():
     A job leaves the list only when the notifier took its message (sent,
     queued or kept for a retry)."""
     pending = await _pending()
-    if not pending or not github.available():
+    if not pending:
         return
     now = datetime.now(UTC)
     done = {}
@@ -325,13 +338,18 @@ async def watch():
             try:
                 say = job.get("say") if isinstance(job.get("say"), dict) else None
                 if say is None:
+                    if not github.available():   # a kept message needs no GitHub, an unfinished job does
+                        continue
                     taken = frozenset(j["run_id"] for k, j in pending.items()
                                       if k != key and j.get("run_id") is not None)
+                    named = job.get("run_id")
                     outcome = await _outcome(session, job, now, taken)
+                    if job.get("run_id") != named:
+                        await _keep(key, job.get("at"), run_id=job["run_id"])
                     if outcome is None:
                         continue
                     say = _pack(*outcome)
-                    await _keep_say(key, job.get("at"), say)
+                    await _keep(key, job.get("at"), say=say)
                 text, kb = _unpack(say)
                 if await notifier.send(text, reply_markup=kb, site_id=job.get("site_id")):
                     done[key] = job.get("at")

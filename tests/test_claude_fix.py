@@ -35,6 +35,12 @@ async def gh(db, monkeypatch):
     async def dispatch(request):
         state["calls"].append(("dispatch", await request.json(), request.headers.get("Authorization")))
         await asyncio.sleep(0)                       # a real GitHub takes a while: a second tap gets its turn
+        if state["dispatch"] == "cut":               # accepted, and the answer breaks off
+            resp = web.StreamResponse(status=200, headers={"Content-Type": "application/json", "Content-Length": "64"})
+            await resp.prepare(request)
+            await resp.write(b'{"workflow_run')
+            request.transport.close()
+            return resp
         if state["dispatch"] != 200:
             return web.Response(status=state["dispatch"])
         state["next_run"] += 1
@@ -201,6 +207,32 @@ async def test_a_github_that_names_no_run_is_matched_by_time(bot, gh):
     assert next(c[1] for c in gh["calls"] if c[0] == "pull")["head"] == "claude-fix/desc_len-8"
 
 
+async def test_a_start_whose_answer_breaks_off_is_still_a_job(bot, gh):
+    gh["dispatch"] = "cut"
+    assert (await tap()).startswith("🤖 Claude взялся")              # GitHub took it: not «попробуй позже»
+    assert "run_id" not in (await claude_fix._pending())["me/fp:desc_len"]
+    gh["runs"] = [run(run_id=9)]
+    await claude_fix.watch()
+    assert next(c[1] for c in gh["calls"] if c[0] == "pull")["head"] == "claude-fix/desc_len-9"
+
+
+async def test_a_run_found_by_time_stays_the_jobs_run(bot, gh):
+    await tap("no_title")                            # run 42, named by GitHub
+    gh["dispatch"] = 204
+    await tap("desc_len")                            # no id: its run is 43, found by time
+    gh["runs"] = [run(run_id=42, status="in_progress"), run(run_id=43, status="in_progress")]
+    await claude_fix.watch()
+    assert (await claude_fix._pending())["me/fp:desc_len"]["run_id"] == 43      # kept, not chosen again
+    gh["runs"] = [run(run_id=42), run(run_id=43, status="in_progress")]
+    await claude_fix.watch()                         # the neighbour is done and leaves the list
+    assert list(await claude_fix._pending()) == ["me/fp:desc_len"] and len(bot.sent) == 1
+    await claude_fix.watch()
+    assert len(bot.sent) == 1                        # still waiting for 43 — not «nothing to change» from 42
+    gh["runs"] = [run(run_id=42), run(run_id=43)]
+    await claude_fix.watch()
+    assert [c[1]["head"] for c in gh["calls"] if c[0] == "pull"] == ["claude-fix/no_title-42", "claude-fix/desc_len-43"]
+
+
 async def test_taps_at_the_same_moment(gh):
     same = await asyncio.gather(tap(), tap())
     assert sum(a.startswith("🤖 Claude взялся") for a in same) == 1 and sum("уже чинит" in a for a in same) == 1
@@ -224,6 +256,22 @@ async def test_a_paused_site_hears_the_result_when_the_pause_ends(bot, gh, db):
     assert msg["text"].startswith("🤖 Claude подготовил правку") and buttons(msg["reply_markup"]) == ["🔗 PR #7"]
     assert sum(c[0] == "pull" for c in gh["calls"]) == 1                # one PR, however many times it was asked
     assert await claude_fix._pending() == {}
+
+
+async def test_a_kept_result_is_told_without_the_github_token(bot, gh, db, monkeypatch):
+    sid = await db.activate_or_create_site("https://fp.ex.test")
+    await claude_fix.start(sid, "https://fp.ex.test", "desc_len", [], None)
+    await tap("no_title")                            # a second job, still going
+    await maintenance.pause_site(sid, 60)
+    gh["runs"] = [run()]
+    await claude_fix.watch()
+    await maintenance.pause_site(sid, None)
+    monkeypatch.setattr(github, "available", lambda: False)             # «🗑 Отключить» in the meantime
+    calls = len(gh["calls"])
+    await claude_fix.watch()
+    assert len(bot.sent) == 1 and bot.sent[0]["text"].startswith("🤖 Claude подготовил правку")
+    assert len(gh["calls"]) == calls                 # the kept words went out; GitHub was not asked
+    assert list(await claude_fix._pending()) == ["me/fp:no_title"]      # the unfinished job waits for the token
 
 
 async def test_in_english(bot, gh):
