@@ -363,7 +363,18 @@ async def test_a_token_without_webmaster_verify_is_refused_and_says_which_right(
     assert h["refused"] and "webmaster:verify" in h["reason"]
 
 
-async def test_a_host_yandex_has_not_loaded_does_not_fail_the_probe(bot, db, monkeypatch):
+def test_a_scope_refusal_names_the_right_yandex_asked_for():
+    common = "Access ... not allowed. Required scope: COMMON, application scopes: [HOST_LIST]"
+    host_list = "Access ... not allowed. Required scope: HOST_LIST, application scopes: [COMMON]"
+    assert "webmaster:verify" in yandex_webmaster._refusal(403, common)
+    assert "webmaster:hostinfo" in yandex_webmaster._refusal(403, host_list)
+    assert "HTTP 401" in yandex_webmaster._refusal(401, "")
+
+
+@pytest.mark.parametrize("status, verdict", [(404, "ok"), (503, "unreachable"), (429, "unreachable")])
+async def test_a_summary_that_did_not_answer_is_not_a_pass(bot, db, monkeypatch, status, verdict):
+    """404 — the host is not loaded yet, the token is fine; 5xx/429 — the
+    right was not checked, so not ✅."""
     async def user(request):
         return web.json_response({"user_id": 7})
 
@@ -372,7 +383,7 @@ async def test_a_host_yandex_has_not_loaded_does_not_fail_the_probe(bot, db, mon
             {"host_id": "https:new.test:443", "ascii_host_url": "https://new.test/", "verified": True}]})
 
     async def summary(request):
-        return web.json_response({"error_code": "HOST_NOT_LOADED"}, status=404)
+        return web.json_response({"error_code": "HOST_NOT_LOADED"}, status=status)
     app = web.Application()
     app.router.add_get("/user", user)
     app.router.add_get("/user/7/hosts", hosts)
@@ -380,7 +391,7 @@ async def test_a_host_yandex_has_not_loaded_does_not_fail_the_probe(bot, db, mon
     async with TestServer(app) as srv:
         monkeypatch.setattr(yandex_webmaster, "BASE", str(srv.make_url("")).rstrip("/"))
         await integrations.set_value("yandex_token", "y0_fake")
-        assert await yandex_webmaster.check_token() is integrations.Probe.OK
+        assert await yandex_webmaster.check_token() == verdict
 
 
 async def test_yandex_alert_speaks_words_and_is_asked_once(bot, db, monkeypatch):

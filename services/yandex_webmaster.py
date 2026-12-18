@@ -45,8 +45,11 @@ class TokenRejected(Exception):
 def _refusal(status: int, body: str) -> str:
     """Why Yandex turned the token down, in words the owner can act on: a 403
     that names a scope is the app's missing right, not a dead token."""
-    if status == 403 and "scope" in body.lower():
+    low = body.lower()
+    if status == 403 and "required scope: common" in low:
         return t("у приложения нет права webmaster:verify (HTTP 403)")
+    if status == 403 and "scope" in low:
+        return t("у приложения нет прав webmaster:hostinfo и webmaster:verify (HTTP 403)")
     return t("токен не принят (HTTP {status})").format(status=status)
 
 
@@ -89,11 +92,18 @@ async def check_token() -> Probe:
             if not hosts:
                 return Probe.UNREACHABLE
             main = next(iter(_main_hosts(hosts.get("hosts") or []).values()), None)
-            if main is not None:
-                # Only a refusal counts here: a host Yandex has not loaded yet
-                # (404) says nothing about the token.
-                await _get(session, f"/user/{uid}/hosts/{main['host_id']}/summary")
-            return Probe.OK
+            if main is None:
+                return Probe.OK
+            async with session.get(f"{BASE}/user/{uid}/hosts/{main['host_id']}/summary",
+                                   headers=_headers()) as resp:
+                if resp.status in (401, 403):
+                    raise TokenRejected(_refusal(resp.status, await resp.text()))
+                # A host Yandex has not loaded yet (404) says nothing against
+                # the token; a 5xx or 429 left the right unchecked.
+                if resp.status in (200, 404):
+                    return Probe.OK
+                logger.warning("Yandex.Webmaster summary probe HTTP %s", resp.status)
+                return Probe.UNREACHABLE
     except TokenRejected as e:
         logger.warning("Yandex.Webmaster probe: %s", err_text(e))
         return Probe.REJECTED
