@@ -94,7 +94,7 @@ The long version of the [README](../README.md): every monitor, every screen, qui
 - **Follow-ups without you**: 2 and 5 minutes after a "site down" alert the bot re-checks and edits the same message — "still down" or "already up". A "I'm on it, one hour of silence" button lives in every alert. A message about several sites gets one edit for all of them: "already up: …; still down: …".
 - **Knows your hosting**: guesses Cloudflare / Vercel / Netlify / GitHub Pages / Railway / Render / Fly / Heroku / Timeweb / Beget from response headers and puts an "Open the panel" link into the alert; domain alerts link to the registrar's panel (Cloudflare, reg.ru, Namecheap, GoDaddy…).
 - **Container auto-restart** (`AUTORESTART_CONTAINERS`) and **opt-in disk auto-cleanup** (`AUTO_CLEANUP=1`: dangling images and build cache older than a day, at most every 12 h, with a report of what was removed) — both need the docker socket mounted, which is root-equivalent access to the host. A stopped or unhealthy container is restarted and given its own healthcheck window to come up («health: starting» is waited out, not judged); at most 3 restarts per episode, with 10- and 20-minute gaps, then one «I am leaving it to you» message and the container is yours until it has been healthy for half an hour, which re-arms the alert and the budget (a «✅ back up» comes after a fix by hand, too). The bot never restarts its own container, even when it is listed. A container that is not in Docker (a typo, renamed, removed) and a Docker that stopped answering on the socket are said once (🟠) instead of silently switching the feature off; so is `AUTORESTART_CONTAINERS` set without the socket mounted.
-- **🤖 Fix with Claude** (`services/claude_fix.py`) — on the «💡» screen of a «🔎 Поиск и ИИ» finding that a change to the site's files fixes (robots.txt, the sitemap, title, description, canonical, JSON-LD, h1, Open Graph, lang, noindex), the bot starts the workflow `claude-fix.yml` in the site's repository — the shared one from [morgunovtech/ci](https://github.com/morgunovtech/ci). The repository is the one whose Website field holds the site's address. Claude Code reads the repository's CLAUDE.md, makes the change, runs its checks, and the workflow pushes the branch `claude-fix/<code>-<run number>`; the bot opens the PR itself with its own token (a PR from the Actions token would start no CI) and sends the link. Nothing is merged: the owner decides. Nothing to change — the bot says so, with a link to the run's report; a failed run — likewise. Only the bot's own words go to the workflow (the finding's code, headline, what it saw, the steps), never text from the page. The bot keeps no Anthropic key: it is the site repository's secret `ANTHROPIC_API_KEY`; the GitHub token needs Actions and Pull requests write (docs/SETUP.md). Hosting and Cloudflare findings get no button.
+- **🤖 Fix with Claude** (`services/claude_fix.py`) — on the «💡» screen of a «🔎 Поиск и ИИ» finding that a change to the site's files fixes (robots.txt, the sitemap, title, description, canonical, JSON-LD, h1, Open Graph, lang, noindex), the bot starts the workflow `claude-fix.yml` in the site's repository — the shared one from [morgunovtech/ci](https://github.com/morgunovtech/ci). The repository is the one whose Website field holds the site's address. Claude Code reads the repository's CLAUDE.md, makes the change, runs its checks, and the workflow pushes the branch `claude-fix/<code>-<run number>`; the bot opens the PR itself with its own token (a PR from the Actions token would start no CI) and sends the link. Nothing is merged: the owner decides. Nothing to change — the bot says so, with a link to the run's report; a failed run — likewise. A fix ends within an hour of the tap: when GitHub never said what became of the run, the bot writes that it does not know how it ended, with a link to the run. A PR that already exists for the branch is the one it sends; an unanswered attempt to open the PR is tried again, and the advice about the Pull requests right comes only after a refusal. Only the bot's own words go to the workflow (the finding's code, headline, what it saw, the steps), never text from the page: a page's path goes percent-encoded, the address in a canonical and the hosts of a sitemap do not go at all. The bot keeps no Anthropic key: it is the site repository's secret `ANTHROPIC_API_KEY`; the GitHub token needs Actions and Pull requests write (docs/SETUP.md). Hosting and Cloudflare findings get no button.
 
 ### 📱 Managed entirely from the chat
 - **Three buttons under the input field, no ☰ menu**: «🏠 Главная», «📖 Что я умею» (every function as «what it does → what you get», plus what each optional connection gives and who needs it) and «❓ Значки». A tap aborts any pending input — so does any other button except the step's own ones: a forgotten «send the token» step never swallows the next text or file. «✖️ Отмена» under an input step goes back to the screen the step was opened from (a connection wizard, the site's settings, the timezone), not to the main screen; «← Назад» in the site's settings leads back to the simple or the advanced screen, whichever the picker was opened from. The pause «🔧 Я чиню» from the card shows on the card itself («🔧 Режим «я чиню»» and «✅ Починил, пиши снова»); the answer to «🔕 Помолчать» carries «🔔 Снова писать» and «← Тишина»; on «🔔 Когда писать» the current values are marked ✅.
@@ -266,13 +266,20 @@ Behaviour set in `.env` (defaults from `config.py`). Rows marked 🛠 can also b
 | `SCREENSHOT_TEMPLATE` | microlink.io | where page URLs go for pictures; `off` — none |
 | `AUTO_REDEPLOY` | `1` | fire the deploy hook when a site goes down (the chat switch wins) |
 | `AUTO_CLEANUP` | `0` | with docker.sock: remove dangling images and build cache older than a day when the disk is full (the chat switch wins) |
+| 🛠 `CHECK_INTERVAL_MINUTES` | `5` | the check interval of a site that has none of its own (the card → ⚙️ → 🛠 Для продвинутых) |
+| 🛠 `SLOW_RESPONSE_MS` | `3000` | the «slow response» threshold; a site may have its own |
 | 🛠 `DISK_ALERT_PCT` | `85` | disk-usage alert threshold |
 | 🛠 `ESCALATION_REPEAT_MIN` | `30` | the first reminder about a site still down; then 2×, 4× … up to 4 h; `0` off |
 | 🛠 `SSL_RENEW_WARN_DAYS` | `10` | «auto-renewal looks broken» when the serial has not changed this close to expiry |
 | 🛠 `LINKS_CHECK_INTERVAL_HOURS` | `6` | hours between link crawls; `0` — no crawl |
+| 🛠 `DEEP_CHECK_SAMPLE` | `10` | pages from the sitemap in the hourly 5xx check; `0` — no such check |
+| 🛠 `SEO_PAGES_SAMPLE`, `SEO_MIN_TEXT_CHARS` | `5`, `400` | pages besides the homepage in the search audit; the «little text» threshold (`0` — not checked) |
+| 🛠 `STATUS_PAGE_LANG`, `STATUS_PAGE_TITLE` | `ru`, empty | the language and the title of the status page for visitors |
+| 🛠 `BOT_LANG` | empty | the language of the bot itself (`ru`/`en`); empty — the owner's Telegram language at the first `/start`, otherwise `ru`; the default `TIMEZONE` follows it |
 | `RETENTION_DAYS`, `DB_BACKUP_KEEP` | `30`, `7` | raw check rows kept before the nightly rollup; nightly copies kept in `data/backups/` |
 | `DEPENDENCY_WATCH` | `1` | for the one who owns the code: the weekly OSV check, the hourly deploy check, Python and packages in «🔄 Бот обновился» |
 | `QUIET_HOURS` | empty | no quiet hours until set here or in «🔕 Тишина» |
+| `LOG_LEVEL` | `INFO` | how much the log says: `DEBUG`, `INFO`, `WARNING`, `ERROR`; a value it does not know — `INFO` |
 
 ## Architecture
 
@@ -306,7 +313,11 @@ main.py                 entry point: DB → services → web server → schedule
 │                       + badges; HTML template in web/templates
 ├── db/                 aiosqlite, WAL, PRAGMA user_version migrations,
 │                       retention rollups, backups
-├── utils/              url/text/time helpers shared by everything above
+├── utils/              url/text/time helpers, i18n (t(), plural) — shared by everything above
+├── locales/en/         the English strings: the Russian text in the code is the key; a
+│                       t("…") without an English entry fails tests/test_i18n.py
+├── scripts/            install.sh (your own server in one command), ds-sync.mjs (a copy
+│                       of the family's tool: the design-system check, CI only)
 └── tests/              pytest: pure functions, DB, monitors against a local
                         HTTP server, notifier rules, web endpoints, bot screens
 ```
@@ -329,7 +340,7 @@ generated from it (every package, transitive ones included, with hashes;
 compiled under Python 3.12). After changing a pin, regenerate it with
 `pip-compile --generate-hashes --strip-extras --output-file=requirements.txt requirements.in`
 (pip-tools) — the weekly Dependabot PR does this itself. The dev tools (pytest,
-pytest-asyncio, ruff, pip-audit) work the same way: pins in `requirements-dev.in`,
+pytest-asyncio, pytest-cov, ruff, pip-audit) work the same way: pins in `requirements-dev.in`,
 the hashed lock in `requirements-dev.txt`, the same command with those two names.
 One lock compiled under 3.12 serves 3.13 and 3.14 as well; `pip check` in CI says
 on each version if that stops being true.

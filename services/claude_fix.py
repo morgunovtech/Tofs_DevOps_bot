@@ -10,6 +10,12 @@ workflow commits it to the branch branch_of(code, run id) and pushes. The
 bot watches the run and then opens the PR itself, with its own token: a PR
 opened by the workflow's GITHUB_TOKEN would start no CI. A run that pushed
 no branch found nothing to change; a failed run is said so, with its link.
+Every job ends within GIVE_UP_AFTER of its tap: a GitHub that stops saying
+what became of the run (a token that lost «Actions», a 5xx that does not
+pass) closes the job with «не знаю, чем закончилось» and the run's link.
+The advice about «Pull requests: write» is given only when GitHub refused
+the PR for want of it (403, 404); no answer is asked again at the next
+watch, and a PR that already exists (422) is found and linked.
 Which run is ours GitHub says itself: the start asks for the run's id
 (return_run_details) and the job keeps it — two taps a few seconds apart
 never share a run. The message about how a job ended is kept in the job
@@ -21,8 +27,10 @@ repositories (docs/SETUP.md).
 Only findings whose fix is a file of the site (FIXABLE) get the button: a
 setting of the hosting or of Cloudflare is not something a PR can change.
 What goes to the workflow is the bot's own words — the finding's code,
-headline, steps and what the audit saw — never text taken from the page.
-Nothing is merged here.
+headline, steps and what the audit saw (SeoProblem.own: the sentence with
+the page's path percent-encoded) — never text taken from the page: not the
+address in a canonical, not a host of the sitemap. The caller passes `own`,
+never `message`. Nothing is merged here.
 """
 
 import asyncio
@@ -211,8 +219,46 @@ def _pr_text(message: str, job: dict, run_url: str) -> tuple[str, str]:
     return title, f"{body.strip()}\n\n---\n{tail}".strip()
 
 
+_NO_RIGHT = frozenset({403, 404})     # GitHub's two answers to a token without «Pull requests: write»
+
+
+def _again(status: int | None) -> bool:
+    """GitHub did not answer the question: silence, its own failure or «not so fast»."""
+    return status is None or status >= 500 or status == 429
+
+
+def _pr_ready(label: str, title: str, pr: dict) -> tuple[str, InlineKeyboardMarkup]:
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+        text=t("🔗 PR #{n}").format(n=pr.get("number")), url=str(pr.get("html_url")))]])
+    return (t("🤖 Claude подготовил правку для {label}: {title}.\nОна ждёт тебя в PR — проверь и слей, "
+              "если всё верно; после выкладки нажми «🔄 Проверить снова» в «🔎 Поиск и ИИ».").format(
+                label=label, title=title), kb)
+
+
+def _pr_by_hand(job: dict, branch: str, base: str, status: int | None) -> tuple[str, InlineKeyboardMarkup]:
+    """The change is on its branch and the PR is the owner's to open: why the
+    bot did not — the token's right only when GitHub said so."""
+    repo, label = job["repo"], esc(site_label(job["url"]))
+    title = esc(seo_fixes.fix(job["code"]).title)
+    compare = f"https://github.com/{repo}/compare/{base}...{branch}?expand=1"
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t("🔗 Открыть PR"), url=compare)]])
+    if status in _NO_RIGHT:
+        return (t("🤖 Claude подготовил правку для {label}: {title}. Открыть PR сам я не смог — токену бота нужно "
+                  "право Pull requests: write; правка лежит в ветке, PR открывается по кнопке.").format(
+                    label=label, title=title), kb)
+    why = (t("GitHub не отвечает") if _again(status)
+           else t("GitHub не принял запрос (HTTP {status})").format(status=status))
+    return (t("🤖 Claude подготовил правку для {label}: {title}. Открыть PR сам я не смог — {why}; "
+              "правка лежит в ветке, PR открывается по кнопке.").format(label=label, title=title, why=why), kb)
+
+
 async def _open_pr(session: aiohttp.ClientSession, job: dict, run: dict, branch: str,
-                   base: str) -> tuple[str, InlineKeyboardMarkup | None]:
+                   base: str) -> tuple[str, InlineKeyboardMarkup | None] | None:
+    """The message about the PR, or None — GitHub did not answer, ask again
+    at the next watch (the caller stops asking after GIVE_UP_AFTER).
+    A 422 is most often «a pull request already exists»: the answer to an
+    earlier POST was lost on the way, or the owner opened it by the link —
+    that PR is found by its branch and linked, never announced as a failure."""
     repo, label = job["repo"], esc(site_label(job["url"]))
     title = esc(seo_fixes.fix(job["code"]).title)
     _, commit = await _call(session, "GET", f"/repos/{repo}/commits/{branch}")
@@ -221,16 +267,17 @@ async def _open_pr(session: aiohttp.ClientSession, job: dict, run: dict, branch:
     status, pr = await _call(session, "POST", f"/repos/{repo}/pulls",
                              json_body={"title": pr_title, "head": branch, "base": base, "body": body})
     if status == 201 and isinstance(pr, dict):
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-            text=t("🔗 PR #{n}").format(n=pr.get("number")), url=str(pr.get("html_url")))]])
-        return (t("🤖 Claude подготовил правку для {label}: {title}.\nОна ждёт тебя в PR — проверь и слей, "
-                  "если всё верно; после выкладки нажми «🔄 Проверить снова» в «🔎 Поиск и ИИ».").format(
-                    label=label, title=title), kb)
-    compare = f"https://github.com/{repo}/compare/{base}...{branch}?expand=1"
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t("🔗 Открыть PR"), url=compare)]])
-    return (t("🤖 Claude подготовил правку для {label}: {title}. Открыть PR сам я не смог — токену бота нужно "
-              "право Pull requests: write; правка лежит в ветке, PR открывается по кнопке.").format(
-                label=label, title=title), kb)
+        return _pr_ready(label, title, pr)
+    if _again(status):
+        return None
+    if status == 422:
+        found, pulls = await _call(session, "GET", f"/repos/{repo}/pulls",
+                                   head=f"{repo.split('/')[0]}:{branch}", state="all", per_page="1")
+        if _again(found):
+            return None
+        if found == 200 and isinstance(pulls, list) and pulls and isinstance(pulls[0], dict):
+            return _pr_ready(label, title, pulls[0])
+    return _pr_by_hand(job, branch, base, status)
 
 
 async def _run_of(session: aiohttp.ClientSession, job: dict, since: datetime,
@@ -261,16 +308,33 @@ async def _run_of(session: aiohttp.ClientSession, job: dict, since: datetime,
     return run
 
 
+def _unknown(job: dict, label: str, title: str) -> tuple[str, InlineKeyboardMarkup]:
+    """GIVE_UP_AFTER has passed and GitHub still does not say what became of
+    the job: it is closed as unknown, never left pending for good. The link
+    is the job's run when GitHub named one, otherwise the workflow's runs."""
+    repo, run_id = job["repo"], job.get("run_id")
+    if run_id is not None:
+        text, url = t("🔗 Запуск на GitHub"), f"https://github.com/{repo}/actions/runs/{run_id}"
+    else:
+        text, url = t("🔗 Запуски на GitHub"), f"https://github.com/{repo}/actions/workflows/{WORKFLOW}"
+    return (t("⚠️ Не знаю, чем закончилась починка {label} ({title}): GitHub больше часа не говорит мне, что с "
+              "запуском. Дальше не жду — что вышло, смотри по ссылке.").format(label=label, title=title),
+            InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=text, url=url)]]))
+
+
 async def _outcome(session: aiohttp.ClientSession, job: dict, now: datetime,
                    taken: frozenset[int] = frozenset()) -> tuple[str, InlineKeyboardMarkup | None] | None:
     """The message for a finished job, or None while it is still going.
-    taken — the runs other pending jobs have named as theirs."""
+    taken — the runs other pending jobs have named as theirs.
+    Past GIVE_UP_AFTER no path answers None: an answer GitHub does not give
+    (the run's state, the branch, the PR) closes the job with what is known."""
     since = parse_iso_utc(job.get("at") or "") or now
     label, repo, code = esc(site_label(job["url"])), job["repo"], job["code"]
     title = esc(seo_fixes.fix(code).title)
+    late = now - since > GIVE_UP_AFTER
     run = await _run_of(session, job, since, taken)
     if run is None:
-        return None
+        return _unknown(job, label, title) if late else None
     if not run:
         if now - since > NO_RUN_AFTER:
             return (t("⚠️ Claude не начал чинить {label}: рабочий процесс в {repo} не запустился.").format(
@@ -279,7 +343,7 @@ async def _outcome(session: aiohttp.ClientSession, job: dict, now: datetime,
     link = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text=t("🔗 Запуск на GitHub"), url=str(run.get("html_url")))]])
     if run.get("status") != "completed":
-        if now - since > GIVE_UP_AFTER:
+        if late:
             return (t("⚠️ Claude чинит {label} больше часа — дальше не жду. Что с запуском — по ссылке.").format(
                 label=label), link)
         return None
@@ -293,8 +357,12 @@ async def _outcome(session: aiohttp.ClientSession, job: dict, now: datetime,
                   "почему, написано в отчёте запуска. Дальше — шаги в «🔎 Поиск и ИИ».").format(
                     label=label, title=title), link)
     if status != 200:
-        return None
-    return await _open_pr(session, job, run, branch, str(run.get("head_branch") or "main"))
+        return _unknown(job, label, title) if late else None
+    base = str(run.get("head_branch") or "main")
+    said = await _open_pr(session, job, run, branch, base)
+    if said is None and late:
+        return _pr_by_hand(job, branch, base, None)
+    return said
 
 
 def _pack(text: str, kb: InlineKeyboardMarkup | None) -> dict:

@@ -55,7 +55,7 @@ def test_recovery_includes_duration_and_cause():
 
 def test_bots_and_watchdog_sit_under_the_sites():
     """Bots, tasks and the watchdog are a block of their own right under the
-    sites, and a silent one takes «Всё спокойно» away like a fallen site."""
+    sites; a silent one is a line there like a fallen site's, not a footnote."""
     avail = [AvailabilityResult(url="https://ex.com", site_id=1, response_time_ms=95, status_code=200)]
     fine = [("✅ socialtracker — на связи, последний раз 1 дн назад (выходит на связь раз в сутки)", True)]
     text = format_compact_status_report(avail, [], report_type="morning", extras=["📈 x"], watch=fine)

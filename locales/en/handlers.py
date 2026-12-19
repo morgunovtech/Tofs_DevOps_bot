@@ -234,7 +234,6 @@ STRINGS: dict[str, str] = {
         "🟠 Database backup — the last one {when}: the nightly copies are not being made. Most often the disk is full.",
     "по воскресеньям присылаю тебе в личку — без ключей подключений":
         "on Sundays I send it to you in private — without the connection keys",
-    "в Telegram не присылаю (выключено в «🔔 Когда писать»)": "not sent to Telegram (switched off in «🔔 When to write»)",
     "✅ Резервная копия базы — {when}. Делаю каждую ночь, {weekly}.": "✅ Database backup — {when}. Made every night, {weekly}.",
     # ── handlers/mail.py (the mail line of the main screen) ────────────────
     "почтовый сервер": "mail server",
@@ -420,7 +419,6 @@ STRINGS: dict[str, str] = {
     "↗️ Открыть {name}": "↗️ Open {name}",
     "← Для посетителей": "← For visitors",
     "🗑 Да, удалить": "🗑 Yes, delete",
-    "← Не надо": "← Don't",
     # ── handlers/heartbeats.py ──────────────────────────────────────────────
     "🤖 Это бот или сервис": "🤖 It is a bot or a service",
     "🗓 Это задача по расписанию": "🗓 It is a scheduled job",
@@ -497,7 +495,6 @@ STRINGS: dict[str, str] = {
     "← Что не так": "← What's wrong",
     "Этой проблемы уже нет в списке": "This problem is no longer in the list",
     "🗑 Да, закрыть все": "🗑 Yes, close all",
-    "← Отмена": "← Cancel",
     "Закрыть все открытые проблемы ({n})?\n\nЛежащие сайты я сначала проверю: что всё ещё не открывается, останется в списке. Остальное, если оно настоящее, следующая проверка откроет снова — 🔴 со звонком.":
         "Close all open problems ({n})?\n\nI check the down sites first: what still does not open stays in the list. The rest, if it is real, the next check reopens — 🔴 with a ring.",
     "Подтверждение устарело — открой список и нажми ещё раз": "The confirmation is outdated — open the list and tap again",
@@ -568,14 +565,11 @@ STRINGS: dict[str, str] = {
     "⚠️ Сейчас проверить не получилось: DNS или внешняя проверка не ответили — показываю прошлую проверку.\n\n":
         "⚠️ Could not check right now: DNS or the external check did not answer — showing the previous check.\n\n",
     # ── handlers/maintenance.py ─────────────────────────────────────────────
-    "🔧 Плановые работы — в это время я не пишу о падениях и не напоминаю, проверки и статистика продолжаются.\n":
-        "🔧 Planned maintenance — during it I don't write about outages or remind, the checks and statistics go on.\n",
     "➕ Добавить окно": "➕ Add a window",
     "Пока ни одного окна.": "No windows yet.",
     "все сайты": "all sites",
     "сайт #{site_id}": "site #{site_id}",
     " · 🟢 активно сейчас": " · 🟢 active now",
-    "← Когда писать": "← When to write",
     "Лимит {MAX_MAINT_WINDOWS} окон — удали ненужные.": "The limit is {MAX_MAINT_WINDOWS} windows — remove the ones you don't need.",
     "🌐 Все сайты": "🌐 All sites",
     "🔧 Для чего эти плановые работы?": "🔧 What is this maintenance for?",
@@ -597,7 +591,6 @@ STRINGS: dict[str, str] = {
         "I did not get that. The format is <code>HH:MM-HH:MM</code>, and the start must differ from the end.",
     "Начни заново: ⚙️ Настройки → 🔔 Когда писать → 🗓 Плановые работы.": "Start over: ⚙️ Settings → 🔔 When to write → 🗓 Planned maintenance.",
     "Удаляю…": "Deleting…",
-    "Уже удалено.": "Deleted already.",
     # ── handlers/mute.py ────────────────────────────────────────────────────
     "Использование: /mute &lt;время&gt;\nПримеры: /mute 1h, /mute 8h, /mute 30m, /mute 1d\nПо умолчанию: 8h":
         "Usage: /mute &lt;time&gt;\nExamples: /mute 1h, /mute 8h, /mute 30m, /mute 1d\nDefault: 8h",
@@ -870,11 +863,7 @@ STRINGS: dict[str, str] = {
         "    Whether Cloudflare lets AI assistants in cannot be seen from outside: it recognises real bots by address. Where to look — the button below.",
     "🔧 Режим «я чиню»: про этот сайт не пишу, проверки идут.": "🔧 «I'm fixing it» mode: not writing about this site, the checks go on.",
     "✅ Починил, пиши снова": "✅ Fixed, write again",
-    "🔧 Я чиню: {length} тишины": "🔧 I'm fixing it: {length} of silence",
     "Сейчас плановые работы — про этот сайт не пишу.": "Planned maintenance right now — not writing about this site.",
-    "✉️ Как починить почту": "✉️ How to fix mail",
-    "🛡 Как защитить сайт": "🛡 How to protect the site",
-    "👥 Почему медленно": "👥 Why slow",
     "🤖 Проверить в Cloudflare": "🤖 Check in Cloudflare",
     "⚙️ Настройки сайта": "⚙️ Site settings",
     "🌐 Сайты · {n}/{n2}": "🌐 Sites · {n}/{n2}",
@@ -978,11 +967,18 @@ STRINGS: dict[str, str] = {
     "Не смог скачать файл из Telegram ({e}). Пришли его ещё раз.": "Could not download the file from Telegram ({e}). Send it again.",
     "файл": "file",
     "❌ Не похоже на мою копию базы: {e}.": "❌ That does not look like my database copy: {e}.",
+    # db/database.py — why a copy is refused: the {e} of the two ❌ lines (restore and its preview)
+    "файл повреждён": "the file is damaged",
+    "в файле есть {kind} «{name}» — я такого не создаю, это не моя копия": "the file holds a {kind} «{name}» — I create none of those, this is not my copy",
+    "копию сделала более новая версия бота — сначала обнови бота": "the copy was made by a newer version of the bot — update the bot first",
+    "в файле нет таблицы sites": "the file has no table sites",
+    "файл не читается как база: {e}": "the file does not read as a database: {e}",
+    "копия не подходит к этой версии бота: {e}": "the copy does not fit this version of the bot: {e}",
+    "не смог открыть восстановленную базу ({e}) — вернул прежнюю": "could not open the restored database ({e}) — the previous one is back",
     "📥 «{name}» — файл экспорта из прежней версии. Добавить из него сайты и настройки? Лишнее не удалю.": "📥 «{name}» is an export file from a previous version. Add the sites and settings from it? I delete nothing.",
     "Не знаю, что делать с этим файлом. Чтобы восстановить бота, пришли копию базы (.db), которую я присылаю по воскресеньям.":
         "I don't know what to do with this file. To restore the bot, send the database copy (.db) I send on Sundays.",
     "✅ Восстановить": "✅ Restore",
-    "✖️ Не надо": "✖️ Don't",
     "Это старый вопрос": "That is an old question",
     "Это старый вопрос — пришли файл ещё раз.": "That is an old question — send the file again.",
     "Ничего не менял": "Changed nothing",
@@ -1028,13 +1024,11 @@ STRINGS: dict[str, str] = {
     "\n🔑 Секретная ссылка задана в .env (STATUS_PAGE_SLUG).": "\n🔑 The secret link is set in .env (STATUS_PAGE_SLUG).",
     "🌐 Включить статус-страницу?\n\nЕё увидит любой, кто узнает адрес: {n} {words}{words2} — работают ли, аптайм и история проблем без подробностей. Порты, tcp/ping-проверки, внутренние адреса и пути API на странице не показываются.\n\nОткрытая страница живёт по адресу …/status — его легко угадать. С секретной ссылкой без секретного хвоста страница отвечает «не найдено».":
         "🌐 Turn the status page on?\n\nAnyone who learns the address sees it: {n} {words}{words2} — whether they work, the uptime and the problem history without details. Ports, tcp/ping checks, internal addresses and API paths are not shown.\n\nAn open page lives at …/status — easy to guess. With a secret link the page answers «not found» without the secret tail.",
-    "сводка {morning_hour}:00 · ночью тихо {words} · будить: {ring}": "digest {morning_hour}:00 · quiet at night {words} · wake me: {ring}",
     "ничего не подключено": "nothing connected",
     "Прежняя ссылка больше не сработает": "The old link no longer works",
     "Владелец убрал тебя из помощников — тревоги больше не приходят.": "The owner removed you from the helpers — the alerts no longer come.",
     "строка на каждый сайт": "a line per site",
     "только то, что не так, и число сайтов в порядке": "only what is wrong, and the count of sites that are fine",
-    "по воскресеньям тебе в личку, без ключей подключений": "on Sundays to you in private, without the connection keys",
     "не присылаю": "not sent",
     "выключены": "off",
     "только когда сайт лёг — остальное, даже критичное, ждёт тихие часы": "only when a site is down — the rest, even critical, waits out the quiet hours",
@@ -1046,7 +1040,6 @@ STRINGS: dict[str, str] = {
     "включена: {status_page_url}": "on: {status_page_url}",
     "Выключить секретную ссылку? Страница станет доступна всем по …/status.": "Turn the secret link off? The page becomes open to everyone at …/status.",
     "Выпустить новую секретную ссылку? Прежняя, которую ты уже раздал, перестанет работать.": "Issue a new secret link? The old one you have handed out stops working.",
-    " · 🔕 молчу до {mute}": " · 🔕 quiet until {mute}",
     " · можно: {items}": " · available: {items}",
     "← Настройки": "← Settings",
     "🔗 Перешли эту ссылку тому, кто подстрахует тебя:\n\n{link}\n\nОн откроет её и нажмёт «Start» — и будет получать «сайт лёг» и «снова работает». Ссылка сработает один раз и живёт сутки — до {time}.":
@@ -1085,9 +1078,7 @@ STRINGS: dict[str, str] = {
     "🌅 Каждый сайт": "🌅 Every site",
     "🔄 Новая ссылка (прежняя перестанет работать)": "🔄 New link (the old one stops working)",
     "← Помощники": "← Helpers",
-    "Отмена": "Cancel",
     "🌙 выкл": "🌙 off",
-    "🔕 выкл": "🔕 off",
     "📊 вс {h}:00": "📊 Sun {h}:00",
     "Да": "Yes",
     "Москва": "Moscow", "Калининград": "Kaliningrad", "Самара": "Samara", "Екатеринбург": "Yekaterinburg",
@@ -1204,7 +1195,7 @@ STRINGS: dict[str, str] = {
     "🗑 Отключить": "🗑 Disconnect",
     "↩️ Брать из .env": "↩️ Take from .env",
     "Отключить {what}?": "Disconnect {what}?",
-    "ссылку внешнего сторожа": "the external watchdog's link", "токен Яндекса": "the Yandex token", "ключ Google о скорости": "the Google speed key",
+    "ссылку внешнего сторожа": "the external watchdog's link", "токен Яндекса": "the Yandex token", "ключ Bing": "the Bing key", "ключ Google о скорости": "the Google speed key",
     "ключ и ресурс Search Console": "the Search Console key and property", "хуки, токен и Zone ID Cloudflare": "the Cloudflare hooks, token and Zone ID",
     "токен GitHub": "the GitHub token",
     "\n\nЭто значение задано и в .env на сервере — его я тоже перестану использовать, пока не введёшь новое здесь или не нажмёшь «↩️ Брать из .env».":

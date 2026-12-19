@@ -5,9 +5,12 @@ Russian itself is covered by every other test: with BOT_LANG=ru t() returns
 its argument."""
 
 import ast
+import contextlib
 import glob
 import re
+import sqlite3
 from datetime import date, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +19,7 @@ from test_auto_actions import StaleCall
 from test_docs import _config_with
 
 import main
+from db import database
 from db.database import heartbeat_ping, queue_notification, save_incident
 from handlers import (
     about,
@@ -526,6 +530,13 @@ async def test_scheduler_messages(bot, db):
     english_only(bot.sent[-1]["text"])
     await scheduler._tell_job_broken(t(scheduler._JOB_TITLES["morning_report"]), t("прошлый запуск ещё не закончился"))
     english_only(bot.sent[-1]["text"])
+    for title in scheduler._JOB_TITLES.values():         # every job, not only the six that had a title before 3.24.3
+        english_only(t(title))
+    scheduler._failed_jobs[:] = ["visitor_checks", "claude_fix_watch"]
+    await scheduler.catch_up_after_restart()
+    assert any("Could not schedule: the visitors' speed, the watch over Claude's fixes." in m["text"] for m in bot.sent)
+    for msg in bot.sent:
+        english_only(msg["text"])
     english_only(scheduler._links_recovered(SimpleNamespace(url="https://ex.test", pending=[])))
     english_only(scheduler._links_recovered(SimpleNamespace(url="https://ex.test", pending=[1])))
     english_only(scheduler._links_recovered(SimpleNamespace(url="https://ex.test", pending=[1, 2])))
@@ -832,14 +843,59 @@ async def test_settings_connections_and_wizards(bot, db, monkeypatch):
         english_only(line)
 
 
+_CODE = ("handlers", "services", "reports", "monitors", "web", "db", "utils", ".")    # where the bot's own text lives
+
+# English entries whose Russian key is put together at run time, so it is in
+# no file as one literal. Each line says where it is built; the test below
+# fails when an entry here is found as a literal after all, or has no entry.
+COMPOSED = {
+    # services/humanize.py, _RULES: «(на странице|в ответе) (стоп-фраза|нет фразы) «…»» of a stored verdict
+    "на странице стоп-фраза «{phrase}»", "на странице нет фразы «{phrase}»",
+    "в ответе стоп-фраза «{phrase}»", "в ответе нет фразы «{phrase}»",
+    # botkit.text.clip — the shared package's own words, translated here
+    "… (обрезано)",
+}
+
+
+def _literals() -> set[str]:
+    """Every string the code holds: a literal as written, and a chain of
+    literals joined with «+» as the one string it makes."""
+    def joined(node) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = joined(node.left), joined(node.right)
+            return left + right if left is not None and right is not None else None
+        return None
+
+    found = set()
+    for path in sorted(p for folder in _CODE for p in glob.glob(f"{folder}/*.py")):
+        for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8"))):
+            text = joined(node) if isinstance(node, ast.Constant | ast.BinOp) else None
+            if text is not None:
+                found.add(text)
+    return found
+
+
+def test_every_entry_has_its_key_in_the_code():
+    """The other way round: an English entry whose Russian key no line of the
+    code holds translates nothing — the screen was reworded or removed and the
+    entry stayed (sixteen of them and one plural by 3.24.2). A key renamed in
+    the code alone shows up here as well as in the test above."""
+    literals = _literals()
+    dead = sorted(k for k in STRINGS if k not in literals and k not in COMPOSED)
+    dead += sorted(f"plural {k!r}" for k in PLURALS if k not in literals)
+    assert dead == [], "\n".join(dead)
+    assert sorted(k for k in COMPOSED if k in literals or k not in STRINGS) == []     # the allow-list holds nothing extra
+
+
 def test_every_key_in_the_code_has_an_entry():
     """Static: every t("…") literal and every plural() singular in the code
     has an English entry — a key renamed in one place and not the other is
     caught without rendering the screen."""
     missing = []
-    for path in sorted(p for folder in ("handlers", "services", "reports", "monitors", "web", ".")
-                       for p in glob.glob(f"{folder}/*.py")):
-        tree = ast.parse(open(path, encoding="utf-8").read())
+    for path in sorted(p for folder in _CODE for p in glob.glob(f"{folder}/*.py")):
+        tree = ast.parse(Path(path).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -1160,3 +1216,75 @@ async def test_restore_warns_about_unmatched_api_parameters_in_english(db):
     english_only(question)
     assert "Checks missing their parameters: 1." in question
     assert "They will stay disabled. Add the full addresses again." in question
+
+
+async def test_a_refused_copy_says_why_in_english(db, tmp_path, monkeypatch):
+    """The reason is db.database's and stands inside the ❌ line of the chat:
+    a foreign SQLite file sent to the bot, and a restore that went wrong."""
+    def copy_of(name: str, *statements: str, freelist: int | None = None) -> bytes:
+        path = tmp_path / name
+        with contextlib.closing(sqlite3.connect(path)) as con:
+            for statement in statements:
+                con.execute(statement)
+            con.commit()
+        data = bytearray(path.read_bytes())
+        if freelist is not None:
+            data[36:40] = freelist.to_bytes(4, "big")       # the header promises free pages the file does not have
+        return bytes(data)
+
+    sites_table = "CREATE TABLE sites (url TEXT, active INTEGER)"
+    foreign = {
+        "the file has no table sites": copy_of("notes.db", "CREATE TABLE notes (text TEXT)"),
+        "the file holds a view «v» — I create none of those, this is not my copy":
+            copy_of("view.db", sites_table, "CREATE VIEW v AS SELECT 1"),
+        "the copy was made by a newer version of the bot — update the bot first":
+            copy_of("newer.db", sites_table, "PRAGMA user_version = 100000"),
+        "the file is damaged": copy_of("damaged.db", sites_table, freelist=5),
+        "the file does not read as a database: ": b"SQLite format 3\x00" + b"\x00" * 200,
+    }
+    bot = SimpleNamespace(download=None)
+    for words, data in foreign.items():
+        async def download(file, destination=None, timeout=30, data=data):
+            Path(destination).write_bytes(data)
+        bot.download = download
+        msg = FakeMessage()
+        msg.document = SimpleNamespace(file_id="f", file_unique_id="f", file_size=len(data), file_name="copy.db")
+        msg.bot = bot
+        await sites.msg_backup_file(msg, FakeState())
+        english_only(msg.texts[-1])
+        assert msg.texts[-1].startswith("❌ That does not look like my database copy: " + words), msg.texts[-1]
+
+    # A table of sites, but not rows this version can take: a site without an address.
+    (tmp_path / "odd.db").write_bytes(copy_of("odd-source.db", sites_table, "INSERT INTO sites VALUES (NULL, 1)"))
+    monkeypatch.setattr(sites, "pause_jobs", lambda: None)
+    monkeypatch.setattr(sites, "resume_jobs", lambda: None)
+    said = await sites._restore_db(str(tmp_path / "odd.db"))
+    english_only(said)
+    assert said.startswith("❌ Not restored: the copy does not fit this version of the bot: ")
+
+    # A good copy, and the database that does not open after the swap.
+    await database.backup_db(str(tmp_path / "good.db"))
+    real_init, calls = database.init_db, []
+
+    async def init_db_fails_once():
+        calls.append(1)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("disk I/O error")
+        await real_init()
+    monkeypatch.setattr(database, "init_db", init_db_fails_once)
+    said = await sites._restore_db(str(tmp_path / "good.db"))
+    english_only(said)
+    assert "could not open the restored database (disk I/O error) — the previous one is back" in said
+
+
+async def test_the_disconnect_question_of_every_connection_in_english(bot, db, monkeypatch):
+    """«🗑 Отключить» asks first, and names what goes: one question per group
+    of handlers.setup._OFF, with and without the same value in .env."""
+    for in_env in ("", "set-in-env"):
+        monkeypatch.setattr(setup_screen.integrations, "env_value", lambda key, value=in_env: value)
+        for group in setup_screen._OFF:
+            call = FakeCall(f"setup:{group}_off")
+            await setup_screen.cb_off_ask(call)
+            _calls_english(call)
+            assert call.message.texts[-1].startswith("Disconnect the "), call.message.texts[-1]
+            assert buttons(call.message.markups[-1]) == ["🗑 Yes, disconnect", "✖️ Cancel"]

@@ -23,6 +23,7 @@ import aiosqlite
 from config import config
 from db import migrations as _migrations
 from db.migrations import SchemaTooNew, migrate, schema_version
+from utils.i18n import t
 from utils.urls import NAMES, host_key, is_api_check, is_http_url, is_web_page
 from utils.validate import CHECK_INTERVAL_MIN
 
@@ -1227,23 +1228,25 @@ def _harden(con: sqlite3.Connection):
 
 def probe_copy(path: str) -> dict:
     """Read-only checks of an uploaded copy — call it in a worker thread.
-    ValueError says why the file is refused, in words for the owner."""
+    ValueError says why the file is refused, in words for the owner and in
+    the owner's language (handlers.sites puts it into the ❌ line as it is)."""
     try:
         con = sqlite3.connect(_ro_uri(path), uri=True)
         try:
             _harden(con)
             if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                raise ValueError("файл повреждён")
+                raise ValueError(t("файл повреждён"))
             odd = con.execute("SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view') "
                               "OR (type = 'table' AND sql LIKE 'CREATE VIRTUAL%')").fetchone()
             if odd:
-                raise ValueError(f"в файле есть {odd[0]} «{odd[1]}» — я такого не создаю, это не моя копия")
+                raise ValueError(t("в файле есть {kind} «{name}» — я такого не создаю, это не моя копия").format(
+                    kind=odd[0], name=odd[1]))
             version = con.execute("PRAGMA user_version").fetchone()[0]
             if version > len(_migrations.MIGRATIONS):
-                raise ValueError("копию сделала более новая версия бота — сначала обнови бота")
+                raise ValueError(t("копию сделала более новая версия бота — сначала обнови бота"))
             tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if "sites" not in tables:
-                raise ValueError("в файле нет таблицы sites")
+                raise ValueError(t("в файле нет таблицы sites"))
             urls = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 1 ORDER BY url")]
             state = dict(con.execute("SELECT key, value FROM bot_state")) if "bot_state" in tables else {}
             refs = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 0 AND instr(url, ?) > 0",
@@ -1252,7 +1255,7 @@ def probe_copy(path: str) -> dict:
         finally:
             con.close()
     except sqlite3.DatabaseError as e:
-        raise ValueError(f"файл не читается как база: {e}") from e
+        raise ValueError(t("файл не читается как база: {e}").format(e=e)) from e
 
 
 def _copy_rows(src: str, dst: str, keep: dict[str, str | None],
@@ -1349,7 +1352,7 @@ async def restore_from_file(path: str) -> tuple[int, str]:
             await conn.commit()
     except (sqlite3.Error, ValueError) as e:
         _remove_files(fresh)
-        raise ValueError(f"копия не подходит к этой версии бота: {e}") from e
+        raise ValueError(t("копия не подходит к этой версии бота: {e}").format(e=e)) from e
     bak = f"{_db_path}.{datetime.now(UTC):%Y%m%d-%H%M%S-%f}.bak"
     async with _write_lock:
         async with aiosqlite.connect(_db_path) as live:      # a consistent copy, WAL included
@@ -1364,6 +1367,6 @@ async def restore_from_file(path: str) -> tuple[int, str]:
         _remove_files(_db_path)
         shutil.copyfile(bak, _db_path)
         await init_db()
-        raise ValueError(f"не смог открыть восстановленную базу ({e}) — вернул прежнюю") from e
+        raise ValueError(t("не смог открыть восстановленную базу ({e}) — вернул прежнюю").format(e=e)) from e
     _rotate_baks()
     return len(await get_active_site_urls()), bak

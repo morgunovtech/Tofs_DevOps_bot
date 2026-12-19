@@ -159,3 +159,48 @@ def test_env_example_changes_nothing_but_the_token():
                      if not {"tests", "audit", ".venv", "venv"} & set(p.relative_to(ROOT).parts))
     unread = [k for k in example if f'"{k}"' not in code]
     assert unread == [], unread                       # a variable nothing reads
+
+
+def test_claude_md_names_files_that_exist():
+    """CLAUDE.md is what a new session reads first: a file it names is there,
+    and its list of `utils/` is the directory (`redact.py` moved to the
+    shared package and stayed in the list for two releases)."""
+    text = (ROOT / "CLAUDE.md").read_text("utf-8")
+    paths = set(re.findall(r"`((?:monitors|services|reports|web|handlers|db|utils|locales|tests|docs|scripts)/[\w./-]*)`", text))
+    assert len(paths) > 5
+    assert sorted(p for p in paths if not (ROOT / p).exists()) == []
+    listed = re.search(r"`utils/` \(([^)]*)\)", text)
+    assert listed, "CLAUDE.md no longer lists utils/"
+    named = set(re.findall(r"`(\w+\.py)`", listed.group(1)))
+    assert named == {p.name for p in (ROOT / "utils").glob("*.py")} - {"__init__.py"}
+
+
+def _env_table(path: str, intro: str) -> dict[tuple[str, ...], tuple[bool, list[str]]]:
+    """The «behaviour from .env» table: (variables of a row) → (marked 🛠, the
+    defaults written as code)."""
+    lines = (ROOT / path).read_text("utf-8").splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(intro))
+    rows = {}
+    for line in lines[start + 1:]:
+        if rows and not line.startswith("|"):
+            break
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        names = tuple(re.findall(r"`([A-Z][A-Z0-9_]+)`", cells[0])) if line.startswith("|") else ()
+        if names:
+            rows[names] = ("🛠" in cells[0], re.findall(r"`([^`]+)`", cells[1]))
+    return rows
+
+
+def test_the_env_table_is_the_same_in_both_languages():
+    """docs/DEVELOPMENT.md is the Russian table, docs/FEATURES.en.md its
+    translation: the same variables in the same rows, the same 🛠 marks (what
+    the chat can change) and the same defaults. Seven rows were once missing
+    from the English one."""
+    ru = _env_table("docs/DEVELOPMENT.md", "Поведение из `.env`")
+    en = _env_table("docs/FEATURES.en.md", "Behaviour set in `.env`")
+    assert len(ru) > 15 and list(ru) == list(en), (set(ru) ^ set(en)) or "the order of the rows differs"
+    assert ru == en
+    example = set(dotenv_values(ROOT / ".env.example")) | set(
+        re.findall(r"(?m)^# ?([A-Z][A-Z0-9_]+)=", (ROOT / ".env.example").read_text("utf-8")))
+    unknown = sorted(name for names in ru for name in names if name not in example)
+    assert unknown == [], unknown                     # a row about a variable .env.example does not have

@@ -499,17 +499,17 @@ def format_compact_status_report(availability: list[AvailabilityResult],
                                  watch: list[tuple[str, bool]] | None = None,
                                  short: bool = False) -> str:
     """watch: (line, fine) for the bots and tasks that mark in and for the
-    bot's own watchdog — a block of their own under the sites, counted in
-    «Всё спокойно» like a site. short: only the lines that say something is
-    wrong, and the sites in order as one count — the daily screen of the
-    same «всё хорошо» teaches to scroll past the day with a 🔴 in it."""
+    bot's own watchdog — a block of their own under the sites; the report has
+    no line of its own saying that all is calm, the ✅ lines say it. short:
+    only the lines that say something is wrong, and the sites in order as
+    one count — the daily screen of the same «всё хорошо» teaches to scroll
+    past the day with a 🔴 in it."""
     now = stamp(now_local())
     header = {"morning": t("🌅 Доброе утро · {now}"),
               "morning_late": t("🌅 Утренняя сводка, с опозданием: утром меня не было · {now}"),
               "evening": t("🌙 Вечер · {now}")}.get(report_type, t("🔎 Проверка · {now}")).format(now=now)
     site_lines = _site_lines(availability, ssl_results, domain_results)
     lines: list[str] = [header, ""]
-    all_ok = all(ok for _, _, ok in site_lines)
     if short:
         bad = [line for _, line, ok in site_lines if not ok]
         good = len(site_lines) - len(bad)
@@ -520,7 +520,6 @@ def format_compact_status_report(availability: list[AvailabilityResult],
         lines += [line for _, line, _ in site_lines]
     if watch:
         lines += ([""] if availability else []) + [line for line, _ in watch]
-        all_ok &= all(ok for _, ok in watch)
     if incidents:
         worst = worst_severity(i.get("severity") for i in incidents)
         said = {url for url, _, ok in site_lines if not ok}
