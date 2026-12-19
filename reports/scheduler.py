@@ -2540,7 +2540,7 @@ async def catch_up_after_restart():
     the daily jobs that fell into it run late rather than not at all."""
     if _failed_jobs:
         await notifier.send(t("⚠️ Не смог запустить по расписанию: {jobs}. Остальное работает. Подробности — в логе бота.").format(
-            jobs=esc(", ".join(_failed_jobs))))
+            jobs=esc(", ".join(t(_JOB_TITLES.get(job_id, job_id)) for job_id in _failed_jobs))))
     last = parse_iso_utc(await get_state("alive_at"))
     now = datetime.now(UTC)
     # The gap is taken out of the tasks' silence: the bot heard nothing in it.
@@ -3008,9 +3008,51 @@ async def send_weekly_report():
 
 # Jobs that run every minute: one failure is a blip, three in a row is broken.
 _EVERY_MINUTE = frozenset({"availability_checks", "alive", "outbox_flush", "missed_alerts", "held_release"})
-_JOB_TITLES = {"availability_checks": "проверка сайтов", "morning_report": "утренняя сводка",
-               "weekly_report": "недельный отчёт", "retention": "ночная очистка базы",
-               "db_backup": "ночная копия базы", "outbox_flush": "досылка сообщений"}
+# What a job is called when the owner hears about it: one title for every id
+# setup_scheduler() registers and for the one-off runs added on the way
+# (tests/test_scheduler.py reads both lists off this file). A job without a
+# title would be told by its id — «visitor_checks» says nothing to the owner.
+_JOB_TITLES = {
+    "availability_checks": "проверка сайтов",
+    "net_canaries_soon": "проверка своей сети после старта",
+    "ssl_checks": "проверка сертификатов",
+    "domain_checks": "проверка сроков доменов",
+    "seo_checks": "проверка поиска и ИИ", "seo_after_update": "проверка поиска и ИИ",
+    "index_checks": "проверка индексации",
+    "card_pictures": "снимки страниц для карточек", "card_pictures_soon": "снимки страниц для карточек",
+    "links_checks": "обход ссылок",
+    "dns_checks": "проверка DNS",
+    "mail_checks": "проверка почты", "mail_checks_soon": "проверка почты", "mail_recheck": "проверка почты",
+    "security_checks": "проверка безопасности", "security_checks_soon": "проверка безопасности",
+    "visitor_checks": "скорость у посетителей", "visitor_checks_soon": "скорость у посетителей",
+    "visitor_checks_now": "скорость у посетителей",
+    "region_checks": "замер скорости из региона",
+    "deep_checks": "проверка страниц на ошибки 5xx",
+    "heartbeat_watch": "присмотр за ботами и задачами",
+    "claude_fix_watch": "присмотр за правками Claude",
+    "host_checks": "проверка диска сервера",
+    "reach_checks": "проверка в странах аудитории",
+    "container_watch": "присмотр за контейнерами",
+    "escalation_watch": "напоминания о лежащем сайте",
+    "self_heartbeat": "сигнал «на связи» внешнему сторожу",
+    "seat_free_warning": "проверка, что у бота есть владелец",
+    "alive": "сигнал «бот на связи»",
+    "outbox_flush": "досылка сообщений",
+    "held_release": "тревоги, отложенные паузой",
+    "missed_alerts": "досылка пропущенных тревог",
+    "deploy_watch": "проверка выкладки обновлений бота",
+    "integration_health": "проверка подключений",
+    "cf_audit": "журнал аудита Cloudflare",
+    "published": "поиск опубликованного без присмотра",
+    "deploy_lag": "проверка «влито, но не выложено»",
+    "quiet_flush": "сводка отложенных сообщений",
+    "billing": "оплаты серверов",
+    "railway_trial": "напоминание о пробном периоде Railway",
+    "retention": "ночная очистка базы",
+    "db_backup": "ночная копия базы",
+    "downtime_note": "сообщение о том, сколько меня не было",
+    "morning_report": "утренняя сводка", "evening_report": "вечерняя сводка", "weekly_report": "недельный отчёт",
+}
 _job_fails: dict[str, int] = {}
 _job_told: set[str] = set()
 _listener_tasks: set[asyncio.Task] = set()

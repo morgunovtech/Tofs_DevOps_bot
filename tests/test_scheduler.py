@@ -1,8 +1,10 @@
 """Scheduler jobs run end-to-end against a local HTTP server and the test
 DB — the paths tests of pure functions cannot reach."""
 
+import ast
 import json
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -219,6 +221,38 @@ def test_setup_scheduler_registers_jobs(db):
             "alive", "outbox_flush", "card_pictures", "card_pictures_soon", "mail_checks", "mail_checks_soon",
             "security_checks", "security_checks_soon", "visitor_checks", "visitor_checks_soon"} <= ids
     scheduler.reschedule_all()   # works on a not-yet-started scheduler too
+
+
+async def test_every_scheduled_job_has_a_title(bot, db, cfg):
+    """A job that keeps failing, or could not be scheduled, is told to the
+    owner by its title; one without a title would be told by its id. The ids
+    are read off the file: every job() of setup_scheduler and every one-off
+    add_job() with a plain id (the «followup:…» and «catchup:…» ones are
+    built at run time and answer for another job or for the log)."""
+    tree = ast.parse(Path(scheduler.__file__).read_text(encoding="utf-8"))
+    ids, computed = set(), []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
+        if name == "job" and len(node.args) >= 3:
+            if isinstance(node.args[2], ast.Constant) and isinstance(node.args[2].value, str):
+                ids.add(node.args[2].value)
+            else:
+                computed.append(node.lineno)
+        if name == "add_job":
+            ids |= {kw.value.value for kw in node.keywords
+                    if kw.arg == "id" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str)}
+    assert computed == [] and len(ids) > 40
+    assert sorted(ids - set(scheduler._JOB_TITLES)) == []        # a job without a title
+    assert sorted(set(scheduler._JOB_TITLES) - ids) == []        # a title of a job that is gone
+    cfg(on_railway=True)
+    assert {j.id for j in scheduler.setup_scheduler().get_jobs()} <= set(scheduler._JOB_TITLES)
+    # A schedule that could not be set is named the same way after the start.
+    scheduler._failed_jobs[:] = ["visitor_checks", "deploy_lag"]
+    await scheduler.catch_up_after_restart()
+    assert bot.sent[0]["text"].startswith(
+        "⚠️ Не смог запустить по расписанию: скорость у посетителей, проверка «влито, но не выложено».")
 
 
 async def test_morning_digest_says_each_thing_once(bot, db, monkeypatch):

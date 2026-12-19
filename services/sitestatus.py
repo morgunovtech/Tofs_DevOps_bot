@@ -8,7 +8,8 @@ not, because an observation is an observation.
      "ssl": {"days_left", "issuer", "not_after", "error", "renewed_at", "at"},
      "domain": {"days_left", "expiration", "registrar", "unsupported", "error", "at"},
      "links": {"status", "broken", "pending", "total", "at"},
-     "seo": {"status", "critical", "improve", "problems": [{"code", "severity", "message"}],
+     "seo": {"status", "critical", "improve",
+             "problems": [{"code", "severity", "message", "own"}],   # own: the finding without the page's text, absent when there is none
              "pages", "no_js_chars", "at",
              "closed",                 # the day the owner closed the site from search on purpose, or None
              "hidden": [{"code", "severity", "message"}]},   # findings that choice makes moot (services.search_closed)

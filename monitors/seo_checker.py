@@ -33,7 +33,7 @@ import asyncio
 import json
 import logging
 import re
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import aiohttp
 from bs4 import BeautifulSoup
@@ -73,8 +73,24 @@ BLOCKED_CODES = {401, 403, 451}
 AI_REFUSED_CODES = BLOCKED_CODES | {402}
 
 
-def _p(code: str, severity: str, message: str) -> SeoProblem:
-    return SeoProblem(code, severity, message)
+def _p(code: str, severity: str, message: str, own: str | None = None) -> SeoProblem:
+    """A finding whose message quotes the page (an address, a host, a value):
+    `own` is the same finding without the quote, or nothing."""
+    return SeoProblem(code, severity, message, own)
+
+
+def _own(code: str, severity: str, message: str) -> SeoProblem:
+    """A finding every word of which is the bot's: fixed phrases, counts, the
+    names of crawlers from the lists above. Nothing in it was read off a page."""
+    return SeoProblem(code, severity, message, message)
+
+
+def _on(code: str, severity: str, sentence: str, pages: tuple[str, str], **values) -> SeoProblem:
+    """A finding about one page. `sentence` is the bot's, with «{page}» in it;
+    `pages` is the page as the owner reads it and as a program may (_labels).
+    `values` are counts and the bot's own words, never text off the page."""
+    seen, safe = pages
+    return SeoProblem(code, severity, sentence.format(page=seen, **values), sentence.format(page=safe, **values))
 
 
 def _page(path: str, limit: int = 60) -> str:
@@ -83,6 +99,30 @@ def _page(path: str, limit: int = 60) -> str:
         return t("главная")
     text = unquote(path)
     return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def _safe_page(path: str, limit: int = 120) -> str:
+    """The same page for a reader that is a program (SeoProblem.own): the path
+    percent-encoded, so a sentence a site wrote into an address arrives as an
+    address — no spaces, no line breaks, no quotes."""
+    if path in ("", "/"):
+        return t("главная")
+    out = ""
+    for char in unquote(path):                  # cut between characters, never inside an escape
+        piece = quote(char, safe="/", errors="replace")
+        if len(out) + len(piece) > limit:
+            break
+        out += piece
+    return out
+
+
+def _labels(path: str, home: bool) -> tuple[str, str]:
+    """(the page for the owner, the page for a program). A homepage that
+    answered with a redirect is still «главная», with where it led."""
+    if not home or path in ("", "/"):
+        return _page(path), _safe_page(path)
+    led = t("главная (→ {page})")
+    return led.format(page=_page(path)), led.format(page=_safe_page(path))
 
 
 def _key(url: str) -> tuple[str, str]:
@@ -117,9 +157,11 @@ VERIFY_TAGS = {"google-site-verification": "Google", "yandex-verification": "Я�
 _PLACEHOLDER = re.compile(r"your|code|x{3,}|paste|replace|insert|todo|example|[<>{}]|\.\.\.|…", re.I)
 
 
-def verification_problems(soup: BeautifulSoup, page: str) -> list[SeoProblem]:
+def verification_problems(soup: BeautifulSoup, page: str, safe: str | None = None) -> list[SeoProblem]:
     """A proof-of-ownership meta tag left as a template, or two different
-    codes of one search engine (one of them is a former owner's or stale)."""
+    codes of one search engine (one of them is a former owner's or stale).
+    `safe` is the page for a program (_safe_page); without it, and for the
+    template's value — the page's text — a finding has no `own`."""
     out = []
     for name, service in VERIFY_TAGS.items():
         values = [str(m.get("content") or "").strip() for m in _meta(soup, name)]
@@ -132,8 +174,10 @@ def verification_problems(soup: BeautifulSoup, page: str) -> list[SeoProblem]:
                           t("{page}: подтверждение {service} с заглушкой «{value}» — в {service} сайт не подтверждён").format(
                               page=page, service=t(service), value=fake[0][:30] or t("пусто"))))
         elif len(real) > 1:
-            out.append(_p("verify_conflict", "warning", t("{page}: {n} разных кода подтверждения {service}").format(
-                page=page, n=len(real), service=t(service))))
+            said = t("{page}: {n} разных кода подтверждения {service}")
+            words = {"n": len(real), "service": t(service)}
+            out.append(_p("verify_conflict", "warning", said.format(page=page, **words),
+                          said.format(page=safe, **words) if safe is not None else None))
     return out
 
 
@@ -233,11 +277,11 @@ def analyze_robots(text: str, base_url: str) -> tuple[list[SeoProblem], list[str
     path = urlparse(base_url.rstrip("/") + "/").path or "/"
     blocked = [bot for bot in SEARCH_BOTS if not robots_allows(groups, _GROUP_NAMES[bot], path)]
     if blocked:
-        problems.append(_p("robots_search", "critical",
+        problems.append(_own("robots_search", "critical",
                            t("robots.txt запрещает {items} — сайт закрыт от поиска").format(items=', '.join(blocked))))
     blocked_ai = [bot for bot in AI_BOTS if not robots_allows(groups, (bot.lower(),), path)]
     if blocked_ai:
-        problems.append(_p("robots_ai", "warning",
+        problems.append(_own("robots_ai", "warning",
                            t("robots.txt запрещает {items} — ИИ-ассистенты не видят сайт").format(items=', '.join(blocked_ai))))
     return problems, sitemaps
 
@@ -253,64 +297,75 @@ def analyze_page(html: str, page_url: str, headers: dict | None = None, *,
     problems: list[SeoProblem] = []
     path = urlparse(page_url).path or "/"
     home = path == "/" if is_home is None else is_home
-    page = _page(path) if not home or path == "/" else t("главная (→ {page})").format(page=_page(path))
+    pages = page, safe = _labels(path, home)
     headers = {k.lower(): v for k, v in (headers or {}).items()}
 
     # noindex on the homepage takes the site out of search (🔴); on an inner
     # page it is often deliberate (/privacy) — worth a look, not a 3 a.m. call.
     level = "critical" if home else "warning"
     if noindex_header(str(headers.get("x-robots-tag", "")).splitlines()):
-        problems.append(_p("noindex_header", level, t("{page}: сервер отдаёт X-Robots-Tag: noindex").format(page=page)))
+        problems.append(_on("noindex_header", level, t("{page}: сервер отдаёт X-Robots-Tag: noindex"), pages))
 
     soup = BeautifulSoup(html, "html.parser")
     if noindex_meta(soup):
-        problems.append(_p("noindex_meta", level, t("{page}: в коде стоит meta robots noindex").format(page=page)))
+        problems.append(_on("noindex_meta", level, t("{page}: в коде стоит meta robots noindex"), pages))
 
     title = soup.title.get_text(strip=True) if soup.title else ""
     if not title:
-        problems.append(_p("no_title", "warning", t("{page}: нет заголовка <title>").format(page=page)))
+        problems.append(_on("no_title", "warning", t("{page}: нет заголовка <title>"), pages))
     elif not 10 <= len(title) <= 70:
-        problems.append(_p("title_len", "warning", t("{page}: заголовок {n} {words} (лучше 10–70)").format(page=page, n=len(title), words=plural(len(title), 'символ', 'символа', 'символов'))))
+        problems.append(_on("title_len", "warning", t("{page}: заголовок {n} {words} (лучше 10–70)"), pages,
+                            n=len(title), words=plural(len(title), 'символ', 'символа', 'символов')))
 
     desc = _meta(soup, "description")
     desc_text = (desc[0].get("content") or "").strip() if desc else ""
     if not desc_text:
-        problems.append(_p("no_description", "warning", t("{page}: нет описания (meta description)").format(page=page)))
+        problems.append(_on("no_description", "warning", t("{page}: нет описания (meta description)"), pages))
     elif not 50 <= len(desc_text) <= 170:
-        problems.append(_p("desc_len", "warning", t("{page}: описание {n} {words} (лучше 50–170)").format(page=page, n=len(desc_text), words=plural(len(desc_text), 'символ', 'символа', 'символов'))))
+        problems.append(_on("desc_len", "warning", t("{page}: описание {n} {words} (лучше 50–170)"), pages,
+                            n=len(desc_text), words=plural(len(desc_text), 'символ', 'символа', 'символов')))
 
+    # The address in a canonical is the page's text: the owner reads it (cut
+    # to 60 characters, escaped where it is shown), a program gets the
+    # sentence without it.
     canonical = soup.find("link", attrs={"rel": "canonical"})
     if canonical:
         href = (canonical.get("href") or "").strip()
         try:
             canon_host = urlparse(href).hostname
         except ValueError:                  # «https://example.com]/» — a typo in the address
-            problems.append(_p("canonical_bad", "warning", t("{page}: canonical записан с ошибкой ({href})").format(page=page, href=href[:60])))
+            problems.append(_p("canonical_bad", "warning",
+                               t("{page}: canonical записан с ошибкой ({href})").format(page=page, href=href[:60]),
+                               t("{page}: canonical записан с ошибкой").format(page=safe)))
         else:
             if not href.startswith("https://"):
-                problems.append(_p("canonical_bad", "warning", t("{page}: canonical ведёт не на https ({href})").format(page=page, href=href[:60])))
+                problems.append(_p("canonical_bad", "warning",
+                                   t("{page}: canonical ведёт не на https ({href})").format(page=page, href=href[:60]),
+                                   t("{page}: canonical ведёт не на https").format(page=safe)))
             elif canon_host != urlparse(page_url).hostname:
                 problems.append(_p("canonical_bad", "warning",
-                                   t("{page}: canonical ведёт на другой сайт ({canon_host})").format(page=page, canon_host=canon_host)))
+                                   t("{page}: canonical ведёт на другой сайт ({canon_host})").format(
+                                       page=page, canon_host=str(canon_host or "")[:60]),
+                                   t("{page}: canonical ведёт на другой сайт").format(page=safe)))
 
     if not soup.find("h1"):
-        problems.append(_p("no_h1", "warning", t("{page}: нет главного заголовка h1").format(page=page)))
+        problems.append(_on("no_h1", "warning", t("{page}: нет главного заголовка h1"), pages))
 
     if home:
         if not soup.find("meta", attrs={"property": "og:title"}):
-            problems.append(_p("og_title", "warning", t("нет заголовка для превью в мессенджерах (og:title)")))
+            problems.append(_own("og_title", "warning", t("нет заголовка для превью в мессенджерах (og:title)")))
         if not soup.find("meta", attrs={"property": "og:image"}):
-            problems.append(_p("og_image", "warning", t("нет картинки для превью в мессенджерах (og:image)")))
+            problems.append(_own("og_image", "warning", t("нет картинки для превью в мессенджерах (og:image)")))
         html_tag = soup.find("html")
         if html_tag and not html_tag.get("lang"):
-            problems.append(_p("no_lang", "warning", t("не указан язык страницы (lang)")))
-        problems += verification_problems(soup, page)
+            problems.append(_own("no_lang", "warning", t("не указан язык страницы (lang)")))
+        problems += verification_problems(soup, page, safe)
 
     for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
         try:
             json.loads(script.string or "")
         except (ValueError, TypeError, RecursionError):
-            problems.append(_p("jsonld_invalid", "warning", t("{page}: разметка JSON-LD с ошибкой").format(page=page)))
+            problems.append(_on("jsonld_invalid", "warning", t("{page}: разметка JSON-LD с ошибкой"), pages))
             break
 
     for tag in soup(["script", "style", "noscript"]):
@@ -412,17 +467,20 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
                 logger.warning("seo: robots.txt of %s could not be parsed", base, exc_info=True)
                 robots_read = False
         elif status is not None and (status >= 500 or status == 429):
-            problems.append(_p("robots_http_error", "warning", t("robots.txt отвечает ошибкой HTTP {status}").format(status=status)))
+            problems.append(_own("robots_http_error", "warning", t("robots.txt отвечает ошибкой HTTP {status}").format(status=status)))
 
         # «missing» is the site's own answer (404, or an SPA shell at
         # /sitemap.xml); «not read» is not a finding. A map whose every
         # address is on another host is a map of the old domain.
         scan = await scan_sitemap(session, base)
         if scan.missing and not declared:
-            problems.append(_p("sitemap_missing", "warning", t("нет карты сайта (sitemap.xml)")))
+            problems.append(_own("sitemap_missing", "warning", t("нет карты сайта (sitemap.xml)")))
         if scan.foreign_hosts:
+            # The hosts are the sitemap's text: for the owner only, each cut short.
             problems.append(_p("sitemap_foreign", "warning",
-                               t("карта сайта ведёт на другой адрес: ") + ", ".join(scan.foreign_hosts[:2])))
+                               t("карта сайта ведёт на другой адрес: ")
+                               + ", ".join(str(h)[:60] for h in scan.foreign_hosts[:2]),
+                               t("карта сайта ведёт на адреса другого сайта")))
         home_key = _key(base + "/")
         sample = [base + "/"] + pick_sample(
             [p for p in scan.pages or [] if _key(p) != home_key], max(0, settings.seo_pages_sample() - 1))
@@ -453,7 +511,7 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
                 home_read = True
                 r.no_js_chars = text_len
                 if text_len < settings.seo_min_text_chars():
-                    problems.append(_p("no_js", "warning", (
+                    problems.append(_own("no_js", "warning", (
                         t("без JavaScript на главной всего {text_len} {words} текста").format(text_len=text_len, words=plural(text_len, 'символ', 'символа', 'символов')))))
 
         # The plain request above passed, so a refusal here is a block by
@@ -466,7 +524,7 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
                 blocked_bots.append(f"{bot} (HTTP {status})")
             await asyncio.sleep(0.3)
         if blocked_bots:
-            problems.append(_p("ai_blocked", "warning", t("обычный запрос сайт пропустил, а запрос с подписью ")
+            problems.append(_own("ai_blocked", "warning", t("обычный запрос сайт пропустил, а запрос с подписью ")
                                + ", ".join(blocked_bots) + t(" — нет")))
         # The project's technical address (x.pages.dev) serves the same site:
         # without noindex or a redirect it competes with the real address.
@@ -479,7 +537,7 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
         # The block by address is Cloudflare's setting: read it, not guessed.
         cf_ai = await cloudflare.ai_bots(host_of(url))
         if cf_ai == "block":
-            problems.append(_p("ai_cf_blocked", "warning",
+            problems.append(_own("ai_cf_blocked", "warning",
                                t("в Cloudflare включено «Block AI bots» — ИИ-ассистенты получают отказ")))
 
         status = await _status(session, f"{base}/__devopsbot-404-probe")
@@ -488,7 +546,7 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
             # application in the browser: its catch-all rule must stay, so
             # the steps differ (services.seo_fixes «soft404_spa»).
             spa = r.no_js_chars is not None and r.no_js_chars < settings.seo_min_text_chars()
-            problems.append(_p("soft404_spa" if spa else "soft404", "warning",
+            problems.append(_own("soft404_spa" if spa else "soft404", "warning",
                                t("несуществующий адрес ответил «всё хорошо» (HTTP 200)")))
 
         # A closed port 80 or an http:// that answers 4xx/5xx is not reported:
@@ -496,7 +554,8 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
         # is — the same verdict as the security check (http → http://www →
         # https is fine).
         if await plain_http_opens(session, url):
-            problems.append(_p("https_redirect", "warning", t("http:// открывает сайт без перевода на https://")))
+            # The words name the scheme the finding is about; nothing is fetched from them.
+            problems.append(_own("https_redirect", "warning", t("http:// открывает сайт без перевода на https://")))  # NOSONAR
 
     # Critical first: the screen, the incident line and the alert all lead
     # with what takes the site out of search.

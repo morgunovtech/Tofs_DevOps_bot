@@ -159,9 +159,17 @@ class SeoProblem:
     code: str          # key into services.seo_fixes — headline, cost, steps
     severity: str      # critical (the site drops out of search) | warning (act, not today)
     message: str       # the finding with its specifics (page, count), human words
+    # The same finding with nothing a page wrote in it: the bot's words, a
+    # count, the page's path percent-encoded. This, never `message`, is what
+    # leaves the bot for a program that reads it as text (services.claude_fix).
+    # None — there is no such form of this finding, and nothing is sent.
+    own: str | None = None
 
     def as_dict(self) -> dict:
-        return {"code": self.code, "severity": self.severity, "message": self.message}
+        d = {"code": self.code, "severity": self.severity, "message": self.message}
+        if self.own is not None:
+            d["own"] = self.own
+        return d
 
 
 @dataclass

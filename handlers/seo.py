@@ -414,7 +414,12 @@ async def cb_claude_fix(call: CallbackQuery):
     await ack(call, t("Запускаю…"))
     snap = await sitestatus.get(site["id"])
     code = parts[2]
-    found = [p.get("message", "") for p in ((snap.get("seo") or {}).get("problems") or []) if p.get("code") == code]
+    # Only the finding in the bot's own words leaves for the workflow (`own`,
+    # monitors.base.SeoProblem): `message` may quote the page — a canonical, a
+    # host of the sitemap — and a program would read that as part of its task.
+    # A finding stored before `own` existed sends nothing until the next audit.
+    found = [p["own"] for p in ((snap.get("seo") or {}).get("problems") or [])
+             if p.get("code") == code and isinstance(p.get("own"), str) and p["own"]]
     answer = await claude_fix.start(site["id"], site["url"], code, found, snap.get("hosting"))
     if call.message is not None:
         await call.message.answer(answer)
@@ -453,8 +458,8 @@ async def apply_choice(site_id: int, on_purpose: bool) -> None:
     if not kept:
         await resolve_incident(site_id, "seo")
     else:
-        problems = [SeoProblem(p.get("code") or "?", p.get("severity") or "warning", p.get("message") or "")
-                    for p in kept]
+        problems = [SeoProblem(p.get("code") or "?", p.get("severity") or "warning", p.get("message") or "",
+                               p.get("own")) for p in kept]
         await save_incident(site_id, "seo", incident_message(problems),
                             severity="critical" if critical else "warning")
 

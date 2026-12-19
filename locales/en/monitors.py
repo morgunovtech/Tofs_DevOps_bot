@@ -159,6 +159,10 @@ STRINGS: dict[str, str] = {
     "{page}: canonical записан с ошибкой ({href})": "{page}: canonical is malformed ({href})",
     "{page}: canonical ведёт не на https ({href})": "{page}: canonical does not point to https ({href})",
     "{page}: canonical ведёт на другой сайт ({canon_host})": "{page}: canonical points to another site ({canon_host})",
+    # The same three without the page's text — what «🤖 Починить с Claude» sends (SeoProblem.own).
+    "{page}: canonical записан с ошибкой": "{page}: canonical is malformed",
+    "{page}: canonical ведёт не на https": "{page}: canonical does not point to https",
+    "{page}: canonical ведёт на другой сайт": "{page}: canonical points to another site",
     "{page}: нет главного заголовка h1": "{page}: no main heading h1",
     "нет заголовка для превью в мессенджерах (og:title)": "no title for the preview in messengers (og:title)",
     "нет картинки для превью в мессенджерах (og:image)": "no picture for the preview in messengers (og:image)",
@@ -167,6 +171,7 @@ STRINGS: dict[str, str] = {
     "robots.txt отвечает ошибкой HTTP {status}": "robots.txt answers with HTTP {status}",
     "нет карты сайта (sitemap.xml)": "no sitemap (sitemap.xml)",
     "карта сайта ведёт на другой адрес: ": "the sitemap points to another address: ",
+    "карта сайта ведёт на адреса другого сайта": "the sitemap points to addresses of another site",
     "без JavaScript на главной всего {text_len} {words} текста": "only {text_len} {words} of text on the homepage without JavaScript",
     "обычный запрос сайт пропустил, а запрос с подписью ": "an ordinary request got through, but one signed as ",
     " — нет": " did not",
