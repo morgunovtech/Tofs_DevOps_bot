@@ -515,9 +515,9 @@ frozenlist==1.8.0 \
     # via
     #   aiohttp
     #   aiosignal
-idna==3.21 \
-    --hash=sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb \
-    --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+idna==3.22 \
+    --hash=sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
     # via
     #   -r requirements.in
     #   yarl
@@ -525,9 +525,9 @@ magic-filter==1.0.12 \
     --hash=sha256:4751d0b579a5045d1dc250625c4c508c18c3def5ea6afaf3957cb4530d03f7f9 \
     --hash=sha256:e5929e544f310c2b1f154318db8c5cdf544dd658efa998172acd2e4ba0f6c6a6
     # via aiogram
-morgunov-botkit==0.2.0 \
-    --hash=sha256:136c497d3975dd12bb230236b3363c72acc3688ad690e7592a0b82d071bb8c9d \
-    --hash=sha256:b7c15129c64d1eb11a32fef6ae93ed18ef77dc5b79bb2b111356363d08de33b6
+morgunov-botkit==0.3.0 \
+    --hash=sha256:05017ccb4e292df9dfc09b2124497adb18a4c7c02b56ff6e85eac9058d3f37f4 \
+    --hash=sha256:8a4ad253e1e0d3a60791ddd1b815916b6f29910fa9f6042637ecf47057f92d92
     # via -r requirements.in
 multidict==7.2.1 \
     --hash=sha256:02009b402129a73e1f3da68f48eb999afbacd29f25aef0d5052b84ff5c2786a2 \
