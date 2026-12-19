@@ -554,7 +554,8 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
         # is — the same verdict as the security check (http → http://www →
         # https is fine).
         if await plain_http_opens(session, url):
-            problems.append(_own("https_redirect", "warning", t("http:// открывает сайт без перевода на https://")))
+            # The words name the scheme the finding is about; nothing is fetched from them.
+            problems.append(_own("https_redirect", "warning", t("http:// открывает сайт без перевода на https://")))  # NOSONAR
 
     # Critical first: the screen, the incident line and the alert all lead
     # with what takes the site out of search.
