@@ -24,6 +24,7 @@ Pull requests, Commit statuses, optionally Dependabot alerts (docs/SETUP.md).
 
 import json
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import aiohttp
@@ -31,6 +32,7 @@ import aiohttp
 from db.database import get_state, set_state
 from services import integrations, updates
 from services.integrations import Probe
+from utils.clock import parse_until
 from utils.i18n import plural, t
 from utils.text import err_text, esc, esc_attr
 from utils.urls import host_of
@@ -57,6 +59,7 @@ pullRequests(states: OPEN, first: 50) {
 refs(refPrefix: "refs/heads/", first: 100) { totalCount nodes { name } }
 """
 _ALERT_FIELDS = "nameWithOwner vulnerabilityAlerts(states: OPEN, first: 1) { totalCount }"
+TOKEN_END = "github-authentication-token-expiration"
 _VIEWER = "query { viewer { login } }"
 
 
@@ -81,11 +84,22 @@ def _query(fields: str, owner: str) -> str:
             f"{{ pageInfo {{ hasNextPage endCursor }} nodes {{ {fields} }} }} }} }}")
 
 
+async def _note_token_end(raw: str | None, token: str):
+    """«2027-01-17 09:30:00 UTC» (or «… +0300») that GitHub names with every
+    answer to a token that ends; no header — it never does."""
+    try:
+        await integrations.set_token_end("github", parse_until(raw.replace(" UTC", "+00:00").replace(" +", "+")
+                                                               .replace(" -", "-")) if raw else None, token)
+    except (ValueError, sqlite3.OperationalError) as e:    # a side note of the call: never its failure
+        logger.warning("GitHub token end not noted: %s", type(e).__name__)
+
+
 async def _graphql(session: aiohttp.ClientSession, query: str, variables: dict | None = None,
                    token: str | None = None) -> dict:
     """data of a GraphQL answer (possibly partial: a field the token may not
     read comes back null). Raises GitHubError when there is no data at all."""
-    headers = {"Authorization": f"bearer {token or integrations.github_token()}",
+    asked = token or integrations.github_token()
+    headers = {"Authorization": f"bearer {asked}",
                "User-Agent": "TofsDevOps", "Accept": "application/json"}
     try:
         async with session.post(GRAPHQL, json={"query": query, "variables": variables or {}},
@@ -94,6 +108,8 @@ async def _graphql(session: aiohttp.ClientSession, query: str, variables: dict |
                 raise GitHubError(t("токен не принят: истёк, отозван или скопирован не целиком"), refused=True)
             if resp.status == 403:
                 raise GitHubError(t("GitHub отказал в доступе или лимит запросов исчерпан"))
+            if token is None and resp.status == 200:
+                await _note_token_end(resp.headers.get(TOKEN_END), asked)
             if resp.status != 200:
                 raise GitHubError(t("GitHub ответил ошибкой {status}").format(status=resp.status))
             body = await resp.json(content_type=None)

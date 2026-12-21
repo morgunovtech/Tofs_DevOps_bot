@@ -49,7 +49,7 @@ class Server(NamedTuple):
     count: list[str] = []    # what the headline counts for it: report_problems and failing checks
 
 
-def _in_touch(job: Job) -> bool:
+def in_touch(job: Job) -> bool:
     return job.icon == "✅" or job.reporting
 
 
@@ -60,7 +60,7 @@ def report_line(r: Report) -> tuple[str, str, list[Item]]:
     under it. A job out of touch is its own words («молчит 3 ч»); one in
     touch by its report alone, with no 🔴 in it, says the work stopped
     finishing, its lines under it."""
-    if not _in_touch(r.job):
+    if not in_touch(r.job):
         return r.job.icon, r.job.state, []
     bad = [i for i in r.items if i[0] != "✅"]
     red = next((i for i in bad if i[0] == "🔴"), None)
@@ -79,7 +79,7 @@ def report_problems(r: Report) -> list[str]:
     is not ✅, and the job itself when it is out of touch or its work stopped
     finishing — a 🔴 line already says why the mark is missing."""
     own = [r.job.icon] if r.job.icon in PROBLEM_ICONS and r.job.icon != "🔴" else []
-    lines = [i for i, _, _ in r.items if i in PROBLEM_ICONS] if _in_touch(r.job) else []
+    lines = [i for i, _, _ in r.items if i in PROBLEM_ICONS] if in_touch(r.job) else []
     return own + lines
 
 

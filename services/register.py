@@ -18,6 +18,15 @@ address is set and by «🔄 Прочитать снова».
     remind = true                 # default true
     note = "…"                    # optional, shown on the card
 
+The same file may name dates that are not payments — a token or a key no
+service will tell the bot about (services.deadlines reminds of them):
+
+    [[deadline]]
+    name = "Example token"        # required, unique, up to 40 characters
+    until = 2027-12-20            # a TOML date; required
+    todo = "issue a new one"      # what renews it, up to 200; optional
+    url = "https://…"             # https only; optional
+
 An entry with remind = true is an ordinary service of services.billing
 («billing:<n>», source «file»): the ladder, «✅ Оплачено», the tied checks
 and the renewal work as for a typed one. Entries are matched by name:
@@ -73,6 +82,7 @@ STATE = "billing_file"
 MAX_BYTES = 256 * 1024
 MAX_SILENT = 30              # entries without reminders the screen has room for
 MAX_NOTE = 200
+MAX_DEADLINES = 30
 SKIPPED_KEPT = 20            # skipped entries remembered by name; the count is kept whole
 SKIPPED_SHOWN = 5
 PERIODS = {"month": 1, "quarter": 3, "half-year": 6, "year": 12}
@@ -103,6 +113,7 @@ class Entry:
 @dataclass
 class Parsed:
     entries: list[Entry] = field(default_factory=list)
+    deadlines: list[dict] = field(default_factory=list)       # {name, until, todo, url} — services.deadlines
     skipped: list[list[str]] = field(default_factory=list)    # [name, reason]
     named: set[str] = field(default_factory=set)              # keys of the skipped entries that have a name
 
@@ -251,6 +262,31 @@ def _entry(item: dict, now: date) -> Entry | str:
                  note=" ".join(note.split())[:MAX_NOTE] or None if note else None)
 
 
+def _deadlines(items, found: Parsed):
+    """[[deadline]] of the file: into found.deadlines, what breaks a rule — into found.skipped."""
+    if items is None:
+        return
+    if not isinstance(items, list):         # [deadline]: one table, a slip of a bracket — named, not lost
+        found.skipped.append(["deadline", "brackets"])
+        return
+    seen = set()
+    for number, item in enumerate(items, 1):
+        item = item if isinstance(item, dict) else {}
+        name = " ".join(item["name"].split()) if isinstance(item.get("name"), str) else ""
+        until, todo, url = _date(item.get("until")), item.get("todo", ""), item.get("url")
+        reason = ("noname" if not name else "longname" if len(name) > billing.MAX_NAME else
+                  "dup" if _key(name) in seen else "nountil" if until is None else
+                  "todo" if not isinstance(todo, str) else
+                  "url" if url is not None and (not isinstance(url, str) or billing.valid_panel(url) is None) else
+                  "manydeadlines" if len(found.deadlines) >= MAX_DEADLINES else None)
+        if reason:
+            found.skipped.append([name[:billing.MAX_NAME] or f"deadline #{number}", reason])
+            continue
+        seen.add(_key(name))
+        found.deadlines.append({"name": name, "until": until.isoformat(), "todo": " ".join(todo.split())[:MAX_NOTE],
+                                "url": billing.valid_panel(url) if url else None})
+
+
 def parse(text: str, now: date | None = None) -> Parsed:
     """The entries of the file and what was skipped. Raises Unreadable when
     the text is not TOML or has no [[subscription]] at all — a wrong file
@@ -288,14 +324,15 @@ def parse(text: str, now: date | None = None) -> Parsed:
             continue
         entry.name = name
         found.entries.append(entry)
+    _deadlines(data.get("deadline"), found)
     return found
 
 
 # ── The copy of the file and the services ────────────────────────────────────
 
 async def cache() -> dict:
-    """What the last reads left: addr, read_at, reminded, silent, skipped,
-    skipped_n, fail {kind, line, since}. {} before the first read."""
+    """What the last reads left: addr, read_at, reminded, silent, deadlines,
+    skipped, skipped_n, fail {kind, line, since}. {} before the first read."""
     try:
         data = json.loads(await get_state(STATE) or "{}")
     except ValueError:
@@ -385,7 +422,7 @@ async def sync(now: date | None = None) -> dict | None:
         silent = [{"name": e.name, "amount": e.amount, "months": e.months,
                    "next": e.next.isoformat() if e.next else None} for e in parsed.entries if not e.remind]
         state = {"addr": addr, "read_at": _now(), "reminded": sum(1 for s in await billing.services() if s.source),
-                 "silent": silent, "skipped": skipped[:SKIPPED_KEPT], "skipped_n": len(skipped), "fail": None}
+                 "silent": silent, "deadlines": parsed.deadlines, "skipped": skipped[:SKIPPED_KEPT], "skipped_n": len(skipped), "fail": None}
         await set_state(STATE, json.dumps(state, ensure_ascii=False))
         logger.info("Payments file read: %s with reminders, %s without, %s skipped",
                     state["reminded"], len(silent), len(skipped))
@@ -446,6 +483,11 @@ SKIPS = {
     "note": "note — не текст в кавычках",
     "nodate": "нет даты next_charge",
     "many": "с напоминанием уже {services} — больше не веду",
+    "brackets": "нужны двойные скобки: [[deadline]]",
+    "nountil": "until — нет даты",
+    "todo": "todo — не текст в кавычках",
+    "url": "url — не адрес https://",
+    "manydeadlines": "сроков уже {deadlines} — больше не веду",
     "manysilent": "без напоминаний уже {silent} — больше не показываю",
 }
 
@@ -473,7 +515,8 @@ def fail_line(state: dict) -> str | None:
 
 def skip_words(reason: str) -> str:
     return t(SKIPS.get(reason) or SKIPS["noname"]).format(name=billing.MAX_NAME, amount=billing.MAX_AMOUNT,
-                                                  services=billing.MAX_SERVICES, silent=MAX_SILENT)
+                                                  services=billing.MAX_SERVICES, silent=MAX_SILENT,
+                                                  deadlines=MAX_DEADLINES)
 
 
 def skipped_line(state: dict) -> str | None:

@@ -299,6 +299,7 @@ STRINGS: dict[str, str] = {
     "«{job}» на связи, но пока в его отчёте 🔴, он не говорит, что всё в порядке — нужно сделать то, о чём строка.":
         "«{job}» is in touch, but while its report has a 🔴 it does not say all is well — the line says what to do.",
     "Ещё в отчёте:": "Also in the report:",
+    "В её отчёте:": "Its report says:",
     "Починишь — следующий отчёт придёт без 🔴, и я напишу.": "Fix it — the next report comes without the 🔴, and I write.",
     "📋 Отчёт {name}": "📋 {name} report",
     "🟠 «{job}» {state}, а должна завершаться {rhythm}.": "🟠 «{job}» {state}, though it should finish {rhythm}.",
@@ -466,6 +467,7 @@ STRINGS: dict[str, str] = {
     "поиск опубликованного без присмотра": "the search for what is published but unwatched",
     "проверка «влито, но не выложено»": "the «merged but not deployed» check",
     "сводка отложенных сообщений": "the digest of deferred messages", "оплаты серверов": "the server payments",
+    "напоминания о сроках": "the reminders about deadlines",
     "напоминание о пробном периоде Railway": "the reminder about Railway's trial",
     "сообщение о том, сколько меня не было": "the note about how long I was away", "вечерняя сводка": "the evening digest",
     "прошлый запуск ещё не закончился": "the previous run has not finished yet",

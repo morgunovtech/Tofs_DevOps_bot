@@ -18,6 +18,7 @@ import aiohttp
 
 from db.database import get_heartbeats, get_state, set_state
 from services import health, humanize, integrations, settings
+from utils.clock import parse_until
 from utils.i18n import fmt_duration, t
 from utils.text import esc, parse_iso_utc, parse_sqlite_utc
 
@@ -201,7 +202,9 @@ def digest_line(job: Job) -> tuple[str, bool]:
 #   {"title": "📣 Соцсети",                       ≤ 40 chars
 #    "items": [{"name": "Telegram-канал",         ≤ 16 items, name ≤ 40
 #               "level": "ok",                    ok | warning | critical | unknown
-#               "text": "12 340, +18 за сутки"}], ≤ 120
+#               "text": "12 340, +18 за сутки",   ≤ 120
+#               "until": "2027-01-17",            optional: the day it ends (ISO date or date-time) and
+#               "todo": "claude auth login"}],    what renews it, ≤ 120 — services.deadlines reminds
 #    "open_url": "https://t.me/some_bot",         optional, https
 #    "kind": "server",                            optional: the block is a server
 #    "host": "203.0.113.7",                       optional: one line with the tcp/ping checks of this host
@@ -235,7 +238,8 @@ def parse_status(data) -> dict:
             raise StatusError(f"items[{i}].level: one of {', '.join(STATUS_ICONS)}")
         if not isinstance(text, str):
             raise StatusError(f"items[{i}].text: a string is required")
-        out_items.append({"name": name.strip()[:40], "level": level, "text": text.strip()[:120]})
+        out_items.append({"name": name.strip()[:40], "level": level, "text": text.strip()[:120],
+                          **_deadline(item, i)})
     title = data.get("title")
     open_url = data.get("open_url")
     if open_url is not None and not _https_link(open_url):
@@ -245,6 +249,20 @@ def parse_status(data) -> dict:
             "items": out_items, "open_url": open_url,
             "server": data.get("kind") == "server" or bool(host),
             "host": host.strip().lower()[:100] if isinstance(host, str) and host.strip() else None}
+
+
+def _deadline(item: dict, i: int) -> dict:
+    """«until» and «todo» of a line, when it has them."""
+    until, todo = item.get("until"), item.get("todo")
+    if until is None:
+        return {}
+    try:
+        day = parse_until(until)
+    except (TypeError, ValueError, OverflowError):
+        raise StatusError(f"items[{i}].until: an ISO date") from None
+    if todo is not None and not isinstance(todo, str):
+        raise StatusError(f"items[{i}].todo: a string is required")
+    return {"until": day.isoformat(), **({"todo": todo.strip()[:120]} if todo and todo.strip() else {})}
 
 
 def _https_link(value) -> bool:

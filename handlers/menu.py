@@ -25,7 +25,17 @@ from handlers.common import ack, render
 from handlers.mail import mail_brief
 from monitors import domain_checker, ssl_checker
 from monitors.mail_checker import MAIL_CHECKS, carriers
-from services import billing, heartbeats, humanize, maintenance, notifier, settings, sitestatus, updates
+from services import (
+    billing,
+    deadlines,
+    heartbeats,
+    humanize,
+    maintenance,
+    notifier,
+    settings,
+    sitestatus,
+    updates,
+)
 from services import servers as servers_mod
 from services.heartbeats import Job, Watchdog, job_states
 from utils.clock import stamp, to_local, utcnow
@@ -270,13 +280,16 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     sites = await get_all_sites()
     jobs, watchdog = await job_states(), await heartbeats.watchdog()
     if not sites and not jobs:
+        ends, _ = await deadlines.main_block(billing.today())
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=t("➕ Добавить первый сайт"), callback_data="site_add")],
+            *([[InlineKeyboardButton(text=t("📅 Сроки"), callback_data="blk:ends")]] if ends else []),
             [InlineKeyboardButton(text=t("⚙️ Настройки"), callback_data="menu_settings")]])
         return (t("👋 Пока ни за чем не слежу. Добавь первый сайт — и я начну проверять его каждые "
                   "{minutes} мин и напишу, только если что-то сломается. Там же "
                   "можно добавить бота или задачу по расписанию: скажу, если замолчит.")
-                .format(minutes=settings.check_interval_minutes()), kb)
+                .format(minutes=settings.check_interval_minutes())
+                + ("\n".join(["\n", t("<b>Сроки</b>"), *ends]) if ends else ""), kb)
 
     incidents = await get_active_incidents()
     # Problems first (a stable sort: within a level the sites keep their
@@ -292,6 +305,8 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     server_jobs = {r.job.name for r in reported if r.server}
     others = {r.job.name: r for r in reported if not r.server}
     bills = await billing_lines()
+    ends, ends_soon = await deadlines.main_block(
+        billing.today(), {r.job.name for r in reported if servers_mod.in_touch(r.job)})
     systems = await system_lines(watchdog)
 
     lines: list[str] = []
@@ -309,6 +324,8 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
         lines += ["", t("<b>Почта</b>"), *(f"{icon} {esc(domain)} · {esc(words)}" for icon, domain, words in mail)]
     lines += ["", t("<b>Оплаты</b>"), *(line for _, line in bills)] if bills else \
              ["", t("<b>Оплаты</b>"), t("Пока не заведены — кнопка «💳 Оплаты»: напомню за неделю до списания.")]
+    if ends:
+        lines += ["", t("<b>Сроки</b>"), *ends]
     lines += ["", t("<b>Боты и задачи</b>")]
     for j in jobs:
         if j.name in others:
@@ -323,7 +340,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     problems = [icon for _, icon, _, _ in states if icon in PROBLEM_ICONS]
     problems += [icon for s in srv if s.icon in PROBLEM_ICONS for icon in (s.count or [s.icon])]
     problems += [icon for icon, _, _ in mail if icon in PROBLEM_ICONS]
-    problems += [icon for icon, _ in bills if icon in PROBLEM_ICONS]
+    problems += [icon for icon, _ in bills if icon in PROBLEM_ICONS] + ends_soon
     for r in others.values():
         problems += servers_mod.report_problems(r)
     problems += [j.icon for j in jobs if j.icon in PROBLEM_ICONS and j.name not in others and j.name not in server_jobs]
@@ -361,6 +378,8 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
                for name, r in others.items() if len(f"blk:seen:{name}".encode()) <= 64]
     blocks.append(InlineKeyboardButton(text=t("🤖 Боты и задачи"), callback_data="blk:bots"))
     blocks.append(InlineKeyboardButton(text=t("💳 Оплаты"), callback_data="bill:list"))
+    if ends:
+        blocks.append(InlineKeyboardButton(text=t("📅 Сроки"), callback_data="blk:ends"))
     rows += [blocks[i:i + 3] for i in range(0, len(blocks), 3)]
     # Silence is one tap from the main screen: a pause when the owner is
     # about to work on something, and the way out of it while it lasts.
