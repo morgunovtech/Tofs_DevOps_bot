@@ -637,11 +637,14 @@ STRINGS: dict[str, str] = {
     "note — не текст в кавычках": "note is not text in quotes",
     "нет даты next_charge": "no next_charge date",
     "с напоминанием уже {services} — больше не веду": "{services} entries with reminders already — I keep no more",
+    "нужны двойные скобки: [[deadline]]": "it needs double brackets: [[deadline]]",
     "until — нет даты": "until — no date",
     "todo — не текст в кавычках": "todo — not text in quotes",
     "url — не адрес https://": "url — not an https:// address",
     "сроков уже {deadlines} — больше не веду": "{deadlines} deadlines already — I keep no more",
     # ── services/deadlines.py ────────────────────────────────────────────────
+    "⚠️ {name} — Cloudflare не сказал, когда он закончится. Посмотри сам в списке токенов.":
+        "⚠️ {name} — Cloudflare did not say when it ends. Look in your list of tokens.",
     "Токен GitHub этого бота": "This bot's GitHub token",
     "выпусти новый на GitHub и вставь его: «⚙️ Настройки → 🔌 Подключения → 🐙 GitHub»":
         "issue a new one on GitHub and paste it: «⚙️ Settings → 🔌 Connections → 🐙 GitHub»",

@@ -15,6 +15,7 @@ takes: there is no «done» button to forget."""
 
 import json
 import logging
+from collections import Counter
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
@@ -37,6 +38,7 @@ SOON = STEPS[-1]
 _SAID = "deadlines_said"        # {key: [the step already said, the day the date was last seen]}
 FORGET_DAYS = 60                # a date gone from its source: what was said about it is kept this long
 _CF_ASKED = "deadlines_cf"      # the day Cloudflare was last asked about its token
+_REFUSED = " refused"           # …after that day: it would not say when the token ends
 _TIMEOUT = aiohttp.ClientTimeout(total=20)
 # token: (what it is, what to do about it)
 TOKENS = {
@@ -65,10 +67,13 @@ async def _from_reports() -> list[Deadline]:
     for job in settings.heartbeat_jobs():
         status = await heartbeats.job_status(job) or {}
         title = servers.plain_title(status.get("title") or job).split(" · ")[0]
+        names = Counter()       # two lines of a report may share a name: each keeps its own steps
         for item in status.get("items", []):
             if until := _day(item.get("until")):
-                out.append(Deadline(f"report:{job}:{item['name']}", f"{title} · {item['name']}", until,
+                name = item["name"]
+                out.append(Deadline(f"report:{job}:{names[name]}:{name}", f"{title} · {name}", until,
                                     item.get("todo") or ""))
+                names[name] += 1
     return out
 
 
@@ -149,23 +154,43 @@ async def page_lines(now: date) -> list[str]:
         lines.append(f"{icon(d, now)} {esc(d.name)} — {day_words(d.until, year=True)}")
         if d.todo and d.days(now) <= SOON:
             lines.append("   ↳ " + t("Что сделать: {todo}.").format(todo=esc(d.todo.rstrip("."))))
+    if await _cloudflare_silent():
+        lines.append(t("⚠️ {name} — Cloudflare не сказал, когда он закончится. Посмотри сам в списке токенов.").format(
+            name=t(TOKENS["cloudflare"][0])))
     return lines
 
 
 # ── The scheduled run ────────────────────────────────────────────────────────
 
+async def _cloudflare_silent() -> bool:
+    return bool(integrations.cf_api_token()) and (await get_state(_CF_ASKED) or "").endswith(_REFUSED) \
+        and not await integrations.token_end("cloudflare")
+
+
+async def _verify_token(session: aiohttp.ClientSession) -> object:
+    """A token of the owner's profile answers at /user, one issued by an account — only at its account."""
+    try:
+        return (await cloudflare.get(session, "/user/tokens/verify", "zone"))[0]
+    except cloudflare.CloudflareError as e:
+        if not e.refused or not cloudflare.configured():
+            raise
+    account = await cloudflare.account_id(session)
+    return (await cloudflare.get(session, f"/accounts/{account}/tokens/verify", "zone"))[0]
+
+
 async def _ask_cloudflare(now: date):
     """Once a day: when the bot's Cloudflare token ends. A token that never
-    ends has no date; a refusal leaves the last answer — whether the token
-    works at all is services.integrations' to say."""
-    if not integrations.cf_api_token() or await get_state(_CF_ASKED) == now.isoformat():
+    ends has no date; a refusal leaves the last answer, and with none the
+    page says the end is not known. Whether the token works at all is
+    services.integrations' to say."""
+    if not integrations.cf_api_token() or (await get_state(_CF_ASKED) or "").startswith(now.isoformat()):
         return
     try:
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
-            result, _ = await cloudflare.get(session, "/user/tokens/verify", "zone")
+            result = await _verify_token(session)
     except cloudflare.CloudflareError as e:
-        if e.refused:       # an account's own token cannot ask this: not again today
-            await set_state(_CF_ASKED, now.isoformat())
+        if e.refused:       # not again today
+            await set_state(_CF_ASKED, now.isoformat() + _REFUSED)
         return
     ends = cloudflare.parse_time(result.get("expires_on")) if isinstance(result, dict) else None
     await integrations.set_token_end("cloudflare", to_local(ends).date() if ends else None)

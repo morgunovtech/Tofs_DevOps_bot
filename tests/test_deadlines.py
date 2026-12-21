@@ -1,7 +1,7 @@
 """📅 Deadlines: the three sources of a date, the ladder said once per step
 and for everything of the day in one message, what is renewed, a message
-that did not go, the screens, English, and the names staying out of the
-Sunday copy."""
+that did not go, the screens, English, and what was said staying out of
+the Sunday copy."""
 
 import json
 import re
@@ -154,6 +154,14 @@ async def test_a_machine_that_went_silent_does_not_silence_its_dates(bot, db):
     assert "Claude" in bot.sent[-1]["text"]
 
 
+@pytest.mark.parametrize("later", ["2027-01-17", "2027-07-01"])
+async def test_two_lines_of_one_name_keep_their_own_steps(bot, db, later):
+    await report(item("2027-01-05", name="Token"), item(later, name="Token"))
+    for hour in (12, 13, 14):
+        await deadlines.run(at(NOW, hour))
+    assert len(bot.sent) == 1 and len(await deadlines.known()) == 2
+
+
 async def test_a_date_missing_from_one_report_is_not_said_again(bot, db):
     await report(item("2027-01-05"))
     await deadlines.run(at(NOW))
@@ -233,9 +241,19 @@ def test_too_many_deadlines_of_the_file_are_named():
     assert len(found.deadlines) == register.MAX_DEADLINES and found.skipped == [["D30", "manydeadlines"]]
 
 
-@pytest.mark.parametrize("value", ['deadline = "x"', "deadline = [1, 2]"])
-def test_a_deadline_that_is_no_table_breaks_nothing(value):
-    assert register.parse(value + FILE, NOW).deadlines == []
+@pytest.mark.parametrize(("value", "skipped"), [
+    ('deadline = "x"', [["deadline", "brackets"]]),
+    ("deadline = [1, 2]", [["deadline #1", "noname"], ["deadline #2", "noname"]]),
+])
+def test_a_deadline_that_is_no_table_breaks_nothing_and_is_named(value, skipped):
+    found = register.parse(value + FILE, NOW)
+    assert found.deadlines == [] and found.skipped == skipped
+
+
+def test_single_brackets_are_named_not_lost():
+    found = register.parse(FILE + '[deadline]\nname = "Mirror token"\nuntil = 2027-01-10\n', NOW)
+    assert found.deadlines == [] and found.skipped == [["deadline", "brackets"]]
+    assert "[[deadline]]" in register.skip_words("brackets")
 
 
 async def test_a_deadline_of_the_file_is_reminded_with_its_link(bot, db, monkeypatch):
@@ -314,6 +332,39 @@ async def test_cloudflare_is_asked_once_a_day_about_its_token(bot, db, monkeypat
         assert len(asked) == times
 
 
+async def test_a_token_of_an_account_is_asked_about_at_its_account(bot, db, monkeypatch):
+    asked, account_answers = [], True
+
+    async def get(session, path, need, **params):
+        asked.append(path)
+        if path.startswith("/user") or not account_answers and "/tokens/" in path:
+            raise cloudflare.CloudflareError("no", refused=True)
+        if path.startswith("/zones/"):
+            return {"name": "example.com", "account": {"id": "acc1"}}, {}
+        return {"status": "active", "expires_on": "2027-01-10T12:00:00Z"}, {}
+    monkeypatch.setattr(cloudflare, "get", get)
+    cloudflare.forget()
+    await integrations.set_value("cf_api_token", "x" * 40)
+    # No Zone ID, no account: the page says the end is not known.
+    await deadlines.run(at(NOW))
+    assert asked == ["/user/tokens/verify"] and await deadlines.known() == []
+    [line] = await deadlines.page_lines(NOW)
+    assert line.startswith("⚠️") and "Cloudflare" in line
+    await integrations.set_value("cf_zone_id", "a" * 32)
+    await set_state("deadlines_cf", None)
+    await deadlines.run(at(NOW, 13))
+    assert asked[-1] == "/accounts/acc1/tokens/verify"
+    line = (await deadlines.page_lines(NOW))[0]
+    assert "10 янв" in line and not any("⚠️" in x for x in await deadlines.page_lines(NOW))
+    # Refused there too: the last answer stays; with none — said again.
+    account_answers = False
+    await deadlines.run(at(NOW + timedelta(days=1)))
+    assert await integrations.token_end("cloudflare") == "2027-01-10"
+    await integrations.set_value("cf_api_token", "y" * 40)
+    await deadlines.run(at(NOW + timedelta(days=1), 13))
+    assert "⚠️" in (await deadlines.page_lines(NOW))[0]
+
+
 async def test_a_switched_off_connection_has_no_deadline(db):
     await integrations.set_value("github_token", "ghp_" + "x" * 20)
     await integrations.set_token_end("github", date(2027, 1, 10))
@@ -373,7 +424,7 @@ async def test_english(bot, db, english):
     assert not [t for t in texts if re.search("[А-Яа-яЁё]", t)]
 
 
-async def test_the_names_stay_out_of_the_sunday_copy(bot, db, tmp_path):
+async def test_what_was_said_stays_out_of_the_sunday_copy(bot, db, tmp_path):
     await report(item("2027-01-05"))
     await deadlines.run(at(NOW))
     copy = tmp_path / "copy.db"

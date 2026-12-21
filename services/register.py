@@ -264,8 +264,13 @@ def _entry(item: dict, now: date) -> Entry | str:
 
 def _deadlines(items, found: Parsed):
     """[[deadline]] of the file: into found.deadlines, what breaks a rule — into found.skipped."""
+    if items is None:
+        return
+    if not isinstance(items, list):         # [deadline]: one table, a slip of a bracket — named, not lost
+        found.skipped.append(["deadline", "brackets"])
+        return
     seen = set()
-    for number, item in enumerate(items if isinstance(items, list) else [], 1):
+    for number, item in enumerate(items, 1):
         item = item if isinstance(item, dict) else {}
         name = " ".join(item["name"].split()) if isinstance(item.get("name"), str) else ""
         until, todo, url = _date(item.get("until")), item.get("todo", ""), item.get("url")
@@ -478,6 +483,7 @@ SKIPS = {
     "note": "note — не текст в кавычках",
     "nodate": "нет даты next_charge",
     "many": "с напоминанием уже {services} — больше не веду",
+    "brackets": "нужны двойные скобки: [[deadline]]",
     "nountil": "until — нет даты",
     "todo": "todo — не текст в кавычках",
     "url": "url — не адрес https://",
