@@ -649,7 +649,8 @@ STRINGS: dict[str, str] = {
     "выпусти новый на GitHub и вставь его: «⚙️ Настройки → 🔌 Подключения → 🐙 GitHub»":
         "issue a new one on GitHub and paste it: «⚙️ Settings → 🔌 Connections → 🐙 GitHub»",
     "Токен Cloudflare этого бота": "This bot's Cloudflare token",
-    "продли его в Cloudflare: My Profile → API Tokens": "extend it in Cloudflare: My Profile → API Tokens",
+    "продли его в Cloudflare: My Profile → API Tokens или Manage Account → Account API Tokens":
+        "extend it in Cloudflare: My Profile → API Tokens or Manage Account → Account API Tokens",
     "срок вышел {date}": "ended {date}",
     "закончится сегодня": "ends today",
     "закончится завтра, {date}": "ends tomorrow, {date}",

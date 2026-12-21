@@ -45,7 +45,7 @@ TOKENS = {
     "github": ("Токен GitHub этого бота",
                "выпусти новый на GitHub и вставь его: «⚙️ Настройки → 🔌 Подключения → 🐙 GitHub»"),
     "cloudflare": ("Токен Cloudflare этого бота",
-                   "продли его в Cloudflare: My Profile → API Tokens"),
+                   "продли его в Cloudflare: My Profile → API Tokens или Manage Account → Account API Tokens"),
 }
 
 
@@ -69,11 +69,11 @@ async def _from_reports() -> list[Deadline]:
         title = servers.plain_title(status.get("title") or job).split(" · ")[0]
         names = Counter()       # two lines of a report may share a name: each keeps its own steps
         for item in status.get("items", []):
+            name = item["name"]
             if until := _day(item.get("until")):
-                name = item["name"]
                 out.append(Deadline(f"report:{job}:{names[name]}:{name}", f"{title} · {name}", until,
                                     item.get("todo") or ""))
-                names[name] += 1
+            names[name] += 1        # a line without its date this time keeps its number too
     return out
 
 
@@ -138,14 +138,24 @@ def _links(due: list[Deadline]) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+async def _unknown() -> list[str]:
+    """The end of the Cloudflare token, when Cloudflare refused to name it."""
+    if not integrations.cf_api_token() or await integrations.token_end("cloudflare") \
+            or not (await get_state(_CF_ASKED) or "").endswith(_REFUSED):
+        return []
+    return [t("⚠️ {name} — Cloudflare не сказал, когда он закончится. Посмотри сам в списке токенов.").format(
+        name=t(TOKENS["cloudflare"][0]))]
+
+
 async def main_lines(now: date) -> list[tuple[str, str]]:
     """(icon, line) for the main screen: what ends within two weeks, else the
-    nearest date alone; nothing when no date is known."""
+    nearest date alone; with no date — nothing, or that Cloudflare named none
+    (the way to the page would be missing otherwise)."""
     found = await known()
     soon = [d for d in found if d.days(now) <= SOON]
     return [(icon(d, now), f"{icon(d, now)} {esc(d.name)} · {ends_words(d, now)}") for d in soon] or \
            [("✅", t("✅ ближайший — {name} · {date}").format(name=esc(d.name), date=day_words(d.until, year=True)))
-            for d in found[:1]]
+            for d in found[:1]] or [("", line) for line in await _unknown()]      # said, but not counted as a problem
 
 
 async def page_lines(now: date) -> list[str]:
@@ -154,18 +164,10 @@ async def page_lines(now: date) -> list[str]:
         lines.append(f"{icon(d, now)} {esc(d.name)} — {day_words(d.until, year=True)}")
         if d.todo and d.days(now) <= SOON:
             lines.append("   ↳ " + t("Что сделать: {todo}.").format(todo=esc(d.todo.rstrip("."))))
-    if await _cloudflare_silent():
-        lines.append(t("⚠️ {name} — Cloudflare не сказал, когда он закончится. Посмотри сам в списке токенов.").format(
-            name=t(TOKENS["cloudflare"][0])))
-    return lines
+    return lines + await _unknown()
 
 
 # ── The scheduled run ────────────────────────────────────────────────────────
-
-async def _cloudflare_silent() -> bool:
-    return bool(integrations.cf_api_token()) and (await get_state(_CF_ASKED) or "").endswith(_REFUSED) \
-        and not await integrations.token_end("cloudflare")
-
 
 async def _verify_token(session: aiohttp.ClientSession) -> object:
     """A token of the owner's profile answers at /user, one issued by an account — only at its account."""

@@ -162,6 +162,17 @@ async def test_two_lines_of_one_name_keep_their_own_steps(bot, db, later):
     assert len(bot.sent) == 1 and len(await deadlines.known()) == 2
 
 
+async def test_a_date_missing_from_the_first_of_two_namesakes_moves_nothing(bot, db):
+    lines = item("2027-01-05", name="Token"), item("2027-07-01", name="Token")
+    await report(*lines)
+    await deadlines.run(at(NOW))
+    await report(item(None, name="Token"), lines[1])
+    await deadlines.run(at(NOW, 13))
+    await report(*lines)
+    await deadlines.run(at(NOW, 14))
+    assert len(bot.sent) == 1
+
+
 async def test_a_date_missing_from_one_report_is_not_said_again(bot, db):
     await report(item("2027-01-05"))
     await deadlines.run(at(NOW))
@@ -344,12 +355,15 @@ async def test_a_token_of_an_account_is_asked_about_at_its_account(bot, db, monk
         return {"status": "active", "expires_on": "2027-01-10T12:00:00Z"}, {}
     monkeypatch.setattr(cloudflare, "get", get)
     cloudflare.forget()
+    await report(item(None))
     await integrations.set_value("cf_api_token", "x" * 40)
     # No Zone ID, no account: the page says the end is not known.
     await deadlines.run(at(NOW))
     assert asked == ["/user/tokens/verify"] and await deadlines.known() == []
     [line] = await deadlines.page_lines(NOW)
     assert line.startswith("⚠️") and "Cloudflare" in line
+    text, kb = await menu.build_main_menu()
+    assert line in text and "📅 Сроки" in buttons(kb) and "проблем" not in text.split("\n")[0]
     await integrations.set_value("cf_zone_id", "a" * 32)
     await set_state("deadlines_cf", None)
     await deadlines.run(at(NOW, 13))
