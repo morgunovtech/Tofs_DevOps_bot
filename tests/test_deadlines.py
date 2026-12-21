@@ -1,0 +1,378 @@
+"""📅 Deadlines: the three sources of a date, the ladder said once per step
+and for everything of the day in one message, what is renewed, a message
+that did not go, the screens, English, and the names staying out of the
+Sunday copy."""
+
+import json
+import re
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from conftest import FakeCall, buttons
+
+from db.database import get_state, set_state, shareable_copy
+from handlers import blocks, menu
+from reports import scheduler
+from services import billing, cloudflare, deadlines, github, heartbeats, integrations, register, settings
+from services.heartbeats import StatusError, parse_status
+from utils import i18n
+from utils.clock import local_tz, parse_until
+
+NOW = date(2027, 1, 3)
+
+
+def at(day: date, hour: int = 12) -> datetime:
+    return datetime(day.year, day.month, day.day, hour, tzinfo=local_tz())
+
+
+@pytest.fixture(autouse=True)
+def today(monkeypatch):
+    monkeypatch.setattr(billing, "today", lambda: NOW)
+
+
+async def report(*items: dict, job: str = "home", title: str = "🖥 Home"):
+    if job not in settings.heartbeat_jobs():
+        await settings.add_heartbeat_job(job, 1440)
+    await heartbeats.save_status(job, parse_status({"title": title, "items": list(items)}))
+
+
+def item(until: str | None, name: str = "Claude", **more) -> dict:
+    return {"name": name, "level": "ok", "text": "signed in", **({"until": until} if until else {}), **more}
+
+
+# ── The report ───────────────────────────────────────────────────────────────
+
+def test_a_line_may_name_the_day_it_ends_and_what_renews_it():
+    [line] = parse_status({"items": [item("2027-01-17", todo="  claude auth login ")]})["items"]
+    assert line == {"name": "Claude", "level": "ok", "text": "signed in", "until": "2027-01-17",
+                    "todo": "claude auth login"}
+    [plain] = parse_status({"items": [item(None, todo="no date, no reminder")]})["items"]
+    assert "until" not in plain and "todo" not in plain
+
+
+@pytest.mark.parametrize("bad", ["soon", "", 20270117, "2027-13-01", ["2027-01-17"]])
+def test_a_date_that_is_not_one_is_refused_by_its_place(bad):
+    with pytest.raises(StatusError, match=r"items\[0\]\.until"):
+        parse_status({"items": [{**item(None), "until": bad}]})
+
+
+def test_what_renews_it_is_text():
+    with pytest.raises(StatusError, match=r"items\[0\]\.todo"):
+        parse_status({"items": [item("2027-01-17", todo=["x"])]})
+
+
+def test_a_moment_is_read_as_the_day_in_the_owners_zone(cfg):
+    cfg(timezone="Asia/Tashkent")
+    assert parse_until("2027-01-17T20:30:00Z") == date(2027, 1, 18)
+    assert parse_until("2027-01-17T20:30:00") == date(2027, 1, 18)      # no zone: UTC
+    assert parse_until("2027-01-17") == date(2027, 1, 17)
+
+
+# ── The ladder ───────────────────────────────────────────────────────────────
+
+async def test_each_step_is_said_once_and_quietly(bot, db):
+    await report(item("2027-01-17", todo="claude auth login"))
+    said = {}
+    for day in range(2, 18):
+        for hour in (12, 13):
+            before = len(bot.sent)
+            await deadlines.run(at(date(2027, 1, day), hour))
+            if len(bot.sent) > before:
+                said[day, hour] = bot.sent[-1]
+    assert list(said) == [(3, 12), (10, 12), (14, 12), (16, 12), (17, 12)]     # 14, 7, 3, 1, 0 days
+    assert all(m["silent"] for m in said.values())
+    first = said[3, 12]["text"]
+    assert first.startswith("🟠 Home · Claude: закончится через 14 дн., 17 янв.")
+    assert "Что сделать: claude auth login." in first
+    assert "завтра" in said[16, 12]["text"] and "сегодня" in said[17, 12]["text"]
+
+
+async def test_nothing_is_said_before_the_morning_hour(bot, db):
+    await report(item("2027-01-05"))
+    await deadlines.run(at(NOW, settings.morning_hour() - 1))
+    assert bot.sent == []
+
+
+async def test_what_ends_together_is_one_message(bot, db):
+    await report(item("2027-01-17", "Claude <Zima>"), item("2027-01-17", "Repositories"), item("2027-03-01", "Later"))
+    await deadlines.run(at(NOW))
+    [message] = bot.sent
+    assert "2" in message["text"].splitlines()[0]
+    assert "Claude &lt;Zima&gt;" in message["text"] and "Repositories" in message["text"]
+    assert "Later" not in message["text"]
+
+
+async def test_a_renewed_one_says_so_once_and_starts_over(bot, db):
+    await report(item("2027-01-10"))
+    await deadlines.run(at(NOW))
+    await report(item("2027-02-10"))
+    await deadlines.run(at(NOW, 13))
+    await deadlines.run(at(NOW, 14))
+    assert len(bot.sent) == 2 and "продлено, теперь до 10 фев 2027" in bot.sent[-1]["text"]
+    await deadlines.run(at(date(2027, 1, 27)))
+    assert len(bot.sent) == 3 and "через 14 дн." in bot.sent[-1]["text"]
+
+
+async def test_a_date_put_off_a_little_is_said_at_its_next_step(bot, db):
+    await report(item("2027-01-04"))
+    await deadlines.run(at(NOW))
+    await report(item("2027-01-13"))           # 10 days: inside the first step, neither renewed nor new
+    await deadlines.run(at(NOW, 13))
+    assert len(bot.sent) == 1
+    await deadlines.run(at(date(2027, 1, 6)))
+    assert len(bot.sent) == 2 and "через 7 дн." in bot.sent[-1]["text"]
+
+
+async def test_a_message_that_did_not_go_is_owed(bot, db, monkeypatch):
+    real = deadlines.notifier.send
+
+    async def lost(*a, **k):
+        return False
+    await report(item("2027-01-10"))
+    monkeypatch.setattr(deadlines.notifier, "send", lost)
+    await deadlines.run(at(NOW))
+    assert await get_state("deadlines_said") is None
+    monkeypatch.setattr(deadlines.notifier, "send", real)
+    await deadlines.run(at(NOW, 13))
+    assert len(bot.sent) == 1
+    await report(item("2027-03-10"))
+    monkeypatch.setattr(deadlines.notifier, "send", lost)
+    await deadlines.run(at(NOW, 14))
+    monkeypatch.setattr(deadlines.notifier, "send", real)
+    await deadlines.run(at(NOW, 15))
+    assert "продлено" in bot.sent[-1]["text"]
+
+
+async def test_a_machine_that_went_silent_does_not_silence_its_dates(bot, db):
+    await report(item("2027-01-17"))
+    raw = json.loads(await get_state("hb_status:home"))
+    await set_state("hb_status:home", json.dumps({**raw, "at": "2026-12-01T00:00:00+00:00"}))
+    await deadlines.run(at(NOW))
+    assert "Claude" in bot.sent[-1]["text"]
+
+
+async def test_a_removed_job_takes_its_dates_with_it(bot, db):
+    await report(item("2027-01-05"))
+    await deadlines.run(at(NOW))
+    await settings.remove_heartbeat_job("home")
+    assert await deadlines.known() == []
+    await deadlines.run(at(NOW, 13))
+    assert await get_state("deadlines_said") == "{}" and len(bot.sent) == 1
+
+
+# ── The file ─────────────────────────────────────────────────────────────────
+
+FILE = """
+[[subscription]]
+name = "Example VPS"
+remind = false
+"""
+
+
+def test_the_file_names_deadlines_and_a_broken_one_is_skipped_by_reason():
+    found = register.parse(FILE + """
+[[deadline]]
+name = "Mirror   token"
+until = 2027-12-20
+todo = "issue a new one"
+url = "https://example.com/tokens"
+
+[[deadline]]
+name = "mirror token"
+until = 2027-12-21
+
+[[deadline]]
+until = 2027-12-20
+
+[[deadline]]
+name = "No date"
+
+[[deadline]]
+name = "Bad link"
+until = 2027-12-20
+url = "http://example.com"
+
+[[deadline]]
+name = "Bad words"
+until = 2027-12-20
+todo = 5
+""", NOW)
+    assert found.deadlines == [{"name": "Mirror token", "until": "2027-12-20", "todo": "issue a new one",
+                                "url": "https://example.com/tokens"}]
+    assert found.skipped == [["mirror token", "dup"], ["deadline #3", "noname"], ["No date", "nountil"],
+                             ["Bad link", "url"], ["Bad words", "todo"]]
+    assert {reason for _, reason in found.skipped} <= register.SKIPS.keys()
+
+
+def test_too_many_deadlines_of_the_file_are_named():
+    text = FILE + "".join(f'[[deadline]]\nname = "D{n}"\nuntil = 2027-12-20\n' for n in range(register.MAX_DEADLINES + 1))
+    found = register.parse(text, NOW)
+    assert len(found.deadlines) == register.MAX_DEADLINES and found.skipped == [["D30", "manydeadlines"]]
+
+
+@pytest.mark.parametrize("value", ['deadline = "x"', "deadline = [1, 2]"])
+def test_a_deadline_that_is_no_table_breaks_nothing(value):
+    assert register.parse(value + FILE, NOW).deadlines == []
+
+
+async def test_a_deadline_of_the_file_is_reminded_with_its_link(bot, db, monkeypatch):
+    async def fetch(*a, **k):
+        return FILE + '[[deadline]]\nname = "Mirror token"\nuntil = 2027-01-10\nurl = "https://example.com/tokens"\n'
+    monkeypatch.setattr(register, "fetch", fetch)
+    await integrations.set_value("billing_register", "someone/notes:payments.toml")
+    await register.sync()
+    await deadlines.run(at(NOW))
+    assert "Mirror token" in bot.sent[-1]["text"]
+    assert [b.url for row in bot.sent[-1]["reply_markup"].inline_keyboard for b in row] == ["https://example.com/tokens"]
+    # The file is no longer read: its dates go with it.
+    await integrations.set_value("billing_register", None)
+    assert await deadlines.known() == []
+
+
+# ── The bot's own tokens ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("header", "day"), [
+    ("2027-01-10 09:30:00 UTC", "2027-01-10"), ("2027-01-10 09:30:00 +0300", "2027-01-10"),
+    ("2027-01-10 09:30:00 -0500", "2027-01-10"), (None, None)])
+async def test_github_names_the_end_of_the_token_with_its_answer(db, monkeypatch, cfg, header, day):
+    cfg(timezone="UTC")
+
+    async def answer(request):
+        return web.json_response({"data": {"viewer": {"login": "me"}}},
+                                 headers={github.TOKEN_END: header} if header else {})
+    app = web.Application()
+    app.router.add_post("/graphql", answer)
+    await integrations.set_value("github_token", "ghp_" + "x" * 20)
+    async with TestServer(app) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        async with github.aiohttp.ClientSession() as session:
+            await github._graphql(session, "query { viewer { login } }", token="another, only being tried")
+            assert await integrations.token_end("github") is None
+            await github._graphql(session, "query { viewer { login } }")
+    assert await integrations.token_end("github") == day
+    assert [d.key for d in await deadlines.known()] == (["token:github"] if day else [])
+
+
+async def test_a_header_that_is_no_date_does_not_break_the_call(db, caplog):
+    await integrations.set_token_end("github", date(2027, 1, 10))
+    await github._note_token_end("whenever")
+    assert await integrations.token_end("github") == "2027-01-10"
+    assert "whenever" not in caplog.text
+
+
+async def test_cloudflare_is_asked_once_a_day_about_its_token(bot, db, monkeypatch):
+    asked, answer = [], {"status": "active", "expires_on": "2027-01-10T12:00:00Z"}
+
+    async def get(session, path, need, **params):
+        asked.append(path)
+        if isinstance(answer.get("raise"), Exception):
+            raise answer["raise"]
+        return answer, {}
+    monkeypatch.setattr(cloudflare, "get", get)
+    await deadlines.run(at(NOW))
+    assert asked == []                                   # no token, nothing to ask about
+    await integrations.set_value("cf_api_token", "x" * 40)
+    await deadlines.run(at(NOW, 13))
+    await deadlines.run(at(NOW, 14))
+    assert asked == ["/user/tokens/verify"] and "Cloudflare" in bot.sent[-1]["text"]
+    # Another token: asked again at once; one without an end has no date.
+    del answer["expires_on"]
+    await integrations.set_value("cf_api_token", "y" * 40)
+    assert await integrations.token_end("cloudflare") is None
+    await deadlines.run(at(NOW, 15))
+    assert len(asked) == 2 and await deadlines.known() == []
+    # No answer: again in an hour; a refusal: tomorrow.
+    for refused, times in ((False, 2), (True, 1)):
+        await set_state("deadlines_cf", None)
+        answer["raise"] = cloudflare.CloudflareError("no", refused=refused)
+        asked.clear()
+        await deadlines.run(at(NOW, 16))
+        await deadlines.run(at(NOW, 17))
+        assert len(asked) == times
+
+
+async def test_a_switched_off_connection_has_no_deadline(db):
+    await integrations.set_value("github_token", "ghp_" + "x" * 20)
+    await integrations.set_token_end("github", date(2027, 1, 10))
+    assert len(await deadlines.known()) == 1
+    await integrations.switch_off("github_token")
+    assert await deadlines.known() == []
+
+
+# ── The screens ──────────────────────────────────────────────────────────────
+
+async def test_the_main_screen_names_what_ends_soon_else_the_nearest(db):
+    await settings.add_heartbeat_job("home", 1440)
+    text, kb = await menu.build_main_menu()
+    assert "Сроки" not in text and "📅 Сроки" not in buttons(kb)
+    await report(item("2027-02-20", "Far"), item("2027-06-20", "Farther"))
+    text, kb = await menu.build_main_menu()
+    assert "✅ ближайший — Home · Far · 20 фев 2027" in text and "Farther" not in text.split("Сроки")[1].split("\n\n")[0]
+    assert "📅 Сроки" in buttons(kb)
+    await report(item("2027-01-10", "Soon"), item("2027-06-20", "Farther"))
+    text, _ = await menu.build_main_menu()
+    assert "🟠 Home · Soon · закончится через 7 дн., 10 янв" in text
+    assert text.startswith("🟠 1 проблема")
+
+
+async def test_the_page_lists_every_date_and_what_to_do_about_the_near_ones(db):
+    text, _ = await blocks.ends_page()
+    assert "Сроков пока нет" in text
+    await report(item("2027-06-20", "Far", todo="later"), item("2027-01-02", "Over", todo="log in"))
+    call = FakeCall("blk:ends")
+    await blocks.cb_ends(call)
+    text, _ = await blocks.ends_page()
+    assert text.index("🟠 Home · Over — 2 янв 2027") < text.index("✅ Home · Far — 20 июн 2027")
+    assert "Что сделать: log in." in text and "later" not in text
+
+
+@pytest.fixture
+def english():
+    i18n.set_language("en")
+    yield
+    i18n.set_language("ru")
+
+
+async def test_english(bot, db, english):
+    await integrations.set_value("github_token", "ghp_" + "x" * 20)
+    texts = []
+    for day in ("2027-01-02", "2027-01-03", "2027-01-04", "2027-01-10", "2027-05-10"):
+        await integrations.set_token_end("github", date.fromisoformat(day))
+        await set_state("deadlines_said", None)
+        await deadlines.run(at(NOW))
+        texts += [(await blocks.ends_page())[0], *(line for _, line in await deadlines.main_lines(NOW))]
+    await report(item("2027-01-05", "A"), item("2027-01-05", "B"))
+    await deadlines.run(at(NOW, 13))
+    await report(item("2027-05-05", "A"), item("2027-05-05", "B"))
+    await deadlines.run(at(NOW, 14))
+    texts += [m["text"] for m in bot.sent]
+    assert len(bot.sent) == 6
+    assert not [t for t in texts if re.search("[А-Яа-яЁё]", t)]
+
+
+async def test_the_names_stay_out_of_the_sunday_copy(bot, db, tmp_path):
+    await report(item("2027-01-05"))
+    await deadlines.run(at(NOW))
+    copy = tmp_path / "copy.db"
+    await shareable_copy(str(copy))
+    with sqlite3.connect(copy) as conn:
+        assert conn.execute("SELECT count(*) FROM bot_state WHERE key = 'deadlines_said'").fetchone() == (0,)
+
+
+# ── A report whose work does not finish names what it complains of ───────────
+
+async def test_an_unfinished_work_names_the_orange_lines_of_its_report(bot, db):
+    await settings.add_heartbeat_job("copies", 1440)
+    old = datetime.now(UTC) - timedelta(days=3)
+    await set_state("hb_added:copies", (old - timedelta(days=9)).isoformat())
+    conn = await db.get_db()
+    await conn.execute("INSERT INTO heartbeats (job, last_ping) VALUES (?, ?)", ("copies", f"{old:%Y-%m-%d %H:%M:%S}"))
+    await conn.commit()
+    await report({"name": "Time <Machine>", "level": "warning", "text": "8 days old"}, item(None), job="copies")
+    await scheduler.run_heartbeat_watch()
+    text = bot.sent[-1]["text"]
+    assert "В её отчёте:" in text and "🟠 Time &lt;Machine&gt; — 8 days old" in text
+    assert "Посмотри её лог" not in text

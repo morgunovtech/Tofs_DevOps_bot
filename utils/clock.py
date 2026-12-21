@@ -1,7 +1,7 @@
 """Local-time helpers. The container runs in UTC; everything shown to the
 user goes through the configured IANA timezone (stdlib zoneinfo)."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from config import config
@@ -54,3 +54,11 @@ def fmt_local(sqlite_utc: str | None, fmt: str | None = None) -> str:
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def parse_until(raw: str) -> date:
+    """The day of an ISO date or date-time, in the owner's zone. Raises ValueError."""
+    if len(raw) == 10:
+        return date.fromisoformat(raw)
+    at = datetime.fromisoformat(raw)
+    return to_local(at if at.tzinfo else at.replace(tzinfo=UTC)).date()

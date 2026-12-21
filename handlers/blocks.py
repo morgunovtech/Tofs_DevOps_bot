@@ -9,7 +9,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from handlers.common import STALE_TAP, ack, render
 from reports.scheduler import PULLED_FRESH_HOURS, backup_info, pulled_at, send_copy_to_owner
-from services import heartbeats, settings, updates
+from services import billing, deadlines, heartbeats, settings, updates
 from services.heartbeats import job_states
 from utils.clock import stamp
 from utils.i18n import fmt_duration, t
@@ -77,6 +77,21 @@ async def bots_page() -> tuple[str, InlineKeyboardMarkup]:
 async def cb_bots(call: CallbackQuery):
     await ack(call)
     await render(call, *await bots_page())
+
+
+async def ends_page() -> tuple[str, InlineKeyboardMarkup]:
+    """📅 Every date the bot reminds of (services.deadlines), the nearest first."""
+    lines = await deadlines.page_lines(billing.today())
+    return ("\n".join([t("📅 Сроки"), "", *(lines or [t("Сроков пока нет.")]), "",
+                       t("Напомню за 14, 7, 3 и 1 день и в последний день. Продлишь — дата сдвинется сама, а из файла "
+                         "оплат — когда поправишь её там.")]),
+            InlineKeyboardMarkup(inline_keyboard=[[_home()]]))
+
+
+@router.callback_query(F.data == "blk:ends")
+async def cb_ends(call: CallbackQuery):
+    await ack(call)
+    await render(call, *await ends_page())
 
 
 @router.callback_query(F.data == "sys:backup")

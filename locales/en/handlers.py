@@ -205,6 +205,8 @@ STRINGS: dict[str, str] = {
     ", из них с проблемами: {bad}": ", with problems: {bad}",
     "<b>Почта</b>": "<b>Mail</b>",
     "<b>Боты и задачи</b>": "<b>Bots and jobs</b>",
+    "<b>Сроки</b>": "<b>Deadlines</b>",
+    "📅 Сроки": "📅 Deadlines",
     "⏳ Первая проверка через минуту": "⏳ First check in a minute",
     "⏳ Жду первой связи": "⏳ Waiting for the first check-in",
     "⏳ Жду первой проверки": "⏳ Waiting for the first check",
@@ -401,6 +403,9 @@ STRINGS: dict[str, str] = {
     "Включил": "Turned on",
     "Готово": "Done",
     # ── handlers/blocks.py ──────────────────────────────────────────────────
+    "Сроков пока нет.": "No deadlines yet.",
+    "Напомню за 14, 7, 3 и 1 день и в последний день. Продлишь — дата сдвинется сама, а из файла оплат — когда поправишь её там.":
+        "I remind you 14, 7, 3 and 1 day ahead and on the last day. Renew it and the date moves by itself; one from the payments file moves when you change it there.",
     "Ботов и задач по расписанию пока нет. Добавь — и я скажу, если они замолчат.": "No bots or scheduled jobs yet. Add one — and I will say if it goes silent.",
     "🟠 Новая версия бота не запустилась — работаю на прежней. Лог сборки — в сообщении «Новая версия бота не запустилась».":
         "🟠 The new bot version did not start — running the previous one. The build log is in the «New bot version did not start» message.",

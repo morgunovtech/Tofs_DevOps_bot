@@ -101,6 +101,7 @@ from services import (
     claude_fix,
     cloudflare,
     crux,
+    deadlines,
     github,
     gsc,
     health,
@@ -2064,7 +2065,10 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
         else:
             head = t("🟠 «{job}» {state}, а должна завершаться {rhythm}.").format(
                 job=esc(job.name), state=job.state, rhythm=heartbeats.every(job.interval))
-            todo = t("Посмотри её лог и запусти вручную.")
+            # What the report itself complains of is the reason, when it names one.
+            named = [f"🟠 {esc(i['name'])} — {esc(i['text'])}" for i in (status or {}).get("items", [])
+                     if i["level"] == "warning"][:3]
+            todo = "\n".join([t("В её отчёте:"), *named]) if named else t("Посмотри её лог и запусти вручную.")
             text = Brief("\n".join([
                 head, t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
                 "", todo, *closed]), "\n".join([head, "", todo, *closed]))
@@ -3047,6 +3051,7 @@ _JOB_TITLES = {
     "deploy_lag": "проверка «влито, но не выложено»",
     "quiet_flush": "сводка отложенных сообщений",
     "billing": "оплаты серверов",
+    "deadlines": "напоминания о сроках",
     "railway_trial": "напоминание о пробном периоде Railway",
     "retention": "ночная очистка базы",
     "db_backup": "ночная копия базы",
@@ -3288,6 +3293,9 @@ def setup_scheduler() -> AsyncIOScheduler:
     # Paid servers: the payments file first (services.register), then 🟠 7 and 3 days before the
     # charge, 🔴 on the day and the renewal (services.billing).
     job(register.run, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC), "billing")
+    # Sign-ins, tokens and keys that end (services.deadlines): after the file they may come from.
+    job(deadlines.run, lambda: IntervalTrigger(hours=1, start_date=soon + timedelta(minutes=2), timezone=UTC),
+        "deadlines")
     if config.on_railway:
         # One reminder around day 25 of Railway's 30-day trial (services.railway).
         job(railway.remind_if_due, lambda: IntervalTrigger(hours=6, start_date=soon, timezone=UTC),
