@@ -20,6 +20,7 @@ from services import billing, cloudflare, deadlines, github, heartbeats, integra
 from services.heartbeats import StatusError, parse_status
 from utils import i18n
 from utils.clock import local_tz, parse_until
+from utils.text import esc
 
 NOW = date(2027, 1, 3)
 
@@ -41,6 +42,10 @@ async def report(*items: dict, job: str = "home", title: str = "🖥 Home"):
 
 def item(until: str | None, name: str = "Claude", **more) -> dict:
     return {"name": name, "level": "ok", "text": "signed in", **({"until": until} if until else {}), **more}
+
+
+async def entries() -> list[str]:
+    return [entry for page in await deadlines.pages(NOW) for entry in page]
 
 
 # ── The report ───────────────────────────────────────────────────────────────
@@ -306,8 +311,9 @@ async def test_github_names_the_end_of_the_token_with_its_answer(db, monkeypatch
 
 
 async def test_a_header_that_is_no_date_does_not_break_the_call(db, caplog):
-    await integrations.set_token_end("github", date(2027, 1, 10))
-    await github._note_token_end("whenever")
+    await integrations.set_value("github_token", "ghp_" + "x" * 20)
+    await integrations.set_token_end("github", date(2027, 1, 10), integrations.github_token())
+    await github._note_token_end("whenever", integrations.github_token())
     assert await integrations.token_end("github") == "2027-01-10"
     assert "whenever" not in caplog.text
 
@@ -360,7 +366,7 @@ async def test_a_token_of_an_account_is_asked_about_at_its_account(bot, db, monk
     # No Zone ID, no account: the page says the end is not known.
     await deadlines.run(at(NOW))
     assert asked == ["/user/tokens/verify"] and await deadlines.known() == []
-    [line] = await deadlines.page_lines(NOW)
+    [line] = await entries()
     assert line.startswith("⚠️") and "Cloudflare" in line
     text, kb = await menu.build_main_menu()
     assert line in text and "📅 Сроки" in buttons(kb) and "проблем" not in text.split("\n")[0]
@@ -368,20 +374,54 @@ async def test_a_token_of_an_account_is_asked_about_at_its_account(bot, db, monk
     await set_state("deadlines_cf", None)
     await deadlines.run(at(NOW, 13))
     assert asked[-1] == "/accounts/acc1/tokens/verify"
-    line = (await deadlines.page_lines(NOW))[0]
-    assert "10 янв" in line and not any("⚠️" in x for x in await deadlines.page_lines(NOW))
+    line = (await entries())[0]
+    assert "10 янв" in line and not any("⚠️" in x for x in await entries())
     # Refused there too: the last answer stays; with none — said again.
     account_answers = False
     await deadlines.run(at(NOW + timedelta(days=1)))
     assert await integrations.token_end("cloudflare") == "2027-01-10"
     await integrations.set_value("cf_api_token", "y" * 40)
     await deadlines.run(at(NOW + timedelta(days=1), 13))
-    assert "⚠️" in (await deadlines.page_lines(NOW))[0]
+    assert "⚠️" in (await entries())[0]
+
+
+async def test_what_was_said_about_a_token_is_not_said_of_the_next_one(db, cfg):
+    # Replaced while the answer was on its way.
+    await integrations.set_value("github_token", "ghp_new")
+    await integrations.set_token_end("github", date(2027, 1, 10), "ghp_old")
+    assert await integrations.token_end("github") is None
+    # Replaced in .env between two starts.
+    await integrations.set_value("github_token", None)
+    cfg(github_token="ghp_one")
+    await integrations.set_token_end("github", date(2027, 1, 10), "ghp_one")
+    assert await integrations.token_end("github") == "2027-01-10"
+    cfg(github_token="ghp_two")
+    assert await integrations.token_end("github") is None and await deadlines.known() == []
+    assert "ghp_" not in await get_state("token_end:github")
+
+
+@pytest.mark.parametrize("refused", [False, True])
+async def test_a_cloudflare_token_replaced_while_it_was_asked_about(bot, db, monkeypatch, refused):
+    asked = []
+
+    async def get(session, path, need, **params):
+        asked.append(integrations.cf_api_token()[0])
+        if len(asked) == 1:
+            await integrations.set_value("cf_api_token", "y" * 40)
+            if refused:
+                raise cloudflare.CloudflareError("no", refused=True)
+        return {"status": "active", "expires_on": f"2027-01-{9 + len(asked)}T12:00:00Z"}, {}
+    monkeypatch.setattr(cloudflare, "get", get)
+    await integrations.set_value("cf_api_token", "x" * 40)
+    await deadlines.run(at(NOW))
+    assert await deadlines.known() == [] and await entries() == []
+    await deadlines.run(at(NOW, 13))
+    assert asked == ["x", "y"] and await integrations.token_end("cloudflare") == "2027-01-11"
 
 
 async def test_a_switched_off_connection_has_no_deadline(db):
     await integrations.set_value("github_token", "ghp_" + "x" * 20)
-    await integrations.set_token_end("github", date(2027, 1, 10))
+    await integrations.set_token_end("github", date(2027, 1, 10), integrations.github_token())
     assert len(await deadlines.known()) == 1
     await integrations.switch_off("github_token")
     assert await deadlines.known() == []
@@ -401,6 +441,82 @@ async def test_the_main_screen_names_what_ends_soon_else_the_nearest(db):
     text, _ = await menu.build_main_menu()
     assert "🟠 Home · Soon · закончится через 7 дн., 10 янв" in text
     assert text.startswith("🟠 1 проблема")
+
+
+async def test_a_date_is_on_the_main_screen_before_the_first_site(db):
+    text, kb = await menu.build_main_menu()
+    assert "Сроки" not in text and "📅 Сроки" not in buttons(kb)
+    await integrations.set_value("github_token", "ghp_" + "x" * 20)
+    await integrations.set_token_end("github", date(2027, 1, 10), integrations.github_token())
+    text, kb = await menu.build_main_menu()
+    assert text.startswith("👋") and "закончится через 7 дн., 10 янв" in text and "📅 Сроки" in buttons(kb)
+
+
+async def test_the_main_screen_keeps_to_the_first_dates_but_counts_them_all(db):
+    await report(*(item("2027-01-10", f"Key {n}") for n in range(8)))
+    text, _ = await menu.build_main_menu()
+    assert "Key 4" in text and "Key 5" not in text and "… и ещё 3" in text
+    assert text.startswith("🟠 8 проблем")
+
+
+async def test_a_date_on_a_line_that_is_a_problem_already_is_one_problem(db):
+    await report({**item("2027-01-01"), "level": "warning"})
+    text, _ = await menu.build_main_menu()
+    assert text.startswith("🟠 1 проблема") and "срок вышел 1 янв" in text
+
+
+async def test_what_cloudflare_did_not_say_stands_beside_a_date(db):
+    await report(item("2027-01-10"))
+    await integrations.set_value("cf_api_token", "x" * 40)
+    await set_state("deadlines_cf", f"2027-01-03 {integrations.token_mark('x' * 40)} refused")
+    lines, problems = await deadlines.main_block(NOW)
+    assert [line[0] for line in lines] == ["🟠", "⚠"] and problems == ["🟠"]
+
+
+async def many(until: str):
+    for job in ("one", "two", "three"):
+        await report(*(item(until, f"{job} {n:02} " + "&" * 30, todo="x" * 118) for n in range(16)), job=job)
+
+
+async def test_a_long_list_goes_in_whole_messages_and_only_what_went_is_said(bot, db, monkeypatch):
+    await many("2027-01-10")
+    names = [d.name for d in await deadlines.known()]
+    went, real = [], deadlines.notifier.send
+
+    async def send(text, *args, **kwargs):
+        went.append(text)
+        return len(went) != 2 and await real(text, *args, **kwargs)     # the second did not go
+    monkeypatch.setattr(deadlines.notifier, "send", send)
+    await deadlines.run(at(NOW))
+    first = len(went)
+    assert first > 2 and all(len(text) <= 3996 for text in went)
+    assert all(sum(esc(name) in text for text in went) == 1 for name in names)
+    await deadlines.run(at(NOW, 13))
+    assert len(went) == first + 1 and went[-1] == went[1]
+    await deadlines.run(at(NOW, 14))
+    assert len(went) == first + 1
+    # Renewed: the same.
+    went.clear()
+    await many("2027-08-10")
+    await deadlines.run(at(NOW, 15))
+    assert len(went) > 1 and all(len(text) <= 3996 for text in went)
+    assert all(sum(esc(name) in text for text in went) == 1 for name in names)
+
+
+async def test_a_long_list_has_pages(db):
+    await many("2027-01-10")
+    names, seen, page = [esc(d.name) for d in await deadlines.known()], "", 0
+    while True:
+        text, kb = await blocks.ends_page(page)
+        assert len(text) <= 3996 and f"страница {page + 1} из" in text and ("◀" in buttons(kb)) == (page > 0)
+        seen += text
+        if "▶" not in buttons(kb):
+            break
+        page += 1
+    assert page and all(seen.count(name) == 1 for name in names)
+    assert await blocks.ends_page(99) == await blocks.ends_page(page)       # the list got shorter meanwhile
+    for data in ("blk:ends", "blk:ends:1", "blk:ends:x"):
+        await blocks.cb_ends(FakeCall(data))
 
 
 async def test_the_page_lists_every_date_and_what_to_do_about_the_near_ones(db):
@@ -425,10 +541,10 @@ async def test_english(bot, db, english):
     await integrations.set_value("github_token", "ghp_" + "x" * 20)
     texts = []
     for day in ("2027-01-02", "2027-01-03", "2027-01-04", "2027-01-10", "2027-05-10"):
-        await integrations.set_token_end("github", date.fromisoformat(day))
+        await integrations.set_token_end("github", date.fromisoformat(day), integrations.github_token())
         await set_state("deadlines_said", None)
         await deadlines.run(at(NOW))
-        texts += [(await blocks.ends_page())[0], *(line for _, line in await deadlines.main_lines(NOW))]
+        texts += [(await blocks.ends_page())[0], *(await deadlines.main_block(NOW))[0]]
     await report(item("2027-01-05", "A"), item("2027-01-05", "B"))
     await deadlines.run(at(NOW, 13))
     await report(item("2027-05-05", "A"), item("2027-05-05", "B"))
@@ -441,10 +557,13 @@ async def test_english(bot, db, english):
 async def test_what_was_said_stays_out_of_the_sunday_copy(bot, db, tmp_path):
     await report(item("2027-01-05"))
     await deadlines.run(at(NOW))
+    await integrations.set_value("github_token", "ghp_" + "x" * 20)
+    await integrations.set_token_end("github", date(2027, 1, 10), integrations.github_token())
+    await set_state("deadlines_cf", "2027-01-03 0123456789ab")
     copy = tmp_path / "copy.db"
     await shareable_copy(str(copy))
     with sqlite3.connect(copy) as conn:
-        assert conn.execute("SELECT count(*) FROM bot_state WHERE key = 'deadlines_said'").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM bot_state WHERE key LIKE 'deadlines_%' OR key LIKE 'token_end:%'").fetchone() == (0,)
 
 
 # ── A report whose work does not finish names what it complains of ───────────

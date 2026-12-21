@@ -27,6 +27,7 @@ success is said once by reports.scheduler.run_integration_health, and the
 screens show «не отвечает» instead of «✅».
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -68,9 +69,6 @@ async def load():
             _off.add(key)
 
 
-_TOKEN_KINDS = {"github_token": "github", "cf_api_token": "cloudflare"}
-
-
 async def set_value(key: str, value: str | None):
     """A value from the chat; None forgets it and .env is the fallback
     again — the tombstone of «🗑 Отключить» goes away either way."""
@@ -86,9 +84,6 @@ async def set_value(key: str, value: str | None):
         await set_state(f"int_off:{key}", None)
     if key == "cf_zone_id" and _values.get("cf_zone_name"):
         await set_value("cf_zone_name", None)   # another zone: its name is learnt again
-    if key in _TOKEN_KINDS:                     # another token: its end is learnt again (services.deadlines)
-        await set_state(f"token_end:{_TOKEN_KINDS[key]}", None)
-        await set_state("deadlines_cf", None)
 
 
 async def switch_off(key: str) -> bool:
@@ -290,15 +285,31 @@ def github_token() -> str:
     return _get("github_token", config.github_token)
 
 
+def token_mark(token: str) -> str:
+    """Tells one token from another without keeping it: what a service said
+    about a token is stored with its mark and is not said of the next one,
+    wherever that came from — the chat or .env."""
+    return hashlib.sha256(token.encode()).hexdigest()[:12]
+
+
+def _token(kind: str) -> str:
+    return {"github": github_token, "cloudflare": cf_api_token}[kind]()
+
+
 async def token_end(kind: str) -> str | None:
     """The day («2027-01-17») the bot's own token stops working, as its service last named it."""
-    return await get_state(f"token_end:{kind}")
+    day, _, mark = (await get_state(f"token_end:{kind}") or "").partition(" ")
+    return day if day and (token := _token(kind)) and mark == token_mark(token) else None
 
 
-async def set_token_end(kind: str, day: date | None):
-    """None: the token has no end. Written only when it changed — every answer of GitHub names it."""
-    new = day.isoformat() if day else None
-    if await token_end(kind) != new:
+async def set_token_end(kind: str, day: date | None, token: str):
+    """None: the token has no end. `token` is the one that was asked about: an
+    answer about a replaced one is dropped. Written only when it changed —
+    every answer of GitHub names it."""
+    if token != _token(kind):
+        return
+    new = f"{day.isoformat()} {token_mark(token)}" if day else None
+    if await get_state(f"token_end:{kind}") != new:
         await set_state(f"token_end:{kind}", new)
 
 

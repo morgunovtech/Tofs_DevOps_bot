@@ -280,13 +280,16 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     sites = await get_all_sites()
     jobs, watchdog = await job_states(), await heartbeats.watchdog()
     if not sites and not jobs:
+        ends, _ = await deadlines.main_block(billing.today())
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text=t("➕ Добавить первый сайт"), callback_data="site_add")],
+            *([[InlineKeyboardButton(text=t("📅 Сроки"), callback_data="blk:ends")]] if ends else []),
             [InlineKeyboardButton(text=t("⚙️ Настройки"), callback_data="menu_settings")]])
         return (t("👋 Пока ни за чем не слежу. Добавь первый сайт — и я начну проверять его каждые "
                   "{minutes} мин и напишу, только если что-то сломается. Там же "
                   "можно добавить бота или задачу по расписанию: скажу, если замолчит.")
-                .format(minutes=settings.check_interval_minutes()), kb)
+                .format(minutes=settings.check_interval_minutes())
+                + ("\n".join(["\n", t("<b>Сроки</b>"), *ends]) if ends else ""), kb)
 
     incidents = await get_active_incidents()
     # Problems first (a stable sort: within a level the sites keep their
@@ -301,7 +304,9 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     srv = await all_servers([(s, icon, state) for s, icon, state, _ in all_states], reported)
     server_jobs = {r.job.name for r in reported if r.server}
     others = {r.job.name: r for r in reported if not r.server}
-    bills, ends = await billing_lines(), await deadlines.main_lines(billing.today())
+    bills = await billing_lines()
+    ends, ends_soon = await deadlines.main_block(
+        billing.today(), {r.job.name for r in reported if servers_mod.in_touch(r.job)})
     systems = await system_lines(watchdog)
 
     lines: list[str] = []
@@ -320,7 +325,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     lines += ["", t("<b>Оплаты</b>"), *(line for _, line in bills)] if bills else \
              ["", t("<b>Оплаты</b>"), t("Пока не заведены — кнопка «💳 Оплаты»: напомню за неделю до списания.")]
     if ends:
-        lines += ["", t("<b>Сроки</b>"), *(line for _, line in ends)]
+        lines += ["", t("<b>Сроки</b>"), *ends]
     lines += ["", t("<b>Боты и задачи</b>")]
     for j in jobs:
         if j.name in others:
@@ -335,7 +340,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     problems = [icon for _, icon, _, _ in states if icon in PROBLEM_ICONS]
     problems += [icon for s in srv if s.icon in PROBLEM_ICONS for icon in (s.count or [s.icon])]
     problems += [icon for icon, _, _ in mail if icon in PROBLEM_ICONS]
-    problems += [icon for icon, _ in (*bills, *ends) if icon in PROBLEM_ICONS]
+    problems += [icon for icon, _ in bills if icon in PROBLEM_ICONS] + ends_soon
     for r in others.values():
         problems += servers_mod.report_problems(r)
     problems += [j.icon for j in jobs if j.icon in PROBLEM_ICONS and j.name not in others and j.name not in server_jobs]

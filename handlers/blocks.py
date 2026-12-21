@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from handlers.common import STALE_TAP, ack, render
+from handlers.common import STALE_TAP, ack, cb_int, render
 from reports.scheduler import PULLED_FRESH_HOURS, backup_info, pulled_at, send_copy_to_owner
 from services import billing, deadlines, heartbeats, settings, updates
 from services.heartbeats import job_states
@@ -79,19 +79,24 @@ async def cb_bots(call: CallbackQuery):
     await render(call, *await bots_page())
 
 
-async def ends_page() -> tuple[str, InlineKeyboardMarkup]:
-    """📅 Every date the bot reminds of (services.deadlines), the nearest first."""
-    lines = await deadlines.page_lines(billing.today())
-    return ("\n".join([t("📅 Сроки"), "", *(lines or [t("Сроков пока нет.")]), "",
+async def ends_page(wanted: int = 0) -> tuple[str, InlineKeyboardMarkup]:
+    """📅 Every date the bot reminds of (services.deadlines), the nearest
+    first; as many as fit one message to a page (blk:ends:<page>)."""
+    pages = await deadlines.pages(billing.today()) or [[t("Сроков пока нет.")]]
+    page = min(max(wanted, 0), len(pages) - 1)
+    nav = [InlineKeyboardButton(text=arrow, callback_data=f"blk:ends:{n}")
+           for arrow, n in (("◀", page - 1), ("▶", page + 1)) if 0 <= n < len(pages)]
+    head = t("📅 Сроки") + (t(" · страница {n} из {pages}").format(n=page + 1, pages=len(pages)) if nav else "")
+    return ("\n".join([head, "", *pages[page], "",
                        t("Напомню за 14, 7, 3 и 1 день и в последний день. Продлишь — дата сдвинется сама, а из файла "
                          "оплат — когда поправишь её там.")]),
-            InlineKeyboardMarkup(inline_keyboard=[[_home()]]))
+            InlineKeyboardMarkup(inline_keyboard=[*([nav] if nav else []), [_home()]]))
 
 
-@router.callback_query(F.data == "blk:ends")
+@router.callback_query(F.data.startswith("blk:ends"))
 async def cb_ends(call: CallbackQuery):
     await ack(call)
-    await render(call, *await ends_page())
+    await render(call, *await ends_page(cb_int(call.data.removeprefix("blk:ends").lstrip(":")) or 0))
 
 
 @router.callback_query(F.data == "sys:backup")
