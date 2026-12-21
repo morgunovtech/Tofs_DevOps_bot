@@ -154,13 +154,33 @@ async def test_a_machine_that_went_silent_does_not_silence_its_dates(bot, db):
     assert "Claude" in bot.sent[-1]["text"]
 
 
+async def test_a_date_missing_from_one_report_is_not_said_again(bot, db):
+    await report(item("2027-01-05"))
+    await deadlines.run(at(NOW))
+    await report(item(None))                   # the machine could not read the date this time
+    await deadlines.run(at(NOW, 13))
+    await report(item("2027-01-05"))
+    await deadlines.run(at(NOW, 14))
+    assert len(bot.sent) == 1
+
+
 async def test_a_removed_job_takes_its_dates_with_it(bot, db):
     await report(item("2027-01-05"))
     await deadlines.run(at(NOW))
     await settings.remove_heartbeat_job("home")
     assert await deadlines.known() == []
-    await deadlines.run(at(NOW, 13))
+    await deadlines.run(at(NOW + timedelta(days=deadlines.FORGET_DAYS)))
+    assert "home" in await get_state("deadlines_said")
+    await deadlines.run(at(NOW + timedelta(days=deadlines.FORGET_DAYS + 1)))
     assert await get_state("deadlines_said") == "{}" and len(bot.sent) == 1
+
+
+@pytest.mark.parametrize("broken", ["", "[]", "{", '{"a": 5}', '{"a": ["x", "2027-01-01"]}'])
+async def test_a_broken_memory_is_an_empty_one(bot, db, broken):
+    await set_state("deadlines_said", broken)
+    await report(item("2027-01-05"))
+    await deadlines.run(at(NOW))
+    assert len(bot.sent) == 1
 
 
 # ── The file ─────────────────────────────────────────────────────────────────

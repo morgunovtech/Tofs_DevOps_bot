@@ -15,7 +15,7 @@ takes: there is no «done» button to forget."""
 
 import json
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
 import aiohttp
@@ -34,7 +34,8 @@ logger = logging.getLogger(__name__)
 
 STEPS = [0, 1, 3, 7, 14]
 SOON = STEPS[-1]
-_SAID = "deadlines_said"        # {key: the step already said}
+_SAID = "deadlines_said"        # {key: [the step already said, the day the date was last seen]}
+FORGET_DAYS = 60                # a date gone from its source: what was said about it is kept this long
 _CF_ASKED = "deadlines_cf"      # the day Cloudflare was last asked about its token
 _TIMEOUT = aiohttp.ClientTimeout(total=20)
 # token: (what it is, what to do about it)
@@ -171,12 +172,11 @@ async def _ask_cloudflare(now: date):
     await set_state(_CF_ASKED, now.isoformat())
 
 
-async def _said() -> dict[str, int]:
+async def _said() -> dict[str, tuple[int, str]]:
     try:
-        said = json.loads(await get_state(_SAID) or "{}")
-    except ValueError:
+        return {k: (int(step), str(seen)) for k, (step, seen) in json.loads(await get_state(_SAID) or "{}").items()}
+    except (ValueError, TypeError, AttributeError):
         return {}
-    return {k: v for k, v in said.items() if isinstance(v, int)} if isinstance(said, dict) else {}
 
 
 async def run(now: datetime | None = None):
@@ -189,18 +189,20 @@ async def run(now: datetime | None = None):
     today = now.date()
     await _ask_cloudflare(today)
     was, found = await _said(), await known()
+    before = {key: step for key, (step, _) in was.items()}
     steps = {d.key: current_threshold(d.days(today), STEPS) for d in found}
-    due = [d for d in found if step_to_say(d.days(today), was.get(d.key), STEPS) is not None]
-    renewed = [d for d in found if d.key in was and steps[d.key] is None]
-    # What is gone from its source is forgotten; a date moved a little (3 → 10 days) starts from its new step.
-    said = {d.key: steps[d.key] for d in found if steps[d.key] is not None and d not in due}
-    if due and await notifier.send(reminder_text(due, today), Priority.NORMAL, reply_markup=_links(due)):
-        said |= {d.key: steps[d.key] for d in due}
-    else:
-        said |= {d.key: was[d.key] for d in due if d.key in was}
+    due = [d for d in found if step_to_say(d.days(today), before.get(d.key), STEPS) is not None]
+    renewed = [d for d in found if d.key in before and steps[d.key] is None]
+    said = steps
+    if due and not await notifier.send(reminder_text(due, today), Priority.NORMAL, reply_markup=_links(due)):
+        said = said | {d.key: before.get(d.key) for d in due}
     if renewed and not await notifier.send(
             "\n".join(t("✅ {name}: продлено, теперь до {date}.").format(
                 name=esc(d.name), date=day_words(d.until, year=True)) for d in renewed), Priority.NORMAL):
-        said |= {d.key: was[d.key] for d in renewed}
-    if said != was:
-        await set_state(_SAID, json.dumps(said, ensure_ascii=False))
+        said = said | {d.key: before[d.key] for d in renewed}
+    # A line may miss one report (a check that timed out): its step is kept, or it would be said again.
+    oldest = (today - timedelta(days=FORGET_DAYS)).isoformat()
+    kept = {key: v for key, v in was.items() if key not in steps and v[1] >= oldest}
+    kept |= {key: (step, today.isoformat()) for key, step in said.items() if step is not None}
+    if kept != was:
+        await set_state(_SAID, json.dumps(kept, ensure_ascii=False))
