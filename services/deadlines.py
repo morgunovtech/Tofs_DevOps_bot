@@ -59,6 +59,7 @@ class Deadline(NamedTuple):
     url: str | None = None
     marked_by: str | None = None        # the job whose report has this line not ✅ already
     job: str | None = None              # the job whose report named the date
+    line: str | None = None             # and the name of its line
 
     def days(self, now: date) -> int:
         return (self.until - now).days
@@ -76,7 +77,8 @@ async def _from_reports() -> list[Deadline]:
             name = item["name"]
             if until := _day(item.get("until")):
                 out.append(Deadline(f"report:{job}:{names[name]}:{name}", f"{title} · {name}", until,
-                                    item.get("todo") or "", marked_by=job if item["level"] != "ok" else None, job=job))
+                                    item.get("todo") or "", marked_by=job if item["level"] != "ok" else None,
+                                    job=job, line=name))
             names[name] += 1        # a line without its date this time keeps its number too
     return out
 
@@ -207,6 +209,11 @@ async def _ask_cloudflare(now: date):
     await set_state(_CF_ASKED, asked)
 
 
+def _things(d: Deadline) -> list[str]:
+    """How «📋 Дела» may call it: as a date, or as the line of the report that is not ✅ any more."""
+    return [f"end:{d.key}", *([f"report:{d.marked_by}:{d.line}"] if d.marked_by else [])]
+
+
 async def _said() -> dict[str, tuple[int, str]]:
     try:
         return {k: (int(step), str(seen)) for k, (step, seen) in json.loads(await get_state(_SAID) or "{}").items()}
@@ -229,7 +236,7 @@ async def run(now: datetime | None = None):
     steps = {d.key: current_threshold(d.days(today), STEPS) for d in found}
     marks = await todo.marks()      # put aside in «📋 Дела»: counts as said
     due = [d for d in found if step_to_say(d.days(today), before.get(d.key), STEPS) is not None
-           and not todo.hidden(marks.get(f"end:{d.key}"), icon(d, today))]
+           and not any(todo.hidden(marks.get(key), icon(d, today)) for key in _things(d))]
     renewed = [d for d in found if d.key in before and steps[d.key] is None]
     said = dict(steps)
     for group in groups(due, lambda d: _due_words(d, today)):

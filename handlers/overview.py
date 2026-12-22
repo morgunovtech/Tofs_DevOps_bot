@@ -254,7 +254,7 @@ _BACKUP = re.compile(r"копи[яию]|бэкап|бекап|архив|рез�
 
 
 def is_backup(item: dict) -> bool:
-    return item.get("topic") == "backup" or bool(_BACKUP.search(item.get("name") or ""))
+    return item.get("topic") == heartbeats.BACKUP or bool(_BACKUP.search(item.get("name") or ""))
 
 
 class Copy(NamedTuple):

@@ -2,15 +2,16 @@
 and when, and the reminders of a payment switched off and on again."""
 
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import FakeCall, buttons
 
 from db.database import get_state, set_state
+from handlers import about, blocks, heartbeats, menu, overview, todo
 from handlers import billing as bill_screens
-from handlers import blocks, heartbeats, menu, overview, todo
-from services import billing, notifier, register, settings, sitestatus
+from reports import scheduler
+from services import billing, deadlines, notifier, register, settings, sitestatus
 from services import heartbeats as jobs
 from services import todo as marks
 from utils.clock import utcnow
@@ -93,7 +94,7 @@ async def test_a_site_that_breaks_otherwise_is_a_new_thing(bot, db):
     sid = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(sid, "avail", status="down", ms=None, error="HTTP 502")
     [x] = await things()
-    assert x.key == f"site:{sid}:🔴" and x.section == "sites" and x.callback == f"check_site:{sid}"
+    assert x.key == f"site:{sid}:{todo._same(x.words)}" and x.section == "sites" and x.callback == f"check_site:{sid}"
 
 
 async def test_the_answers_are_tidied_once_their_thing_is_long_gone(db):
@@ -101,7 +102,7 @@ async def test_the_answers_are_tidied_once_their_thing_is_long_gone(db):
     await marks.hide("b", "🟠", None)
     await marks.hide("c", "🟠", utcnow() - timedelta(minutes=1))
     await marks.remember([("a", "🟠"), ("x", "🟠")])
-    await marks.tidy(["a"])
+    assert await marks.tidy(["a"]) == set()
     assert set(await marks.marks()) == {"a", "b"}                       # «b» may be back in a day or two
     assert await marks.new([("a", "🟠"), ("x", "🟠"), ("a", "🔴")]) == {"a", "x"}
     found = await marks.marks()
@@ -202,3 +203,115 @@ async def test_home_goes_under_every_alert(bot, db):
     call = FakeCall(notifier.HOME_NEW)
     await menu.cb_home_below(call)
     assert call.message.texts                                            # below: the alert itself stays
+
+
+async def put_off_till_now(key: str):
+    found = await marks.marks()
+    found[key]["until"] = (utcnow() - timedelta(minutes=1)).isoformat()
+    await set_state(marks.MARKS, json.dumps(found))
+
+
+@pytest.mark.parametrize("full", [False, True])
+async def test_what_was_put_off_is_said_in_the_morning(bot, db, monkeypatch, full):
+    """Even a thing the bot had written about by itself, in both kinds of morning."""
+    monkeypatch.setattr(settings, "digest_full", lambda: full)
+    await billing.add("Hetzner", "5 €", billing.today() + timedelta(days=2), 1, 1, None)
+    [x] = await things()
+    assert x.said
+    await press("d1", x.tag)
+    await put_off_till_now(x.key)
+
+    async def refused(*args, **kwargs):
+        return False
+    real = notifier.send
+    monkeypatch.setattr(notifier, "send", refused)
+    await scheduler._morning_news(only_back=full)               # did not go: owed
+    monkeypatch.setattr(notifier, "send", real)
+    await scheduler._morning_news(only_back=full)
+    assert len(bot.sent) == 1 and "Новое к утру: 1" in bot.sent[0]["text"] and "Hetzner" in bot.sent[0]["text"]
+    await scheduler._morning_news(only_back=full)
+    assert len(bot.sent) == 1 and await marks.marks() == {}
+
+
+async def test_no_answer_outlives_its_trouble_in_the_full_digest(bot, db, monkeypatch):
+    monkeypatch.setattr(settings, "digest_full", lambda: True)
+    await reporting("nas", line("Диск"))
+    await press("never", (await things())[0].tag)
+    await reporting("nas", line("Диск", "ok"))
+    found = await marks.marks()
+    for mark in found.values():
+        mark["seen"] = (utcnow() - timedelta(days=4)).isoformat()
+    await set_state(marks.MARKS, json.dumps(found))
+    await scheduler.send_morning_report()
+    assert await marks.marks() == {}
+
+
+async def down(db, sid: int, kind: str = "availability") -> int:
+    await db.save_incident(sid, kind, "HTTP 502", "critical")
+    return (await db.get_open_incident(sid, kind))["id"]
+
+
+async def test_an_answer_about_a_site_that_is_down(bot, db):
+    """«Не надо» stops «лежит уже…» too, and hides no other 🔴 of the site."""
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="down", ms=None, error="HTTP 502")
+    seo = await down(db, sid, "seo")
+    [x] = await things()
+    assert x.key == f"site:{sid}:seo" and x.incident is None
+    await press("never", x.tag)
+    assert await things() == [] and await get_state(f"ack:{seo}") is None
+    inc = await down(db, sid)
+    [x] = await things()
+    assert x.key == f"site:{sid}:down"
+    await press("never", x.tag)
+    assert await get_state(f"ack:{inc}") == scheduler.ACK_UNTIL_UP
+    await todo.cb_back(FakeCall("todo:back"))
+    assert await get_state(f"ack:{inc}") is None
+    await press("d7", x.tag)
+    assert datetime.fromisoformat(await get_state(f"ack:{inc}")) > datetime.now(UTC) + timedelta(days=5)
+
+
+async def test_a_red_line_already_rung_about_is_not_morning_news(bot, db):
+    await reporting("nas", line("RAID", "critical", "выпал диск"))
+    await set_state("hb_report:nas", json.dumps({"line": "RAID"}))
+    [job] = await jobs.job_states()
+    assert (await things())[0].said is job.reporting
+    assert await jobs.red_said("nas") == "RAID"
+    await set_state("hb_report:nas", "{")
+    assert await jobs.red_said("nas") is None
+
+
+def test_a_line_may_say_it_is_a_copy():
+    status = jobs.parse_status({"items": [line("B2", topic="backup"), line("C", topic="cats")]})
+    assert [overview.is_backup(i) for i in status["items"]] == [True, False]
+
+
+async def test_a_deadline_put_aside_as_a_line_of_a_report_is_not_said(bot, db, monkeypatch):
+    until = (datetime.now() + timedelta(days=3)).date()
+    await reporting("claude", line("Вход", until=until.isoformat()))
+    [d] = await deadlines.known()
+    assert deadlines._things(d) == [f"end:{d.key}", "report:claude:Вход"]
+    await marks.hide("report:claude:Вход", "🟠", None)
+    await deadlines.run(datetime.now().replace(hour=23))
+    assert bot.sent == []
+
+
+async def test_home_never_calls_a_stale_copy_fresh(bot, db):
+    """A copy a bot reports about, and one the owner has put aside."""
+    await reporting("nas", line("Копия B2", text="не было 9 дн"))
+    def copies(v, *more):
+        return next(x for x in menu.section_lines(v, *more) if "Копии" in x)
+    v = await overview.gather()
+    shown, aside = await todo.split(v)
+    assert "🟠 Копии" in copies(v, shown, aside) and "все свежие" not in copies(v, shown, aside)
+    for x in shown:
+        await press("never", x.tag)
+    shown, aside = await todo.split(v)
+    assert "свежие" not in copies(v, shown, aside)
+
+
+async def test_how_i_work_says_what_really_rings(db):
+    assert "сменили настройки домена" in about.how_text()
+    await settings.set_ring_only_down(True)
+    assert "так ты выбрал" in about.how_text() and "сменили настройки домена" not in about.how_text()
+    await settings.set_ring_only_down(False)

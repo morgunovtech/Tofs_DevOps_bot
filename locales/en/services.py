@@ -837,7 +837,7 @@ STRINGS: dict[str, str] = {
     "открыто только нужное: {ports}": "only what is needed is open: {ports}",
     "ещё не знаю адреса — узнаю из следующего отчёта": "no address yet — the next report will tell it",
     "выходит в сеть по IPv6 — отсюда такой адрес не проверить": "goes online over IPv6 — such an address cannot be checked from here",
-    "выходит в сеть через другой сервер — свой адрес не виден": "goes online through another server — its own address is not seen",
+    "у неё один адрес с другой машиной — чьи порты открыты, не различить": "it shares an address with another machine — whose ports are open cannot be told",
     "за неё отвечает сетевое оборудование — порты не различить": "network equipment answers for it — the ports cannot be told apart",
     "адрес не определился": "the address did not resolve",
     # ── services/billing.py, services/register.py, services/updates.py ────────────

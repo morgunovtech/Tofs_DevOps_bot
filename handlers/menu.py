@@ -3,6 +3,8 @@ per section — sites, bots, machines, copies, dates. Five sections and no
 more: a new function goes into one of them, the screen does not grow.
 Details are a tap away (handlers.blocks, handlers.sites, handlers.todo)."""
 
+from collections.abc import Iterable
+
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -10,7 +12,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from handlers import todo
 from handlers.common import ack, render
-from handlers.overview import View, checked_at, gather, mute_until_local
+from handlers.overview import Copy, View, checked_at, gather, mute_until_local
 from services import maintenance, notifier, servers, settings
 from services import todo as todo_marks
 from utils.i18n import plural, t
@@ -25,7 +27,9 @@ SECTION_NAMES = {"sites": "Сайты", "bots": "Боты", "machines": "Маш�
 def _section_words(v: View, section: str) -> str:
     """The section when all is well in it."""
     if section == "sites":
-        n = len(v.pages)
+        n, fine = len(v.pages), sum(i == "✅" for _, i, _ in v.pages)
+        if fine < n:
+            return t("открываются {fine} из {n}").format(fine=fine, n=n)
         return f"{n} {plural(n, 'открывается', 'открываются', 'открываются')}"
     if section == "bots":
         n = len(v.in_section("bots"))
@@ -34,9 +38,16 @@ def _section_words(v: View, section: str) -> str:
         names = [s.name for s in v.servers]
         return ", ".join(names[:4]) + (t(" и ещё {n}").format(n=len(names) - 4) if len(names) > 4 else "")
     if section == "copies":
-        return t("все свежие") if any(c.icon == "✅" for c in v.copies) else v.copies[0].words
+        if all(c.icon == "✅" for c in v.copies):
+            return t("все свежие")
+        bad = _worst_copy(v)
+        return f"{bad.name}: {bad.words}"
     first = next((e for e in v.ends if not e.auto and not e.quiet), None)
     return t("ближайший {date}").format(date=day_words(first.until)) if first else t("пока нет")
+
+
+def _worst_copy(v: View) -> Copy:
+    return min(v.copies, key=lambda c: servers.RANK.get(c.icon, 9))
 
 
 def _waiting(v: View, section: str) -> bool:
@@ -46,20 +57,31 @@ def _waiting(v: View, section: str) -> bool:
     return bool(icons) and all(i == "⏳" for i in icons)
 
 
-def section_lines(v: View, things: list[todo_marks.Thing]) -> list[str]:
-    """A line per section: its worst level, and how much in it waits for the owner."""
+def section_lines(v: View, things: list[todo_marks.Thing], aside: Iterable[todo_marks.Thing] = ()) -> list[str]:
+    """A line per section: its worst level, and how much in it waits for the
+    owner. What the owner has put aside is «💤», never «✅»."""
     lines = []
     for section, name in SECTION_NAMES.items():
         if (section == "sites" and not v.pages) or (section == "machines" and not v.servers):
             continue
         mine = [x.icon for x in things if x.section == section]
+        asleep = 0 if mine else sum(x.section == section for x in aside)
         if section == "ends":
             words = _section_words(v, section)
         elif mine:
             words = t("требует внимания: {n}").format(n=len(mine))
+        elif asleep:
+            words = t("отложено: {n}").format(n=asleep)
         else:
             words = t("жду первой проверки") if _waiting(v, section) else _section_words(v, section)
-        icon = servers.worst(mine) if mine else "⏳" if _waiting(v, section) else "✅"
+        if mine:
+            icon = servers.worst(mine)
+        elif asleep:
+            icon = "💤"
+        elif _waiting(v, section):
+            icon = "⏳"
+        else:
+            icon = _worst_copy(v).icon if section == "copies" else "✅"
         lines.append(f"{icon} {t(name)} · {esc(words)}")
     return lines
 
@@ -95,7 +117,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
     lines += [f"{i}. {todo_marks.line(x)}" for i, x in enumerate(shown, 1)]
     if len(things) > len(shown):
         lines.append(t("… и ещё {n}").format(n=len(things) - len(shown)))
-    lines += [*([""] if things else []), *section_lines(v, things)]
+    lines += [*([""] if things else []), *section_lines(v, things, aside)]
 
     chips = []
     mute_until = await mute_until_local()

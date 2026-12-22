@@ -12,18 +12,22 @@ A port the owner watches with a tcp:// check is open on purpose; so is one
 marked «Так и должно быть». A port counts as open only when it answered
 twice. Everything «open» at once is a middlebox answering for the machine,
 and a machine that leaves through another server's address (a VPN) would
-be judged by that server's ports: both are «не смог проверить», never ✅.
+be judged by that server's ports, so two machines behind one address are not
+told apart: all are «не смог проверить», never ✅. Nor is anything judged
+while the bot's own way out is closed (_can_see): the last answers stay.
 
 The addresses are private: they live in bot_state («hb_from:<job>») and
 never reach a log, a screen or the copy sent to Telegram."""
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import ipaddress
 import json
 import logging
 import socket
+from collections import Counter
 from collections.abc import Iterable
 from datetime import timedelta
 from typing import NamedTuple
@@ -53,9 +57,20 @@ STALE = timedelta(hours=36)
 # kind of a check that gave no verdict → words
 WHY = {"none": "ещё не знаю адреса — узнаю из следующего отчёта",
        "ipv6": "выходит в сеть по IPv6 — отсюда такой адрес не проверить",
-       "shared": "выходит в сеть через другой сервер — свой адрес не виден",
+       "shared": "у неё один адрес с другой машиной — чьи порты открыты, не различить",
        "all": "за неё отвечает сетевое оборудование — порты не различить",
        "dns": "адрес не определился"}
+
+
+# The bot's own trouble, not an answer of the machine.
+_OWN_TROUBLE = {errno.ENETUNREACH, errno.ENETDOWN, errno.EMFILE, errno.ENFILE, errno.EPERM, errno.EACCES,
+                errno.EADDRNOTAVAIL}
+# Open to everyone, and not a web port: asked before and after the machines.
+_CONTROL = (("github.com", 22), ("gitlab.com", 22))
+
+
+class CannotSee(Exception):
+    """The bot could not even ask."""
 
 
 class Target(NamedTuple):
@@ -144,12 +159,23 @@ async def _resolve(address: str) -> str | None:
 async def _is_open(ip: str, port: int) -> bool:
     try:
         _, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), _TIMEOUT)
-    except (OSError, TimeoutError):
+    except (OSError, TimeoutError) as e:
+        if getattr(e, "errno", None) in _OWN_TROUBLE:
+            raise CannotSee from e
         return False
     writer.close()
     with contextlib.suppress(OSError, TimeoutError):
         await asyncio.wait_for(writer.wait_closed(), 1)
     return True
+
+
+async def _can_see() -> bool:
+    """The bot's own way out is open, and not for web ports alone: silence
+    of a machine means «closed» only then."""
+    try:
+        return any([await _is_open(host, port) for host, port in _CONTROL])
+    except CannotSee:
+        return False
 
 
 async def _open_ports(ip: str, ports: Iterable[int]) -> list[int]:
@@ -179,19 +205,28 @@ async def _probe(ip: str | None, others: set[str]) -> dict:
 async def run():
     """Twice a day: every machine, one after another; a port that has just
     turned up open is said once — then it waits in «📋 Дела»."""
+    if not await _can_see():
+        logger.warning("Open ports: my own way out is closed, nothing judged")
+        return
     before, now = await _load(), utcnow().isoformat(timespec="seconds")
     known = await targets()
     ips = {x.key: await _resolve(x.address) if x.address else None for x in known}
     hosts = {ip for key, ip in ips.items() if ip and key.startswith("host:")}
+    twice = {ip for ip, n in Counter(ip for key, ip in ips.items() if ip and key.startswith("job:")).items() if n > 1}
     after = {}
     for x in known:
         if x.address is None:
             found = {"why": "none"}
         else:
-            found = await _probe(ips[x.key], hosts if x.key.startswith("job:") else set())
+            try:
+                found = await _probe(ips[x.key], hosts | twice if x.key.startswith("job:") else set())
+            except CannotSee:
+                return
         old = before.get(x.key, {})
         after[x.key] = {**found, "at": now, "watched": sorted(x.watched), "allowed": old.get("allowed", []),
                         "told": old.get("told", [])}
+    if not await _can_see():        # lost on the way: silence was not «closed»
+        return
     # «Так и должно быть» pressed while the ports were being asked must not be lost.
     for key, row in (await _load()).items():
         if key in after:
@@ -230,8 +265,21 @@ def allow_kb(key: str, ports: list[int]) -> InlineKeyboardMarkup:
 
 def allow_button(key: str, ports: list[int], tail: str = "") -> InlineKeyboardButton:
     """Names the machine by a short hash and the ports it was shown for."""
-    return InlineKeyboardButton(text=t("👌 Так и должно быть"),
-                                callback_data=f"out:ok:{_tag(key)}:{'-'.join(map(str, ports[:6]))}{tail}")
+    return InlineKeyboardButton(text=t("👌 Так и должно быть"), callback_data=f"out:ok:{_tag(key)}:{_pack(ports)}{tail}")
+
+
+def _pack(ports: Iterable[int]) -> str:
+    """All of them in a few characters: a bit per port of PORTS, in hex —
+    a new port goes to the end of PORTS, or the old buttons mean others."""
+    return f"{sum(1 << i for i, p in enumerate(PORTS) if p in ports):x}"
+
+
+def unpack(mask: str) -> list[int]:
+    try:
+        bits = int(mask, 16)
+    except ValueError:
+        return []
+    return [p for i, p in enumerate(PORTS) if bits >> i & 1]
 
 
 async def allow(tag: str, ports: list[int]) -> str | None:

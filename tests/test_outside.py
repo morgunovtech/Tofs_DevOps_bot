@@ -1,6 +1,7 @@
 """🖥 A machine must be closed from the internet: whose address is tried,
 what counts as open, what is said once, and that no address leaks."""
 
+import errno
 import json
 import sqlite3
 from datetime import timedelta
@@ -19,10 +20,10 @@ IP, VPS = "8.8.4.4", "8.8.8.8"          # any public addresses: nothing is ever 
 @pytest.fixture
 def ports(monkeypatch):
     """{ip: open ports} instead of the network."""
-    found: dict[str, set[int]] = {}
+    found: dict = {}
 
     async def is_open(ip, port):
-        return port in found.get(ip, ())
+        return port in found.get(ip, ()) or (ip, port) in outside._CONTROL[:found.get("control", 1)]
     monkeypatch.setattr(outside, "_is_open", is_open)
     monkeypatch.setattr(outside, "_AGAIN", 0)
     return found
@@ -87,7 +88,7 @@ async def test_open_on_purpose(bot, db, ports):
     await outside.run()
     assert len(bot.sent) == 1 and (await todo._now())[0] == []
     assert (await outside.verdicts())[f"host:{VPS}"].words == "открыто только нужное: 22, 443"
-    call = FakeCall("out:ok:0000000000:22:a")
+    call = FakeCall("out:ok:0000000000:2:a")
     await todo.cb_allow(call)
     assert call.message.texts[-1] == "Этого сервера уже нет в списке."
 
@@ -152,3 +153,50 @@ async def test_the_card_says_it_and_the_address_stays_inside(bot, db, ports, tmp
     await shareable_copy(str(path))
     rows = sqlite3.connect(path).execute("SELECT key, value FROM bot_state").fetchall()
     assert not [k for k, value in rows if IP in f"{k}{value}"]
+
+
+async def test_every_port_shown_is_allowed(bot, db, ports):
+    await machine()
+    ports[IP] = set(list(outside.PORTS)[:12])
+    await outside.run()
+    data = bot.sent[0]["reply_markup"].inline_keyboard[0][0].callback_data
+    assert len(data.encode()) <= 64
+    await todo.cb_allow(FakeCall(data))
+    assert (await todo._now())[0] == []
+    assert outside.unpack(outside._pack(outside.PORTS)) == list(outside.PORTS) and outside.unpack("x") == []
+
+
+async def test_nothing_is_judged_while_the_bot_cannot_see_out(bot, db, ports, monkeypatch):
+    """Its own network is not «закрыто, как и должно быть»: the last answer stays."""
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+    ports |= {IP: set(), "control": 0}
+    await outside.run()
+    assert (await outside.verdicts())["job:nas"].bad == [445]
+
+    async def refused(ip, port):
+        raise outside.CannotSee
+    monkeypatch.setattr(outside, "_is_open", refused)
+    await outside.run()
+    assert (await outside.verdicts())["job:nas"].bad == [445]
+
+
+@pytest.mark.parametrize("error, own", [(errno.ENETUNREACH, True), (errno.EMFILE, True), (errno.ECONNREFUSED, False), (None, False)])
+async def test_the_bots_own_trouble_is_not_a_closed_port(monkeypatch, error, own):
+    async def fail(*args):
+        raise OSError(error, "x") if error else TimeoutError
+    monkeypatch.setattr(outside.asyncio, "open_connection", fail)
+    if own:
+        with pytest.raises(outside.CannotSee):
+            await outside._is_open(IP, 22)
+    else:
+        assert await outside._is_open(IP, 22) is False
+
+
+async def test_two_machines_behind_one_address_are_not_told_apart(bot, db, ports):
+    await machine("nas")
+    await machine("vpn")
+    ports[IP] = {22}
+    await outside.run()
+    assert {v.icon for v in (await outside.verdicts()).values()} == {"⚠️"} and bot.sent == []

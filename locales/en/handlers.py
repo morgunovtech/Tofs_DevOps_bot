@@ -1563,6 +1563,8 @@ STRINGS: dict[str, str] = {
     "<b>Когда пишу сам</b>": "<b>When I write first</b>",
     "🔴 Сломалось — сразу и со звуком, даже ночью: сайт не открывается, сменили настройки домена, сайт закрыт от поиска.":
         "🔴 Something broke — at once and with a sound, even at night: a site does not open, the domain settings were changed, a site is closed to search.",
+    "🔴 Сломалось — сразу. Со звуком, даже ночью, — только когда сайт не открывается: так ты выбрал в настройках.":
+        "🔴 Something broke — at once. With a sound, even at night, only when a site does not open: that is your choice in the settings.",
     "🟠 Нужно твоё действие — один раз и без звука. Дальше оно ждёт в «📋 Дела»; о сроках напомню ещё раз ближе к дате.":
         "🟠 You need to act — once and without a sound. Then it waits in «📋 To do»; a deadline is said again nearer the date.",
     "✅ Заработало — если писал, что сломалось.": "✅ It works again — if I wrote that it broke.",
@@ -1584,8 +1586,8 @@ STRINGS: dict[str, str] = {
         "🔕 Be quiet — for a while, all but what rings. 🔧 I'm fixing it — one site for an hour. 🗓 Maintenance windows — on a schedule. 👀 Don't remind — about one breakage. ⏸ Don't rebuild by myself — I repair nothing on my own.",
     "Звонить, только когда сайт лёг, — ⚙️ Настройки → 🔔 Когда писать.": "To ring only when a site is down — ⚙️ Settings → 🔔 When to write.",
     "<b>Значки</b>": "<b>Icons</b>",
-    "🔴 действуй сейчас · 🟠 действуй, но не срочно · ✅ в порядке · ⚠️ не смог проверить, попробую ещё · ⏳ жду первой проверки · 🔧 ты чинишь, молчу · 🔕 напоминания выключены · ℹ️ к сведению":
-        "🔴 act now · 🟠 act, no hurry · ✅ fine · ⚠️ could not check, I will try again · ⏳ waiting for the first check · 🔧 you are fixing it, I am silent · 🔕 reminders are off · ℹ️ for your information",
+    "🔴 действуй сейчас · 🟠 действуй, но не срочно · ✅ в порядке · ⚠️ не смог проверить, попробую ещё · ⏳ жду первой проверки · 🔧 ты чинишь, молчу · 🔕 напоминания выключены · 💤 отложено · ℹ️ к сведению":
+        "🔴 act now · 🟠 act, no hurry · ✅ fine · ⚠️ could not check, I will try again · ⏳ waiting for the first check · 🔧 you are fixing it, I am silent · 🔕 reminders are off · 💤 put aside · ℹ️ for your information",
     "← Как я работаю": "← How I work",
     # ── handlers/menu.py: the main screen ─────────────────────────────────────────
     "Сайты": "Sites",
@@ -1595,6 +1597,8 @@ STRINGS: dict[str, str] = {
     "Сроки": "Deadlines",
     "пока нет": "none yet",
     "все свежие": "all fresh",
+    "открываются {fine} из {n}": "{fine} of {n} open",
+    "отложено: {n}": "put aside: {n}",
     "ближайший {date}": "the nearest {date}",
     "{n} на связи": "{n} in touch",
     "жду первой проверки": "waiting for the first check",

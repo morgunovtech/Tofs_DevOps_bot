@@ -2923,7 +2923,8 @@ def _with_rows(kb: InlineKeyboardMarkup | None, first: list[list[InlineKeyboardB
 
 @_once("morning_report", mark=True)
 async def send_morning_report(late: bool = False):
-    if settings.digest_full():
+    full = settings.digest_full()
+    if full:
         await _full_digest(late)
     else:
         await _morning_news()
@@ -2931,6 +2932,8 @@ async def send_morning_report(late: bool = False):
     # The report is out: a mark the disk refuses is a database problem
     # (health says so), not a broken report.
     try:
+        if full:
+            await _morning_news(only_back=True)
         await set_state("morning_sent_at", datetime.now(UTC).isoformat(timespec="seconds"))
     except sqlite3.OperationalError as e:
         health.db_write_failed(e)
@@ -2943,16 +2946,18 @@ def _todo_button(icon: str, n: int) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=t("{icon} Разобрать дела ({n})").format(icon=icon, n=n), callback_data="todo:a")
 
 
-async def _morning_news():
-    """Only what is new in «📋 Дела» and has had no message of its own;
-    nothing new — nothing is sent."""
+async def _morning_news(only_back: bool = False):
+    """Only what is new in «📋 Дела» and has had no message of its own, and
+    what the owner put off until today; nothing of the kind — nothing is
+    sent. only_back: the full digest has said the rest."""
     things, aside = await todo.waiting()
-    await todo.tidy([x.key for x in (*things, *aside)])
+    back = await todo.tidy([x.key for x in (*things, *aside)])
     for s in await get_all_sites():     # its first audit is among the things now
         await set_state(f"seo_first_audit:{s['id']}", None)
     new = await todo.new(todo.seen(things))
-    news = [x for x in things if x.key in new and not x.said]
+    news = [x for x in things if x.key in new and (x.key in back or not (x.said or only_back))]
     if not news:
+        await todo.show(back)       # seen on a screen since
         return
     lines = [t("🌅 Новое к утру: {n}").format(n=len(news)), ""]
     lines += [f"{i}. {todo.line(x)}" for i, x in enumerate(news[:MORNING_THINGS], 1)]
@@ -2961,6 +2966,7 @@ async def _morning_news():
     kb = InlineKeyboardMarkup(inline_keyboard=[[_todo_button(things[0].icon, len(things))]])
     if await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=kb):
         await todo.remember(todo.seen(news))
+        await todo.show(back)
 
 
 async def _full_digest(late: bool):

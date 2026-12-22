@@ -122,6 +122,15 @@ def red_item(status: dict | None) -> dict | None:
     return next((i for i in (status or {}).get("items", []) if i.get("level") == "critical"), None)
 
 
+async def red_said(job: str) -> str | None:
+    """The 🔴 line of its report the bot has rung about (reports.scheduler._watch_report)."""
+    try:
+        said = json.loads(await get_state(f"hb_report:{job}") or "null")
+    except ValueError:
+        return None
+    return (said.get("line") or None) if isinstance(said, dict) else None
+
+
 def _in_touch(ago: float) -> str:
     return (t("на связи, только что") if ago < 1
             else t("на связи, последний раз {duration} назад").format(duration=fmt_duration(ago)))
@@ -205,6 +214,7 @@ def digest_line(job: Job) -> tuple[str, bool]:
 #               "text": "12 340, +18 за сутки",   ≤ 120
 #               "until": "2027-01-17",            optional: the day it ends (ISO date or date-time) and
 #               "todo": "claude auth login"}],    what renews it, ≤ 120 — services.deadlines reminds
+#               "topic": "backup"                 optional, in an item: the line is a copy — «💾 Копии»
 #    "open_url": "https://t.me/some_bot",         optional, https
 #    "kind": "server",                            optional: the block is a server
 #    "host": "203.0.113.7",                       optional: one line with the tcp/ping checks of this host
@@ -212,6 +222,7 @@ def digest_line(job: Job) -> tuple[str, bool]:
 
 STATUS_ICONS = {"ok": "✅", "warning": "🟠", "critical": "🔴", "unknown": humanize.UNCHECKED}
 MAX_STATUS_ITEMS = 16
+BACKUP = "backup"               # the topic of a line about a copy, when its name does not say it
 
 
 class StatusError(ValueError):
@@ -239,6 +250,7 @@ def parse_status(data) -> dict:
         if not isinstance(text, str):
             raise StatusError(f"items[{i}].text: a string is required")
         out_items.append({"name": name.strip()[:40], "level": level, "text": text.strip()[:120],
+                          **({"topic": BACKUP} if item.get("topic") == BACKUP else {}),
                           **_deadline(item, i)})
     title = data.get("title")
     open_url = data.get("open_url")

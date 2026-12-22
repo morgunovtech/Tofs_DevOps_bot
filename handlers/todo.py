@@ -6,15 +6,17 @@ three answers — «Сделал», «Напомнить позже», «Не н
 
 import hashlib
 import re
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
+from db.database import set_state
 from handlers.blocks import machines_page
 from handlers.common import STALE_TAP, ack, cb_int, render, show
 from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
 from monitors.mail_checker import MAIL_CHECKS
+from reports.scheduler import ACK_UNTIL_UP
 from services import billing, deadlines, heartbeats, outside, register, todo
 from services import servers as servers_mod
 from services.todo import Thing
@@ -41,15 +43,25 @@ def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
     return bool(mine) and all(i["alerted_at"] for i in mine)
 
 
+def _red_kind(v: View, site_id: int, words: str) -> tuple[str, int | None]:
+    """(what a 🔴 site suffers from, the incident when it is down): «Не надо»
+    to one 🔴 must not hide another."""
+    mine = [i for i in v.incidents if i["site_id"] == site_id and i["severity"] == "critical"
+            and i["check_type"] not in MAIL_CHECKS]
+    if down := next((i for i in mine if i["check_type"] == "availability"), None):
+        return "down", down["id"]
+    return "+".join(sorted({i["check_type"] for i in mine})) or _same(words), None
+
+
 def _site_things(v: View) -> list[Thing]:
     out = []
     for site, icon, words in v.states:
         if icon in PROBLEM_ICONS:
             page = is_web_page(site["url"], site.get("http_method"))
             section = "sites" if any(site is s for s, *_ in v.pages) or page else "machines"
-            key = f"site:{site['id']}:{icon if icon != '🟠' else _same(words)}"
-            out.append(Thing(key, icon, section, site_label(site["url"]), words, f"check_site:{site['id']}",
-                             said=_said(v, site["id"])))
+            kind, down = _red_kind(v, site["id"], words) if icon == "🔴" else (_same(words), None)
+            out.append(Thing(f"site:{site['id']}:{kind}", icon, section, site_label(site["url"]), words, f"check_site:{site['id']}",
+                             incident=down, said=_said(v, site["id"])))
     out += [Thing(f"mail:{domain}:{_same(words)}", icon, "sites", t("Почта {domain}").format(domain=domain), words,
                   f"mail:{sid}", said=_said(v, sid, mail=True)) for icon, domain, words, sid in v.mail if icon in PROBLEM_ICONS]
     return out
@@ -66,13 +78,14 @@ async def _job_things(v: View) -> list[Thing]:
         if r is None or not servers_mod.in_touch(j):
             continue
         raw = {i["name"]: i for i in (await heartbeats.job_status(j.name) or {}).get("items", [])}
+        rung = await heartbeats.red_said(j.name) if j.reporting else None
         for icon, name, text in r.items:
             if icon not in PROBLEM_ICONS:
                 continue
             item = raw.get(name, {})
             where = "copies" if section != "bots" and is_backup({"name": name, **item}) else section
             out.append(Thing(f"report:{j.name}:{name}", icon, where, f"{title}: {name}", text, card_of(j.name),
-                             item.get("todo") or ""))
+                             item.get("todo") or "", said=icon == "🔴" and name == rung))
     return out
 
 
@@ -229,22 +242,28 @@ def _morning(days: int) -> datetime:
     return datetime.combine(day, time(), local_tz())
 
 
+async def _put_aside(x: Thing, until: datetime | None):
+    await todo.hide(x.key, x.icon, until)
+    if x.incident is not None:      # «лежит уже…» rings by itself: the answer is for it too
+        await set_state(f"ack:{x.incident}", until.astimezone(UTC).isoformat() if until else ACK_UNTIL_UP)
+
+
 async def _answer(x: Thing, what: str) -> str:
     """Carry out one of the three answers; the words for the toast."""
     if what == "done":
         if x.bill is not None and (s := await billing.get(x.bill)) and x.key == f"bill:{s.id}:{s.due}":
             s = await billing.mark_paid(s)
             return t("Записал. Следующее списание — {date}").format(date=day_words(s.due_date)) if s else t("Записал")
-        await todo.hide(x.key, x.icon, utcnow() + timedelta(days=1))
+        await _put_aside(x, utcnow() + timedelta(days=1))
         return t("Хорошо. Если завтра не изменится — верну в дела")
     if what == "never":
         if x.hush:
             await billing.set_quiet(x.hush, True)
             return t("Больше не напоминаю. Вернуть — «📅 Сроки»")
-        await todo.hide(x.key, x.icon, None)
+        await _put_aside(x, None)
         return t("Убрал. Станет хуже — скажу")
     days = int(what[1:])
-    await todo.hide(x.key, x.icon, _morning(days))
+    await _put_aside(x, _morning(days))
     return t("Отложил до {date}").format(date=day_words(_morning(days).date()))
 
 
@@ -280,6 +299,9 @@ async def cb_back(call: CallbackQuery):
         return
     _, aside = await split(await gather())
     await todo.show([x.key for x in aside])
+    for x in aside:
+        if x.incident is not None:
+            await set_state(f"ack:{x.incident}", None)
     await render(call, *await page())
 
 
@@ -321,7 +343,7 @@ async def cb_allow(call: CallbackQuery):
         await call.message.answer(t(STALE_TAP))
         return
     _, _, tag, ports, *_ = call.data.split(":")
-    key = await outside.allow(tag, [p for p in (cb_int(x) for x in ports.split("-")) if p is not None])
+    key = await outside.allow(tag, outside.unpack(ports))
     words = (t("👌 Запомнил: этот порт открыт нарочно, больше о нём не напомню.") if key
              else t("Этого сервера уже нет в списке."))
     if call.data.endswith(":a"):

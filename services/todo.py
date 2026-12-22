@@ -39,6 +39,7 @@ class Thing(NamedTuple):
     url: str | None = None
     bill: int | None = None         # a payment: «Сделал» moves its date
     hush: str | None = None         # a payment: «Не надо» switches its reminders off
+    incident: int | None = None     # a site that is down: put aside, its «лежит уже…» goes quiet too
     said: bool = False              # the bot writes about it by itself: the morning message leaves it out
     ports: tuple[str, tuple[int, ...]] | None = None     # a machine's open ports: «Так и должно быть»
 
@@ -106,14 +107,19 @@ def hidden(mark: dict | None, icon: str) -> bool:
     return mark.get("until") is None or (until is not None and utcnow() < until)
 
 
-async def tidy(present: Iterable[str]):
-    """Once a day (the morning run): answers whose thing is long gone, or
-    whose day has come, and names of things that are no longer there."""
+async def tidy(present: Iterable[str]) -> set[str]:
+    """Once a day (the morning run): drops the answers whose thing is long
+    gone and the names of things that are no longer there. Returns the
+    things whose day has come: the owner asked to be reminded of them. Their
+    answers stay until show() — a message that did not go is owed."""
     present, now = set(present), utcnow()
-    found, kept = await marks(), {}
+    found, kept, back = await marks(), {}, set()
     for key, mark in found.items():
         seen, until = parse_iso_utc(mark.get("seen")), parse_iso_utc(mark.get("until"))
         if until and until <= now:
+            if key in present:
+                kept[key] = mark
+                back.add(key)
             continue
         if key in present:
             kept[key] = {**mark, "seen": now.isoformat()}
@@ -125,6 +131,7 @@ async def tidy(present: Iterable[str]):
     left = {k: v for k, v in known.items() if k in present}
     if left != known:
         await set_state(KNOWN, json.dumps(left, ensure_ascii=False))
+    return back
 
 
 async def new(things: Iterable[tuple[str, str]]) -> set[str]:
