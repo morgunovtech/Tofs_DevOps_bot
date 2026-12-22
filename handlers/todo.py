@@ -241,7 +241,7 @@ async def _said_things(v: View) -> list[Thing]:
     for kind, ids, listing in await published.waiting():
         words, do = PUBLISHED_SAYS[kind]
         out.append(Thing(f"pub:{kind}:{'+'.join(sorted(map(_short, ids)))}", "🟠", "sites", t("Адреса") if kind == "unwatched" else "DNS",
-                         t(words).format(listing=listing), None, t(do), said=True))
+                         t(words).format(listing=listing), None, t(do)))      # Sunday's message is days away: the morning says it
     for key, name in (await lag.behind_now()).items():
         add(f"lag:{key}", name, t("код влит, но не выложен"), None, section="sites",
             do=t("запусти деплой ещё раз и посмотри, почему упал прошлый"))

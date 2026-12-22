@@ -153,10 +153,12 @@ def hidden(mark: dict | None, icon: str) -> bool:
 
 
 # «<whose>:<what is wrong with it now>» — another reason is another thing, about the same.
-_OF_ONE = ("job:", "own:backup:", "own:deploy:", "own:payments:", "own:conn:", "own:container:", "bill:", "charge:")
+_OF_ONE = ("job:", "own:backup:", "own:deploy:", "own:payments:", "bill:", "charge:")
 
 
 def _whose(key: str) -> str:
+    if key.startswith(("own:conn:", "own:container:")):      # own:conn:<name>, and :<reason> for some of them
+        return ":".join(key.split(":")[:3])
     return key.rpartition(":")[0] if key.startswith(_OF_ONE) else _set(key)[0]
 
 

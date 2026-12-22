@@ -188,6 +188,17 @@ async def test_a_record_anyone_can_take_over_rings_once_and_says_when_it_is_gone
     assert bot.sent[-1]["text"] == "✅ old.ex.test: запись, которая вела на other-gone.pages.dev, больше не опасна."
 
 
+async def test_a_domain_whose_ns_did_not_answer_is_not_mended(bot, db, cf, monkeypatch):
+    await published.run()
+    n, real = len(bot.sent), published.resolve
+
+    async def silent(host, rtype):
+        return None if rtype == "NS" else await real(host, rtype)
+    monkeypatch.setattr(published, "resolve", silent)
+    await published.run()
+    assert len(bot.sent) == n and "lost.ex.test" in await published.dangling()
+
+
 async def test_what_could_not_be_read_this_time_is_still_so(bot, db, cf):
     await published.run()
     before = await published.waiting()

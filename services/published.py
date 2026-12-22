@@ -201,7 +201,9 @@ async def _dangling(read: Read, records: list[dict], projects: list[dict] | None
         domain = registrable_domain(target)
         if domain in PLATFORM_DOMAINS:
             read.dangling[name] = {"target": target, "why": "platform"}
-        elif await resolve(domain, "NS") == []:
+        elif (ns := await resolve(domain, "NS")) is None:
+            read.unknown.add(name)
+        elif not ns:
             read.dangling[name] = {"target": target, "why": "domain"}
         else:
             read.nowhere.append({"name": name, "target": target})

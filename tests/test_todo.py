@@ -108,6 +108,9 @@ async def test_an_old_button_of_a_thing_with_another_reason(bot, db):
     new = marks.Thing("job:nas:unfinished", "🟠", "machines", "NAS", "молчит", None, "")
     other = marks.Thing("job:mini:silent", "🟠", "machines", "Mini", "молчит", None, "")
     assert old.tag != new.tag and old.tag[:6] == new.tag[:6] != other.tag[:6]
+    for kind in ("conn", "container"):
+        a, worse, b = (marks.Thing(f"own:{kind}:{x}", "🟠", "bots", "", "").tag for x in ("a", "a:refused", "b"))
+        assert a != worse and a[:6] == worse[:6] != b[:6]
 
 
 async def test_a_vulnerability_nobody_was_told_of_is_news(bot, db, monkeypatch):
