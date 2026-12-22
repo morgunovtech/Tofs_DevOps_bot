@@ -113,8 +113,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         # mark while its report has a 🔴. Either way the job is in touch.
         mark = data.get("heartbeat", True) is not False
         await heartbeats.save_status(job, status)
-        ok = {f"report:{job}:{i['name']}" for i in status["items"] if i["level"] == "ok"}
-        await todo.healed(ok.__contains__)
+        names = {i["name"] for i in status["items"]} - {i["name"] for i in status["items"] if i["level"] != "ok"}
+        await todo.healed({f"report:{job}:{name}" for name in names}.__contains__)
         if status.get("server"):
             await outside.note_address(job, _caller(request))
     if mark:

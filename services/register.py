@@ -428,6 +428,7 @@ async def sync(now: date | None = None) -> dict | None:
         state = {"addr": addr, "read_at": _now(), "reminded": sum(1 for s in await billing.services() if s.source),
                  "silent": silent, "deadlines": parsed.deadlines, "skipped": skipped[:SKIPPED_KEPT], "skipped_n": len(skipped), "fail": None}
         await set_state(STATE, json.dumps(state, ensure_ascii=False))
+        await todo.healed("own:payments".__eq__)
         logger.info("Payments file read: %s with reminders, %s without, %s skipped",
                     state["reminded"], len(silent), len(skipped))
         return state

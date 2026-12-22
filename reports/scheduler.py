@@ -2951,11 +2951,14 @@ async def _morning_news(only_back: bool = False):
     what the owner put off until today; nothing of the kind — nothing is
     sent. only_back: the full digest has said the rest."""
     things, aside = await todo.waiting()
+    grown = set() if only_back else await todo.grown([x.key for x in things])      # before tidy() forgets
     back = await todo.tidy([x.key for x in (*things, *aside)])
     for s in await get_all_sites():     # its first audit is among the things now
         await set_state(f"seo_first_audit:{s['id']}", None)
     new = await todo.new(todo.seen(things))
-    news = [x for x in things if x.key in new and (any(todo.covers(b, x.key) for b in back)
+    await todo.remember((x.key, x.icon) for x in things if x.said and x.key not in grown
+                        and not any(todo.covers(b, x.key) for b in back))      # a message of its own has said it
+    news = [x for x in things if x.key in new and (x.key in grown or any(todo.covers(b, x.key) for b in back)
                                                  or not (x.said or only_back))]
     if not news:
         await todo.show(back)       # seen on a screen since

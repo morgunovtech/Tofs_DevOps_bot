@@ -46,13 +46,30 @@ def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
     return bool(mine) and all(i["alerted_at"] and (i["check_type"] != "seo" or i["severity"] == "critical") for i in mine)
 
 
-def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
+async def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
     """(everything the site suffers from, the incident when it is down):
     «Не надо» to one trouble must not hide another (services.todo.covers) —
     nor the next fall of a site that got up."""
     mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] not in MAIL_CHECKS]
     down = next((i["id"] for i in mine if i["check_type"] == "availability"), None)
-    return _joined(mine) or _same(words.replace(t("чинится, "), "")), down
+    status = await sitestatus.get(site_id) if mine else {}
+    return "+".join(x for x in (_joined(mine), *(k for i in mine for k in _inside(i, status))) if x) or _same(words.replace(t("чинится, "), "")), down
+
+
+def _inside(incident: dict, status: dict) -> list[str]:
+    """The findings of one incident: a second dead link or search obstacle
+    joins the open incident, and the bot writes nothing about it."""
+    kind = incident["check_type"]
+    found = status.get(kind) or {}
+    if kind == "seo":
+        out = {f["code"] + "!" * (f.get("severity") == "critical") for f in found.get("problems") or []}
+    elif kind == "links":
+        out = {hashlib.sha1(x["url"].encode()).hexdigest()[:8] for x in found.get("items") or []}
+    elif kind == "security":
+        out = {f["code"] for f in found.get("findings") or []}
+    else:
+        out = set()
+    return [f"{kind}{incident['id']}.{x}" for x in sorted(out)]
 
 
 def _joined(incidents: list[dict]) -> str:
@@ -73,7 +90,7 @@ async def _site_things(v: View) -> list[Thing]:
         if icon in PROBLEM_ICONS:
             page = is_web_page(site["url"], site.get("http_method"))
             section = "sites" if any(site is s for s, *_ in v.pages) or page else "machines"
-            kind, down = _kinds(v, site["id"], words)
+            kind, down = await _kinds(v, site["id"], words)
             out.append(Thing(f"site:{site['id']}:{kind}", icon, section, site_label(site["url"]), words, f"check_site:{site['id']}",
                              incident=down, said=_said(v, site["id"])))
     out += [Thing(f"mail:{domain}:{await _mail_kinds(v, sid, words)}", icon, "sites", t("Почта {domain}").format(domain=domain), words,
@@ -169,10 +186,10 @@ async def collect(v: View) -> list[Thing]:
 async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     """(what to show, what the owner has put aside)"""
     fine = tuple(f"open:{key}:" for key, x in v.outside.items() if x.icon == "✅")
-    own = {"own:backup": v.backup[0], "own:watchdog": v.watchdog.icon if v.watchdog else ""}
-    await todo.healed(lambda key: own.get(key) == "✅" or bool(fine) and key.startswith(fine))
-    marks = await todo.marks()
     things = await collect(v)
+    own = {x.key for x in things if x.key.startswith("own:")}
+    await todo.healed(lambda key: key.startswith("own:") and key not in own or bool(fine) and key.startswith(fine))
+    marks = await todo.marks()
     aside = [x for x in things if todo.hiding(marks, x.key, x.icon)]
     return [x for x in things if x not in aside], aside
 

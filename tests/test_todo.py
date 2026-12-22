@@ -381,4 +381,59 @@ async def test_a_line_that_got_well_and_broke_again_is_a_new_thing(bot, db):
         assert not [x for x in await things() if x.key == "report:nas:Диск"]
         await report("ok")
         await report("warning")
-        assert [x for x in await things() if x.key == "report:nas:Диск"]
+        [x] = [x for x in await things() if x.key == "report:nas:Диск"]
+        await marks.remember(marks.seen([x]))                       # the morning said it
+        await report("warning")
+        assert await marks.new(marks.seen([x])) == set()
+        await report("ok")
+        await report("warning")
+        assert await marks.new(marks.seen([x])) == {x.key}          # and says it again
+
+
+async def test_a_second_finding_joins_the_incident_but_not_the_answer(bot, db):
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
+
+    async def audit(*codes):
+        await sitestatus.update(sid, "seo", status="warning", critical=0, improve=len(codes),
+                                problems=[{"code": c, "severity": "warning", "message": c} for c in codes])
+        await db.save_incident(sid, "seo", ", ".join(codes), "warning")
+    await audit("no_sitemap")
+    await press("never", (await things())[0].tag)
+    assert await things() == []
+    await audit("no_sitemap", "no_https")
+    [x] = await things()
+    assert not x.said and await marks.new(marks.seen([x])) == {x.key}
+
+
+async def test_an_own_trouble_that_is_over_takes_its_answer_along(bot, db):
+    await set_state("disk_alerted", "🟠")
+    [x] = [x for x in await things() if x.key == "own:disk"]
+    await press("never", x.tag)
+    assert await things() == []
+    await set_state("disk_alerted", None)
+    await things()
+    await set_state("disk_alerted", "🟠")
+    assert [x.key for x in await things()] == ["own:disk"]
+
+
+async def test_one_more_dead_link_is_morning_news(bot, db):
+    """The incident was announced; the link that joined it was not."""
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
+
+    async def links(*urls):
+        await sitestatus.update(sid, "links", status="broken", broken=len(urls), pending=0,
+                                items=[{"url": u, "code": 404, "error": None} for u in urls])
+        await db.save_incident(sid, "links", str(len(urls)), "warning")
+    await links("https://a.test/1")
+    await db.mark_incident_alerted((await db.get_open_incident(sid, "links"))["id"])
+    await scheduler._morning_news()
+    assert bot.sent == []                                   # the alert has said it
+    await links("https://a.test/1", "https://a.test/2")
+    await scheduler._morning_news()
+    assert len(bot.sent) == 1 and "Новое к утру: 1" in bot.sent[0]["text"]
+    await scheduler._morning_news()
+    await links("https://a.test/2")
+    await scheduler._morning_news()
+    assert len(bot.sent) == 1

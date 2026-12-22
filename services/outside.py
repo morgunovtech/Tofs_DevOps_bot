@@ -249,7 +249,7 @@ async def run():
         if fresh and not await notifier.send(alert_text(x.name, fresh), Priority.NORMAL,
                                              reply_markup=allow_kb(x.key, fresh)):
             continue            # not sent: owed at the next run
-        if "why" not in row and sorted(bad) != row["told"]:
+        if sorted(bad) != row["told"]:
             state = await _load()
             if x.key in state:
                 state[x.key]["told"] = sorted(bad)

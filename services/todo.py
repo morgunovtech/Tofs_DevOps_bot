@@ -121,9 +121,14 @@ def covers(said: str, key: str) -> bool:
 
 
 async def healed(is_fine: Callable[[str], bool]):
-    """These are in order again: what was said about them is over."""
+    """These are in order again: what was said about them, and that they were
+    seen, is over — broken once more, they are news."""
     if over := [key for key in await marks() if is_fine(key)]:
         await show(over)
+    known = await _load(KNOWN)
+    left = {k: v for k, v in known.items() if not is_fine(k)}
+    if left != known:
+        await set_state(KNOWN, json.dumps(left, ensure_ascii=False))
 
 
 def hiding(found: dict[str, dict], key: str, icon: str) -> str | None:
@@ -166,6 +171,22 @@ async def new(things: Iterable[tuple[str, str]]) -> set[str]:
     known = await _load(KNOWN)
     return {key for key, icon in things
             if RANK.get(icon, 9) < min((RANK.get(was, 9) for k, was in known.items() if covers(k, key)), default=9)}
+
+
+async def grown(keys: Iterable[str]) -> set[str]:
+    """The sites with one more dead link than the owner has seen: it joins
+    the incident already announced, and no message says so."""
+    seen: dict[str, set[str]] = {}
+    for key in await _load(KNOWN):
+        head, _, kinds = key.rpartition(":")
+        seen.setdefault(head, set()).update(kinds.split("+"))
+
+    def more(key: str) -> bool:
+        head, _, kinds = key.rpartition(":")
+        had = seen.get(head, set())
+        return any(k.startswith("links") and "." in k and k not in had and
+                   any(h.startswith(k.split(".")[0] + ".") for h in had) for k in kinds.split("+"))
+    return {key for key in keys if more(key)}
 
 
 async def remember(things: Iterable[tuple[str, str]]):
