@@ -12,6 +12,7 @@ from conftest import FakeCall, buttons
 from db.database import get_state, set_state
 from handlers import about, blocks, heartbeats, menu, overview, todo
 from handlers import billing as bill_screens
+from monitors import reach
 from reports import scheduler
 from services import billing, deadlines, notifier, register, secrets, settings, sitestatus
 from services import heartbeats as jobs
@@ -275,8 +276,8 @@ async def test_an_answer_about_a_site_that_is_down(bot, db):
     await db.resolve_incident_by_id(seo)                    # less trouble: the answer holds, and is not tidied away
     assert await things() == [] and "вернётся" in (await todo.aside_page())[0]
     assert await marks.tidy([f"site:{sid}:availability{inc}!"]) == set() and len(await marks.marks()) == 1
-    ssl = await down(db, sid, "ssl")                        # one more is news
-    assert [y.key for y in await things()] == [f"site:{sid}:availability{inc}!+ssl{ssl}!"]
+    await down(db, sid, "ssl")                        # one more is news
+    assert [y.key for y in await things()] == [f"site:{sid}:availability{inc}!+ssl!"]
     await db.resolve_incident(sid, "ssl")
     await db.resolve_incident_by_id(inc)
     again = await down(db, sid)                             # up and down again: another fall
@@ -471,3 +472,73 @@ async def test_one_more_dead_link_is_morning_news(bot, db):
     await links("https://a.test/2")
     await scheduler._morning_news()
     assert len(bot.sent) == 1
+
+
+async def site(db, **avail) -> int:
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", **{"status": "up", "ms": 100, "error": None, **avail})
+    return sid
+
+
+async def test_what_an_answer_does_not_hide(bot, db):
+    sid = await site(db)
+
+    async def hides() -> bool:
+        return await things() == []
+    await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
+    await db.save_incident(sid, "links", "1", "warning")
+    await press("never", (await things())[0].tag)
+    assert await hides()
+    await sitestatus.update(sid, "links", status="ok", broken=0, marks=[], items=[])
+    assert await hides()                                    # mended; the incident waits for the full round
+    await sitestatus.update(sid, "seo", status="error", marks=[], problems=[])
+    assert await hides()                                    # nothing known, nothing open
+    await db.save_incident(sid, "seo", "x", "warning")
+    assert not await hides()                                # open, and the owner was never asked
+    await db.resolve_incident(sid, "seo")
+    assert await hides()
+    await sitestatus.update(sid, "avail", status="unknown", ms=None, error="x")
+    assert not await hides()                                # nobody watches the site
+
+
+async def test_an_open_env_is_not_behind_an_open_git(bot, db):
+    sid = await site(db)
+
+    async def exposed(*codes):
+        await sitestatus.update(sid, "security", findings=[{"code": f"exposed_{c}"} for c in codes])
+        await db.save_incident(sid, "exposed", "x", "critical")
+    await exposed("git")
+    await press("never", (await things())[0].tag)
+    assert await things() == []
+    await exposed("git", "env")
+    assert len(await things()) == 1
+
+
+async def test_silent_nodes_repair_nothing(bot, db):
+    sid = await site(db)
+    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [3, 3]})
+    await db.save_incident(sid, "reach", reach.message({"ru": (0, 3)}), "critical")
+    await press("never", (await things())[0].tag)
+    await sitestatus.update(sid, "reach", seen={"kz": [3, 3]})
+    assert await things() == []
+    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [3, 3]})
+    assert await things() == []
+
+
+async def test_a_country_that_joined_between_the_alert_and_the_morning(bot, db):
+    sid = await site(db)
+    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [3, 3]})
+    await db.save_incident(sid, "reach", "x", "critical")
+    await scheduler._record_alert((await db.get_open_incident(sid, "reach"))["id"], True)
+    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [0, 3]})
+    await scheduler._morning_news()
+    assert len(bot.sent) == 1
+
+
+async def test_a_button_of_a_thing_that_has_changed(bot, db):
+    sid = await site(db)
+    await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
+    tag = (await things())[0].tag
+    await sitestatus.update(sid, "links", status="warning", broken=2, marks=["ab", "cd"], items=[])
+    call = await press("never", tag)
+    assert "ex.test" in call.message.texts[-1] and len(await things()) == 1 and await marks.marks() == {}

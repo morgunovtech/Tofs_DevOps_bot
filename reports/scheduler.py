@@ -102,6 +102,7 @@ from services import (
     cloudflare,
     crux,
     deadlines,
+    findings,
     github,
     gsc,
     health,
@@ -564,6 +565,10 @@ async def _record_alert(incident_id: int, alerted: bool):
         logger.warning("Could not record the alert of incident %s: %s", incident_id, e)
         if alerted:
             _sent_unrecorded.add(incident_id)
+        return
+    if alerted:
+        with _isolated("What the alert was about"):
+            await findings.alerted(incident_id)
 
 
 def _missed_alert_text(inc: dict, label: str | None = None) -> str:

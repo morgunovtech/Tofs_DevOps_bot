@@ -50,7 +50,9 @@ class Thing(NamedTuple):
 
     @property
     def tag(self) -> str:
-        return hashlib.sha1(self.key.encode()).hexdigest()[:12]
+        """Whose it is and what is wrong: a button of a thing that has
+        changed since finds the thing as it is now."""
+        return "".join(hashlib.sha1(x.encode()).hexdigest()[:6] for x in (_set(self.key)[0], self.key))
 
 
 def line(x: Thing) -> str:
@@ -114,33 +116,34 @@ def hidden(mark: dict | None, icon: str) -> bool:
 
 
 def _set(key: str) -> tuple[str, set[str]]:
-    """(whose, its findings): «site:<id>:<finding+finding!>», «!» — critical,
-    «?seo» — the last look at search said nothing (narrow)."""
+    """(whose, its findings): «site:<id>:<finding+finding!>», «!» — critical;
+    «?seo» and «~seo» are marks, not findings (services.findings)."""
     head, _, kinds = key.rpartition(":")
     return (head, set(kinds.split("+"))) if head.split(":")[0] in SEVERAL else (key, set())
 
 
-def _group(finding: str) -> str:
+def group(finding: str) -> str:
     return finding.rstrip("!").split(".")[0]
 
 
 def covers(said: str, key: str) -> bool:
     """Said about the same thing, whose findings are now the same, fewer or milder."""
     (whose, had), (head, now) = _set(said), _set(key)
-    return whose == head and all(k in had or f"{k}!" in had for k in now if k[0] != "?")
+    return whose == head and all(
+        k in had or f"{k}!" in had or (k[0] == "?" and k[1:] in {group(h) for h in had}) for k in now if k[0] != "~")
 
 
 def _narrowed(said: str, key: str) -> str | None:
     """What is left of an old key; None — nothing."""
     (head, had), (_, now) = _set(said), _set(key)
-    unsure = {k[1:] for k in now if k[0] == "?"}
+    unsure = {k[1:] for k in now if k[0] in "?~"}
     left = set()
     for k in had:
-        if k in now or f"{k}!" in now or (k[0] != "?" and _group(k) in unsure):
+        if k[0] != "~" and (k in now or f"{k}!" in now or group(k) in unsure):
             left.add(k)
         elif k.rstrip("!") in now:
             left.add(k.rstrip("!"))
-    return f"{head}:{'+'.join(sorted(left))}" if any(k[0] != "?" for k in left) else None
+    return f"{head}:{'+'.join(sorted(left))}" if left else None
 
 
 async def narrow(present: Iterable[str]):
@@ -223,7 +226,7 @@ async def grown(keys: Iterable[str]) -> set[str]:
         head, now = _set(key)
         had = seen.get(head, set())
         for k in now - had:
-            peers = [h for h in had if _group(h) == _group(k)]
+            peers = [h for h in had if group(h) == group(k)]
             rung = k.endswith("!") and not any(h.endswith("!") for h in peers)
             if "." in k and peers and not rung and not k.startswith("security") and not {f"{k}!", k.rstrip("!")} & had:
                 return True

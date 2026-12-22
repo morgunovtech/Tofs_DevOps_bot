@@ -1671,6 +1671,7 @@ STRINGS: dict[str, str] = {
     "Записал": "Noted",
     "Записал. Следующее списание — {date}": "Noted. The next charge is on {date}",
     "Записываю…": "Writing it down…",
+    "Дело изменилось — вот что сейчас": "It has changed — here is what it is now",
     "Этого дела уже нет — всё в порядке": "This is no longer on the list — all is well",
     "👌 Запомнил: этот порт открыт нарочно, больше о нём не напомню.": "👌 Noted: this port is open on purpose, I will not mention it again.",
     "Этого сервера уже нет в списке.": "This server is no longer in the list.",

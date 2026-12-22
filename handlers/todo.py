@@ -16,9 +16,8 @@ from handlers.blocks import machines_page
 from handlers.common import STALE_TAP, ack, cb_int, render, show
 from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
 from monitors.mail_checker import MAIL_CHECKS
-from monitors.reach import is_down
 from reports.scheduler import ACK_UNTIL_UP
-from services import billing, deadlines, heartbeats, outside, register, sitestatus, todo
+from services import billing, deadlines, findings, heartbeats, outside, register, sitestatus, todo
 from services import servers as servers_mod
 from services.todo import Thing
 from utils.clock import local_tz, stamp, utcnow
@@ -47,44 +46,14 @@ def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
     return bool(mine) and all(i["alerted_at"] and (i["check_type"] != "seo" or i["severity"] == "critical") for i in mine)
 
 
-def _from_looks(status: dict) -> dict[str, list[str]]:
-    """Search obstacles and dead links by the last look, with an incident or
-    not yet (the first day of a site); «?…» — that look did not see all."""
-    out = {}
-    for kind in ("seo", "links"):
-        found = status.get(kind) or {}
-        marks = [f"{kind}.{x}" for x in found.get("marks") or [] if found.get("status") != "error"]
-        if found.get("status") == "error" or found.get("incomplete"):
-            marks.append(f"?{kind}")
-        if marks:
-            out[kind] = marks
-    return out
-
-
-def _of_incident(i: dict, status: dict) -> list[str]:
-    """The number tells this trouble from the next one of its kind."""
-    kind, name, red = i["check_type"], f"{i['check_type']}{i['id']}", "!" * (i["severity"] == "critical")
-    found = status.get(kind) or {}
-    if kind == "reach":
-        down = [f"{name}.{c}{red}" for c, seen in sorted((found.get("seen") or {}).items()) if is_down(*seen)]
-        return down or [name + red]
-    if kind == "deep":      # other pages at every look: twice as many is news, not another page
-        return [name + red, f"?{name}", *(f"{name}.{n}{red}" for n in (2, 4, 8, 16, 32) if n <= (found.get("errors") or 0))]
-    if kind == "security":
-        return [name + red, *(f"{name}.{f['code']}" for f in found.get("findings") or [])]
-    return [name + red]
-
-
 async def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
     """(everything the site suffers from, the incident when it is down):
     «Не надо» to one trouble must not hide another (services.todo.covers) —
     nor the next fall of a site that got up."""
     mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] not in MAIL_CHECKS]
     down = next((i["id"] for i in mine if i["check_type"] == "availability"), None)
-    status = await sitestatus.get(site_id)
-    looks = _from_looks(status)
-    out = {k for marks in looks.values() for k in marks}
-    out |= {k for i in mine if i["check_type"] not in looks for k in _of_incident(i, status)}
+    url = next(s["url"] for s in v.sites if s["id"] == site_id)
+    out = findings.of_site(url, await sitestatus.get(site_id), mine)
     return "+".join(sorted(out)) or _same(words.replace(t("чинится, "), "")), down
 
 
@@ -200,7 +169,7 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     fine = [f"open:{key}:" for key, x in v.outside.items() if x.icon == "✅"]
     fine += [f"mail:{domain}:" for icon, domain, *_ in v.mail if icon == "✅"]
     fine += [f"site:{site['id']}:" for site, icon, _ in v.states if icon == "✅"
-             and not any(k[0] == "?" for marks in _from_looks(await sitestatus.get(site["id"])).values() for k in marks)]
+             and not findings.of_site(site["url"], await sitestatus.get(site["id"]), [])]
     things = await collect(v)
     own = {x.key for x in things if x.key.startswith("own:")}
     await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine)))
@@ -289,6 +258,17 @@ async def _find(tag: str) -> Thing | None:
     return next((x for x in await collect(await gather()) if x.tag == tag), None)
 
 
+async def _gone(call: CallbackQuery, tag: str):
+    """No such thing: over, or it has changed since the list was drawn."""
+    now = next((x for x in await collect(await gather()) if x.tag[:6] == tag[:6]), None)
+    if now is None:
+        await ack(call, t("Этого дела уже нет — всё в порядке"), show_alert=True)
+        await render(call, *await page())
+        return
+    await ack(call, t("Дело изменилось — вот что сейчас"), show_alert=True)
+    await render(call, *card(now))
+
+
 def _morning(days: int) -> datetime:
     """The start of the day `days` ahead, in the owner's zone: the thing is back before the morning message."""
     day = billing.today() + timedelta(days=days)
@@ -365,8 +345,7 @@ async def cb_answer(call: CallbackQuery):
     _, what, tag = call.data.split(":")
     x = await _find(tag)
     if x is None:
-        await ack(call, t("Этого дела уже нет — всё в порядке"), show_alert=True)
-        await render(call, *await page())
+        await _gone(call, tag)
         return
     if what == "later":
         await ack(call)
@@ -384,8 +363,7 @@ async def cb_answer(call: CallbackQuery):
 async def cb_card(call: CallbackQuery):
     x = await _find(call.data.split(":")[1])
     if x is None:
-        await ack(call, t("Этого дела уже нет — всё в порядке"), show_alert=True)
-        await render(call, *await page())
+        await _gone(call, call.data.split(":")[1])
         return
     await ack(call)
     await render(call, *card(x))
