@@ -3209,9 +3209,9 @@ def _on_job_event(event):
     task.add_done_callback(_listener_tasks.discard)
 
 
-def broken_jobs() -> list[str]:
-    """What the bot itself fails to run now, in the owner's words."""
-    return [t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_job_told, *_failed_jobs})]
+def broken_jobs() -> dict[str, str]:
+    """{id: the owner's words} of what the bot itself fails to run now."""
+    return {job_id: t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_job_told, *_failed_jobs})}
 
 
 async def _tell_job_broken(title: str, why: str):

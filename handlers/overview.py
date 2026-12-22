@@ -198,6 +198,12 @@ def headline(problem_icons: list[str], checked: str) -> str:
     return f"{worst} {n} {plural(n, 'проблема', 'проблемы', 'проблем')}{checked}"
 
 
+def backup_late() -> bool:
+    """The nightly copies are no longer made."""
+    backup = backup_info()
+    return backup is not None and datetime.now(UTC) - backup[1] >= timedelta(hours=36)
+
+
 async def backup_state() -> tuple[str, str, str]:
     """(icon, a few words for the main screen, the full line for the page)
     of the bot's own database backup — the one thing about it that matters:
@@ -206,9 +212,8 @@ async def backup_state() -> tuple[str, str, str]:
     backup = backup_info()
     if backup is None:
         return "⏳", t("первая — сегодня ночью"), t("⏳ Резервная копия базы — первую сделаю сегодня ночью.")
-    age_h = (datetime.now(UTC) - backup[1]).total_seconds() / 3600
     when = stamp(backup[1])
-    if age_h >= 36:
+    if backup_late():
         return ("🟠", t("последняя {when}").format(when=when),
                 t("🟠 Резервная копия базы — последняя {when}: ночные копии не делаются. Чаще всего "
                   "кончилось место на диске.").format(when=when))

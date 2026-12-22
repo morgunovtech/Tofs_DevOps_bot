@@ -696,7 +696,7 @@ async def test_what_was_said_once_waits_in_the_list(bot, db, monkeypatch):
     await set_state("container_gave_up:web", "1")
     await set_state("int_health:github", json.dumps({"fail_since": "2026-01-01T00:00:00+00:00", "refused": True, "told": True}))
     found = await things()
-    assert sorted(x.key for x in found) == ["own:conn:github", "own:container:web", f"search:{sid}-google:said"]
+    assert sorted(x.key for x in found) == ["own:conn:github:refused", "own:container:web", f"search:{sid}-google:said"]
     await scheduler._morning_news()
     assert bot.sent == []                   # each has had its own message
     await set_state("container_gave_up:web", None)
@@ -855,6 +855,34 @@ async def test_a_report_gone_stale_is_not_behind_the_answer_to_its_first_line(bo
     assert await things() == []
     await set_state("hb_status:nas", json.dumps(old))   # stale once more: news
     assert [x.key for x in await things()] == ["stale:nas"]
+
+
+async def test_another_reason_is_not_behind_the_answer_to_the_first(bot, db, monkeypatch):
+    async def only(prefix):
+        return [x for x in await things() if x.key.startswith(prefix)]
+    monkeypatch.setattr(todo.register, "configured", lambda: True)
+
+    async def follows(prefix, first, then):
+        """«Не надо» to the first trouble says nothing about the second."""
+        await first()
+        [x] = await only(prefix)
+        await press("never", x.tag)
+        assert await only(prefix) == []
+        await then()
+        assert len(await only(prefix)) == 1
+
+    async def unread(kind):
+        await set_state(todo.register.STATE, json.dumps({"addr": "me/x:pay.toml", "fail": {"kind": kind}}))
+    await follows("own:payments", lambda: unread("net"), lambda: unread("toml"))
+
+    async def copy(hours):
+        monkeypatch.setattr(overview, "backup_info", lambda: ("bot.db", utcnow() - timedelta(hours=hours)))
+        await set_state("backup_pulled_at", (utcnow() - timedelta(hours=60)).isoformat())
+    await follows("own:backup", lambda: copy(2), lambda: copy(48))
+
+    async def fails(*jobs_):
+        scheduler._job_told.update(jobs_)
+    await follows("jobs:", lambda: fails("ssl_checks"), lambda: fails("github_watch"))
 
 
 async def test_another_ns_waits_until_it_is_back(bot, db):

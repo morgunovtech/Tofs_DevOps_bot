@@ -16,7 +16,7 @@ from config import config
 from db.database import get_state, set_state
 from handlers.blocks import machines_page
 from handlers.common import STALE_TAP, ack, cb_int, render, show
-from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
+from handlers.overview import PROBLEM_ICONS, View, backup_late, card_of, gather, is_backup, plain_title
 from monitors.mail_checker import MAIL_CHECKS
 from reports.scheduler import ACK_UNTIL_UP, broken_jobs
 from services import (
@@ -135,7 +135,7 @@ async def _own_things(v: View) -> list[Thing]:
         out.append(Thing("own:watchdog", v.watchdog.icon, "bots", t("Сторож {name}").format(name=v.watchdog.name),
                          v.watchdog.state, "setup:watchdog", said=await get_state("watchdog_alerted") is not None))
     if v.backup[0] in PROBLEM_ICONS:
-        out.append(Thing("own:backup", v.backup[0], "copies", t("База этого бота"), v.backup[1], "blk:copies"))
+        out.append(Thing(f"own:backup:{'old' if backup_late() else 'pull'}", v.backup[0], "copies", t("База этого бота"), v.backup[1], "blk:copies"))
     if v.deploy:
         out.append(Thing("own:deploy", "🟠", "machines" if v.railway else "bots", t("Новая версия бота"),
                          t("не запустилась, работаю на прежней"), "blk:bots", said=True))
@@ -168,7 +168,7 @@ async def _end_things(v: View) -> list[Thing]:
                   d.todo, d.url, said=True)
             for d in await deadlines.known() if d.days(now) <= deadlines.SOON and d.marked_by not in touch]
     if state and (why := register.fail_words(state)):
-        out.append(Thing("own:payments", "⚠️", "ends", t("Файл оплат"), why[0], "bill:reg",
+        out.append(Thing(f"own:payments:{state['fail'].get('kind')}", "⚠️", "ends", t("Файл оплат"), why[0], "bill:reg",
                          t("открой «🔍 Подробно»: там написано, что исправить, и есть нужные кнопки")))
     if skipped := [_short("\n".join(map(str, x))) for x in state.get("skipped") or []]:
         out.append(Thing(f"skipped:file:{'+'.join(sorted(skipped))}", "🟠", "ends", t("Файл оплат"),
@@ -216,7 +216,7 @@ async def _said_things(v: View) -> list[Thing]:
     for name, (title, _, setup) in integrations.HEALTH.items():
         h = await integrations.health(name)
         if h.get("told") and integrations.is_broken(h):
-            add(f"conn:{name}", t(title), t(h["reason"]) if h.get("reason") else t("не работает"), setup,
+            add(f"conn:{name}{':refused' * bool(h.get('refused'))}", t(title), t(h["reason"]) if h.get("reason") else t("не работает"), setup,
                 do="" if setup else t("подожди: сервис чужой, ключа у него нет — скажу, когда заработает"))
     if config.autorestart_containers and await get_state("docker_api_down"):
         add("docker", t("Docker на сервере бота"), t("не отвечает — контейнеры не перезапускаю"), "setup:docker",
@@ -225,7 +225,7 @@ async def _said_things(v: View) -> list[Thing]:
             else t("перезапусти контейнер бота: docker compose up -d"))
     for name in config.autorestart_containers:
         if await get_state(f"container_missing:{name}"):
-            add(f"container:{name}", name, t("не найден в Docker"), None, do=t("проверь имя контейнера: docker ps -a"))
+            add(f"container:{name}:missing", name, t("не найден в Docker"), None, do=t("проверь имя контейнера: docker ps -a"))
         elif await get_state(f"container_gave_up:{name}") or await get_state(f"container_alerted:{name}"):
             add(f"container:{name}", name, t("контейнер не работает, перезапуск не помог"), None, "🔴",
                 do=t("посмотри лог контейнера: docker logs {name}").format(name=name))
@@ -239,8 +239,9 @@ async def _said_things(v: View) -> list[Thing]:
                   event=None if e.get("failing") else key)      # still failing: a state like any other, tomorrow it is back
             for key, e in (await todo.events()).items()]
     if broken := broken_jobs():
-        add("jobs", t("Проверки бота"), t("не работает: {names}").format(names=", ".join(broken)), None, "⚠️",
-            do=t("перезапусти бота; не поможет — причина в его логе"))
+        out.append(Thing(f"jobs:bot:{'+'.join(sorted(map(_short, broken)))}", "⚠️", "bots", t("Проверки бота"),
+                         t("не работает: {names}").format(names=", ".join(broken.values())), None,
+                         t("перезапусти бота; не поможет — причина в его логе"), said=True))
     if runtime.db_on_persistent_disk() is False:
         add("volume", t("База этого бота"), t("не на постоянном диске: обновление сотрёт настройки"), None, section="copies",
             do=t("в Railway: правый клик по сервису → Attach Volume → /app/data"))
@@ -325,7 +326,7 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     things = await collect(v)
     states = ("own:", "stale:")
     own = {x.key for x in things if x.key.startswith(states)}
-    sets = ("search:", "vulns:", "skipped:", "pr:", "gh:")
+    sets = ("jobs:", "search:", "vulns:", "skipped:", "pr:", "gh:")
     there = {x.key.rpartition(":")[0] for x in things if x.key.startswith(sets)}
     await todo.healed(lambda key: key.startswith(states) and key not in own or key.startswith(tuple(fine))
                       or key.startswith(sets) and key.rpartition(":")[0] not in there)
