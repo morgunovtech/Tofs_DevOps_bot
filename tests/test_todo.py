@@ -730,16 +730,42 @@ async def test_every_open_state_said_once_is_in_the_list(bot, db, monkeypatch):
     await set_state(todo.lag.TOLD, json.dumps({"worker:api": "Worker a &amp; b"}))
     await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ["CVE-1"]}}))
     await set_state("deps:vulns_alerted", "CVE-1")
-
-    async def ids():
-        return ["1"]
-    monkeypatch.setattr(todo.cf_audit, "unconfirmed", ids)
+    await db.activate_or_create_site("https://ex.test")
+    await scheduler._dns_waits({"host": "ex.test", "rtype": "NS", "old": "ns1.a", "new": "ns1.evil", "critical": True})
     found = {x.key.split(":")[1]: x for x in await things()}
-    assert set(found) == {"dns", "lag", "vulns", "cf"} and all(x.said for x in found.values())
-    assert found["dns"].icon == found["cf"].icon == "🔴" and found["lag"].title == "Worker a & b"
+    assert set(found) == {"dns", "lag", "bot", "event"} and all(x.said for x in found.values())
+    assert found["dns"].icon == found["event"].icon == "🔴" and found["lag"].title == "Worker a & b"
     await set_state(todo.published.DANGLING, "{}")
     await set_state(todo.lag.TOLD, "{}")
-    assert {x.key.split(":")[1] for x in await things()} == {"vulns", "cf"}
+    assert {x.key.split(":")[1] for x in await things()} == {"bot", "event"}
+    await press("done", found["event"].tag)             # it happened once: the answer closes it for good
+    await press("never", found["bot"].tag)
+    await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ["CVE-1", "CVE-2"]}}))
+    assert [x.key for x in await things()] == ["vulns:bot:CVE-1+CVE-2"] and await todo.todo.events() == {}
+    await press("never", (await things())[0].tag)
+    await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ["CVE-2"]}}))
+    assert await things() == []                         # fewer: the answer holds
+
+
+async def test_two_troubles_in_bing_are_answered_one_by_one(bot, db, monkeypatch):
+    monkeypatch.setattr(todo.bing, "available", lambda: True)
+    await site(db, status="ok")
+    await set_state("bing:ex.test", json.dumps({"issues": 3, "bad_feeds": ["x"]}))
+    one, two = await things()
+    await press("never", one.tag)
+    assert await things() == [two] and await things() == [two]
+
+
+async def test_another_ns_waits_until_it_is_back(bot, db):
+    await db.activate_or_create_site("https://ex.test")
+    await scheduler._dns_waits({"host": "ex.test", "rtype": "NS", "old": "ns1.a", "new": "ns1.evil", "critical": True})
+    await db.set_dns_state("ex.test", "NS", "ns1.evil")
+    await scheduler._dns_back()
+    assert len(await todo.todo.events()) == 1
+    await scheduler._dns_waits({"host": "ex.test", "rtype": "NS", "old": "ns1.evil", "new": "ns1.a", "critical": True})
+    await db.set_dns_state("ex.test", "NS", "ns1.a")
+    await scheduler._dns_back()
+    assert await todo.todo.events() == {}
 
 
 async def test_fewer_remarks_of_a_search_engine_keep_the_answer(bot, db, monkeypatch):

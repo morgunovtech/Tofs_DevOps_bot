@@ -1128,7 +1128,8 @@ _PRIVATE_STATE = ("""(key LIKE 'int:%' AND key NOT IN ('int:second_opinion', 'in
                                                     'int:billing_register'))
                      OR (key LIKE 'secret:%' AND key <> 'secret:webhook')
                      OR key IN ('helper_invite', 'billing_file', 'deadlines_said', 'deadlines_cf',
-                                'billing_quiet', 'billing_told', 'todo_marks', 'todo_known', 'outside')
+                                'billing_quiet', 'billing_told', 'todo_marks', 'todo_known',
+                                'todo_events', 'outside')
                      OR key LIKE 'token_end:%' OR key LIKE 'hb_from:%'""")
 
 

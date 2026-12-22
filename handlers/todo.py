@@ -18,11 +18,10 @@ from handlers.blocks import machines_page
 from handlers.common import STALE_TAP, ack, cb_int, render, show
 from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
 from monitors.mail_checker import MAIL_CHECKS
-from reports.scheduler import ACK_UNTIL_UP
+from reports.scheduler import ACK_UNTIL_UP, broken_jobs
 from services import (
     billing,
     bing,
-    cf_audit,
     deadlines,
     docker_api,
     findings,
@@ -36,6 +35,7 @@ from services import (
     published,
     railway,
     register,
+    runtime,
     search_closed,
     sitestatus,
     todo,
@@ -208,13 +208,19 @@ async def _said_things(v: View) -> list[Thing]:
     for key, name in (await lag.behind_now()).items():
         add(f"lag:{key}", name, t("код влит, но не выложен"), None, section="sites",
             do=t("запусти деплой ещё раз и посмотри, почему упал прошлый"))
-    if ids := await cf_audit.unconfirmed():
-        add(f"cf:{_short(''.join(sorted(ids)))}", "Cloudflare", t("опасное изменение с незнакомого адреса"), "cfa:list", "🔴", "sites",
-            t("это ты — нажми «✅ Это я» под моим сообщением; не ты — смени пароль Cloudflare и удали лишние токены"))
+    out += [Thing(f"own:event:{key}", e["icon"], e["section"], e["title"], e["words"], e["callback"], e["todo"], said=True, event=key)
+            for key, e in (await todo.events()).items()]
+    if broken := broken_jobs():
+        add("jobs", t("Проверки бота"), t("не работает: {names}").format(names=", ".join(broken)), None, "⚠️",
+            do=t("перезапусти бота; не поможет — причина в его логе"))
+    if runtime.db_on_persistent_disk() is False:
+        add("volume", t("База этого бота"), t("не на постоянном диске: обновление сотрёт настройки"), None, section="copies",
+            do=t("в Railway: правый клик по сервису → Attach Volume → /app/data"))
     vulns = (await updates.last_check() or {}).get("vulns") if config.dependency_watch else None
     if vulns and await get_state("deps:vulns_alerted"):
-        add(f"vulns:{_short(','.join(sorted(i for ids in vulns.values() for i in ids)))}", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
-            do=t("слей PR от Dependabot, когда он появится: {names}").format(names=", ".join(sorted(vulns))))
+        ids = "+".join(sorted({i for ids in vulns.values() for i in ids}))
+        out.append(Thing(f"vulns:bot:{ids}", "🟠", "bots", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
+                         t("слей PR от Dependabot, когда он появится: {names}").format(names=", ".join(sorted(vulns))), said=True))
     if await railway.asks() and await get_state(railway.REMINDED):
         out.append(Thing("own:railway", "🟠", "ends", "Railway", t("заканчивается пробный период"), None,
                          t("перейди на Hobby; уже на нём — нажми «✅ Уже на Hobby» под моим сообщением"), railway.PRICING_URL, said=True))
@@ -242,7 +248,7 @@ async def _search_things(v: View) -> list[Thing]:
         if host not in hosts:
             hosts.add(host)
             said = await _state(f"bing:{host}") if bing.available() else {}
-            found += [(f"bing:{kind}", "🟠", t(words)) for kind, words in BING_SAYS.items()
+            found += [(f"bing-{kind}", "🟠", t(words)) for kind, words in BING_SAYS.items()
                       if said.get(kind) and not (closed and kind == "index_told")]
             if yandex_webmaster.available():
                 if await get_state(f"yx_unverified:{short_host(site['url'])}"):
@@ -283,9 +289,10 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
              and not findings.of_site(site["url"], await sitestatus.get(site["id"]), [])]
     things = await collect(v)
     own = {x.key for x in things if x.key.startswith("own:")}
-    search = {x.key.rpartition(":")[0] for x in things if x.key.startswith("search:")}
+    sets = ("search:", "vulns:")
+    there = {x.key.rpartition(":")[0] for x in things if x.key.startswith(sets)}
     await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine))
-                      or key.startswith("search:") and key.rpartition(":")[0] not in search)
+                      or key.startswith(sets) and key.rpartition(":")[0] not in there)
     await todo.narrow(x.key for x in things)
     marks = await todo.marks()
     aside = [x for x in things if todo.hiding(marks, x.key, x.icon)]
@@ -396,6 +403,9 @@ async def _put_aside(x: Thing, until: datetime | None):
 
 async def _answer(x: Thing, what: str) -> str:
     """Carry out one of the three answers; the words for the toast."""
+    if x.event and what in ("done", "never"):       # it happened once: nothing to look at again
+        await todo.close([x.event])
+        return t("Убрал из дел")
     if what == "done":
         if x.bill is not None and (s := await billing.get(x.bill)) and x.key == f"bill:{s.id}:{s.due}":
             s = await billing.mark_paid(s)

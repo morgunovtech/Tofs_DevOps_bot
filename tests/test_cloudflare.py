@@ -141,6 +141,10 @@ async def test_a_login_from_a_new_address_rings_and_is_not_a_change(bot, db, cf)
     await cf_audit.run()
     assert bot.sent[-1]["text"].startswith("🔴 Cloudflare: вход в аккаунт с нового адреса 192.0.2.99")
     assert await cf_audit.recent() == []
+    [(key, waits)] = (await cf_audit.todo.events()).items()         # in «📋 Дела», for as long as it takes
+    assert waits["icon"] == "🔴" and "192.0.2.99" in waits["words"]
+    await cf_audit.confirm(key.removeprefix("cf:"))
+    assert await cf_audit.todo.events() == {}
 
 
 async def test_the_morning_line_and_the_list(bot, db, cf):

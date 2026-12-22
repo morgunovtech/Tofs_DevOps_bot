@@ -114,8 +114,9 @@ async def test_payments_are_on_the_main_screen(bot, db):
     assert text.index("<b>VPN</b>") < text.index("<b>Proton</b>") and "🟠 " in text and "✅ " in text
 
 
-async def test_the_railway_host_is_a_server(bot, db, cfg):
+async def test_the_railway_host_is_a_server(bot, db, cfg, monkeypatch):
     cfg(on_railway=True)
+    monkeypatch.setattr("services.runtime.db_on_persistent_disk", lambda: True)
     sid = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
     header, _ = await menu.build_main_menu()

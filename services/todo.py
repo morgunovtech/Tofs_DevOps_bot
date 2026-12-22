@@ -30,9 +30,9 @@ from services.humanize import RANK
 from utils.clock import utcnow
 from utils.text import esc, parse_iso_utc
 
-MARKS, KNOWN = "todo_marks", "todo_known"
+MARKS, KNOWN, EVENTS = "todo_marks", "todo_known", "todo_events"
 GONE_DAYS = 3
-SEVERAL = ("site", "mail", "open", "search")      # one thing, several troubles: covers()
+SEVERAL = ("site", "mail", "open", "search", "vulns")      # one thing, several troubles: covers()
 
 
 _turn = asyncio.Lock()
@@ -41,9 +41,9 @@ _turn = asyncio.Lock()
 def _alone(fn):
     """The rows are read, changed and written back: one change at a time."""
     @wraps(fn)
-    async def run(*args):
+    async def run(*args, **kwargs):
         async with _turn:
-            return await fn(*args)
+            return await fn(*args, **kwargs)
     return run
 
 
@@ -60,6 +60,7 @@ class Thing(NamedTuple):
     hush: str | None = None         # a payment: «Не надо» switches its reminders off
     incident: int | None = None     # a site that is down: put aside, its «лежит уже…» goes quiet too
     said: bool = False              # the bot writes about it by itself: the morning message leaves it out
+    event: str | None = None        # something that happened (events): «Сделал» closes it
     ports: tuple[str, tuple[int, ...]] | None = None     # a machine's open ports: «Так и должно быть»
 
     @property
@@ -122,6 +123,26 @@ async def show(keys: Iterable[str]):
     for key in keys:
         found.pop(key, None)
     await set_state(MARKS, json.dumps(found, ensure_ascii=False) if found else None)
+
+
+async def events() -> dict[str, dict]:
+    """What happened once and no check can see again — a login to Cloudflare,
+    another NS: waits for the owner's answer, however long it takes."""
+    return {k: v for k, v in (await _load(EVENTS)).items() if isinstance(v, dict)}
+
+
+@_alone
+async def happened(key: str, **what):
+    """icon, section, title, words, callback, todo — as in Thing; the rest is the caller's."""
+    await set_state(EVENTS, json.dumps({**await events(), key: what}, ensure_ascii=False))
+
+
+@_alone
+async def close(keys: Iterable[str]):
+    found, keys = await events(), set(keys)
+    if keys & set(found):
+        left = {k: v for k, v in found.items() if k not in keys}
+        await set_state(EVENTS, json.dumps(left, ensure_ascii=False) if left else None)
 
 
 def hidden(mark: dict | None, icon: str) -> bool:

@@ -32,6 +32,7 @@ from db.database import (
     get_active_page_urls,
     get_active_site_urls,
     get_all_sites,
+    get_dns_state,
     get_heartbeats,
     get_incident,
     get_last_check,
@@ -49,7 +50,7 @@ from db.database import (
     set_state,
     shareable_copy,
 )
-from monitors import netcheck, reach, region
+from monitors import dns_checker, netcheck, reach, region
 from monitors.availability import CONSECUTIVE_FAILURE_THRESHOLD, check_all, check_availability
 from monitors.base import CheckResult
 from monitors.deep_checker import check_all_deep
@@ -1505,8 +1506,34 @@ async def run_dns_checks():
                                        reply_markup=domain_keyboard(await _registrar_of(change["host"])))
             # A name that stopped answering keeps its baseline: «не отвечает»
             # is not an answer, and the last known one is what the owner compares with.
+            if sent:
+                await _dns_waits(change)
             if sent and not change.get("failing"):
                 await set_dns_state(change["host"], change["rtype"], change["new"])
+    await _dns_back()
+
+
+async def _dns_waits(change: dict):
+    """The new value becomes the baseline, so no check will say it again: it waits in «📋 Дела»."""
+    host, rtype, failing = change["host"], change["rtype"], bool(change.get("failing"))
+    key = f"dns:{host}:{rtype}{':down' if failing else ''}"
+    before = (await todo.events()).get(key) or {}
+    words = (t("запись {rtype} не отвечает") if failing else t("запись {rtype} пропала") if change["new"] == "—"
+             else t("запись {rtype} изменилась")).format(rtype=rtype)
+    await todo.happened(
+        key, icon="🔴" if change["critical"] or before.get("icon") == "🔴" else "🟠", section="sites", title=host, words=words,
+        callback=None, host=host, rtype=rtype, failing=failing, was=before.get("was", change["old"]),
+        todo=t("проверь записи у регистратора; это ты менял — нажми «Сделал»") if failing else
+        t("менял сам — нажми «Сделал»; не менял — верни прежнее у регистратора: {old}").format(old=before.get("was", change["old"])))
+
+
+async def _dns_back():
+    """The old value is back, the name answers again, or it is not watched any more."""
+    hosts = {host_of(u) for u in await get_active_host_urls()}
+    hosts |= {registrable_domain(h) for h in hosts if h}
+    await todo.close([key for key, e in (await todo.events()).items() if key.startswith("dns:") and (
+        e["host"] not in hosts or (not dns_checker.failing(e["host"], e["rtype"]) if e["failing"]
+                                   else await get_dns_state(e["host"], e["rtype"]) == e["was"]))])
 
 
 MAIL_RECHECK_MIN = 10
@@ -2756,6 +2783,7 @@ async def send_db_backup_to_telegram():
     off-host copy with zero extra infrastructure. Without tokens and
     secrets, never into a group; it can be switched off in «🔔 Когда писать».
     Skipped while a server takes the copy every night (handle_backup)."""
+    await todo.close(["weekly_copy"])        # last week's; said anew below if it fails again
     if not settings.weekly_backup():
         return
     pulled = await pulled_at()
@@ -2766,6 +2794,8 @@ async def send_db_backup_to_telegram():
           "нет — после восстановления на новом сервере подключения нужно будет ввести заново. Чтобы "
           "восстановить — пришли мне этот файл."))
     if problem:
+        await todo.happened("weekly_copy", icon="🟠", section="copies", title=t("Еженедельная копия базы"),
+                            words=t("не отправилась"), callback="blk:copies", todo=t("скачай её кнопкой в «💾 Копии»"))
         await notifier.send(t("🟠 Еженедельную копию базы не прислал: {why}.\n"
                               "Ночные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «💾 Копии» → "
                               "«💾 Скачать копию базы».").format(why=esc(problem)))
@@ -3175,6 +3205,11 @@ def _on_job_event(event):
     task = asyncio.get_running_loop().create_task(_tell_job_broken(t(_JOB_TITLES.get(job_id, job_id)), why))
     _listener_tasks.add(task)
     task.add_done_callback(_listener_tasks.discard)
+
+
+def broken_jobs() -> list[str]:
+    """What the bot itself fails to run now, in the owner's words."""
+    return [t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_job_told, *_failed_jobs})]
 
 
 async def _tell_job_broken(title: str, why: str):
