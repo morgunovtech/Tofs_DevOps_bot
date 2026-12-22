@@ -6,5 +6,5 @@ The general rules below are those of `~/CLAUDE.md`; what is specific to this rep
 - No twins: when rewriting something, delete the old version in the same PR.
 - Never commit secrets (`.env`, tokens, the database). A leaked secret is revoked first; history is rewritten second.
 - The bot's behaviour follows the shared principles in `docs/DEVELOPMENT.md` (icons, three bottom buttons, alert anatomy, notification policy): a message to the owner goes through `services/notifier.py`, its words through `services/humanize.py`.
-- Docs are tested: `tests/test_docs.py` fails on a broken link, a retired screen or button name from its list, a token-shaped example or an `.env.example` default that differs from the code. Keep `README.md`, `README.ru.md`, `docs/FEATURES.md` and its translation `docs/FEATURES.en.md` in step.
+- Docs are tested: `tests/test_docs.py` fails on a broken link, a retired screen or button name from its list, a token-shaped example or an `.env.example` default that differs from the code. Keep `README.md` and `README.ru.md` in step, and each pair in `docs/`: `FEATURES`, `SETUP`, `HOSTING`, `WHY` (`.md` in Russian, `.en.md` in English).
 - Add new bots, keys, servers, DNS records or hosted projects to the README table «What it creates outside the repo».

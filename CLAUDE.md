@@ -34,7 +34,7 @@ Changing a pin: edit `requirements.in` (the bot) or `requirements-dev.in` (the d
 - Every proactive message goes through `services/notifier.py` (CRITICAL rings, NORMAL waits for quiet hours and mute, DIGEST waits only for mute); alert words come from `services/humanize.py` with tests. Icons: 🔴 act now, 🟠 act later, ⚠️ could not check — one dictionary.
 - Untrusted text (page titles, names) is escaped with `esc`/`esc_attr`; links are never clickable unless the bot built them; query strings are never shown.
 - `.env.example` documents every variable with its default, and `cp .env.example .env` must change nothing but the token (`tests/test_docs.py`). The chat wins over `.env` for anything the owner changes more than once a year.
-- Docs name screens and buttons exactly as the code does; `tests/test_docs.py` keeps README.md, README.ru.md and `docs/*.md` honest (links, stale screen names, token-shaped strings). `docs/FEATURES.md` is the Russian source of truth, `docs/FEATURES.en.md` its translation by meaning.
+- Docs name screens and buttons exactly as the code does; `tests/test_docs.py` keeps README.md, README.ru.md and `docs/*.md` honest (links, stale screen names, token-shaped strings). `docs/FEATURES.md` is the Russian source of truth, `docs/FEATURES.en.md` its translation by meaning; `docs/SETUP.md`, `docs/HOSTING.md` and `docs/WHY.md` have English twins of the same kind (`*.en.md`): change both. The READMEs are short: details of running the bot go to `docs/HOSTING.md`.
 
 ## Outside the repo
 
