@@ -326,6 +326,18 @@ def line_names(items: list[dict]) -> list[str]:
     return out
 
 
+def _age(status: dict) -> float | None:
+    """Minutes since the lines came."""
+    at = parse_iso_utc(status.get("at"))
+    return (datetime.now(UTC) - at).total_seconds() / 60 if at else None
+
+
+def outdated(job: Job, status: dict) -> bool:
+    """The mark comes, its lines do not: they say nothing about now."""
+    age = _age(status)
+    return not job.reporting and (age is None or is_late(job.interval, age))
+
+
 def status_items(job: Job, status: dict) -> list[tuple[str, str, str]]:
     """(icon, name, text) for each line — only while the job is in touch
     and the lines themselves are fresh: a status from a bot that went
@@ -333,9 +345,8 @@ def status_items(job: Job, status: dict) -> list[tuple[str, str, str]]:
     A report that came without its mark is fresh by its verdict."""
     if job.icon != "✅" and not job.reporting:
         return [(humanize.UNCHECKED, job.name, t("молчит — не знаю, что сейчас"))]
-    at = parse_iso_utc(status.get("at"))
-    age = (datetime.now(UTC) - at).total_seconds() / 60 if at else None
-    if not job.reporting and (age is None or is_late(job.interval, age)):
+    if outdated(job, status):
+        age = _age(status)
         when = t(" {duration} назад").format(duration=fmt_duration(age)) if age is not None else ""
         return [(humanize.UNCHECKED, job.name, t("что видит, присылал последний раз{when} — строки устарели").format(when=when))]
     return [(STATUS_ICONS[i["level"]], i["name"], i["text"]) for i in status["items"]]

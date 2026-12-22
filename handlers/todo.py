@@ -112,7 +112,13 @@ async def _job_things(v: View) -> list[Thing]:
             out.append(Thing(f"job:{j.name}", j.icon, section, title, j.state, f"hb_show:{j.name}" if card_of(j.name) else None, said=True))
         if r is None or not servers_mod.in_touch(j):
             continue
-        raw = (await heartbeats.job_status(j.name) or {}).get("items", [])      # in touch: r.items, line by line
+        status = await heartbeats.job_status(j.name) or {}
+        if heartbeats.outdated(j, status):      # one line instead of them all: not behind an answer to any of them
+            icon, _, text = r.items[0]
+            out.append(Thing(f"stale:{j.name}", icon, section, title, text, card_of(j.name),
+                             t("проверь на машине, почему отчёт не отправляется: отметка приходит без него")))
+            continue
+        raw = status.get("items", [])      # in touch: r.items, line by line
         rung, first = await heartbeats.red_said(j.name) if j.reporting else None, heartbeats.red_item({"items": raw})
         for (icon, name, text), item, line in zip(r.items, raw, heartbeats.line_names(raw), strict=False):
             if icon not in PROBLEM_ICONS:
@@ -317,10 +323,11 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     fine += [f"site:{site['id']}:" for site, icon, _ in v.states if icon == "✅"
              and not findings.of_site(site["url"], await sitestatus.get(site["id"]), [])]
     things = await collect(v)
-    own = {x.key for x in things if x.key.startswith("own:")}
+    states = ("own:", "stale:")
+    own = {x.key for x in things if x.key.startswith(states)}
     sets = ("search:", "vulns:", "skipped:", "pr:", "gh:")
     there = {x.key.rpartition(":")[0] for x in things if x.key.startswith(sets)}
-    await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine))
+    await todo.healed(lambda key: key.startswith(states) and key not in own or key.startswith(tuple(fine))
                       or key.startswith(sets) and key.rpartition(":")[0] not in there)
     await todo.narrow(x.key for x in things)
     marks = await todo.marks()

@@ -840,6 +840,23 @@ async def test_a_second_change_is_not_behind_the_answer_to_the_first(bot, db):
     assert len(await things()) == 1
 
 
+async def test_a_report_gone_stale_is_not_behind_the_answer_to_its_first_line(bot, db):
+    await reporting("nas", line("Обновления"), line("Копия", "ok"))
+    await db.heartbeat_ping("nas")
+    await press("never", (await things())[0].tag)
+    fresh = await get_state("hb_status:nas")
+    old = {**json.loads(fresh), "at": (utcnow() - timedelta(days=3)).isoformat()}
+    await set_state("hb_status:nas", json.dumps(old))
+    [x] = await things()                                # the mark comes, the lines do not
+    assert (x.key, x.icon, x.said) == ("stale:nas", "⚠️", False) and "устарели" in x.words
+    await press("never", x.tag)
+    assert await things() == []
+    await set_state("hb_status:nas", fresh)
+    assert await things() == []
+    await set_state("hb_status:nas", json.dumps(old))   # stale once more: news
+    assert [x.key for x in await things()] == ["stale:nas"]
+
+
 async def test_another_ns_waits_until_it_is_back(bot, db):
     await db.activate_or_create_site("https://ex.test")
     await scheduler._dns_waits({"host": "ex.test", "rtype": "NS", "old": "ns1.a", "new": "ns1.evil", "critical": True})
