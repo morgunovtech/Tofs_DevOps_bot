@@ -277,7 +277,7 @@ async def check(weekly: bool = True) -> dict:
         "ci_runs": [r["name"] for r in active if r["ci"] in ("PENDING", "EXPECTED")],
         "ci_none": [r["name"] for r in active if not r["ci"]],
         "prs": [r["name"] for r in active if not r["prs_read"]],
-        "alerts": [] if alerts is None else [r["name"] for r in active if r["name"] not in alerts]}
+        "alerts": [r["name"] for r in active if r["name"] not in (alerts or {})], "refused": alerts is None}
     if complete and (weekly or previous is None):
         await set_state(key, json.dumps(sorted(r["name"] for r in repos)))
     return report
@@ -336,7 +336,8 @@ def repo_by_host(repos: list[dict]) -> dict[str, dict]:
 def _carry(report: dict, last: dict, weekly: bool) -> dict:
     """«Not read» and «the checks still run» are not «mended»: what the last
     look found there stays. A commit without any checks clears a red one on
-    Sunday only: an hour after a push they may not have started yet."""
+    Sunday only: an hour after a push they may not have started yet. So do
+    the alerts of a token that may not read them: it says nothing of them."""
     unread = report.pop("unread", None)
     if unread is None or last.get("owner") != report["owner"]:      # another account was connected
         return report
@@ -348,7 +349,7 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     for kind, key, lists in (("red_ci", "repo", ("ci_runs",) if weekly else ("ci_runs", "ci_none")), ("stale_prs", "url", ("prs",))):
         now = {x[key] for x in report[kind]}
         report[kind] += [x for x in last.get(kind) or [] if x[key] not in now and kept(x["repo"], *lists)]
-    report["vulns"] = {**{repo: n for repo, n in (last.get("vulns") or {}).items() if kept(repo, "alerts")}, **report["vulns"]}
+    report["vulns"] = {**{repo: n for repo, n in (last.get("vulns") or {}).items() if kept(repo, "alerts") and not (weekly and unread["refused"])}, **report["vulns"]}
     return report
 
 
@@ -380,6 +381,7 @@ async def refresh():
         return
     try:
         report = _carry(await check(weekly=False), last, weekly=False)
+        await integrations.record_result("github", True)
     except GitHubError as e:
         logger.info("GitHub was not asked again: %s", err_text(e))
         return

@@ -120,12 +120,12 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         await heartbeats.save_status(job, status)
         lines = zip(heartbeats.line_names(status["items"]), status["items"], strict=True)
         names = [name for name, i in lines if i["level"] == "ok"]
-        await todo.healed({f"report:{job}:{name}" for name in names}.__contains__)
+        await todo.healed({f"stale:{job}", *(f"report:{job}:{name}" for name in names)}.__contains__)
         if status.get("server"):
             await outside.note_address(job, _caller(request))
     if mark:
         await heartbeat_ping(job)
-        await todo.healed(f"job:{job}".__eq__)
+        await todo.healed((f"job:{job}:silent", f"job:{job}:unfinished").__contains__)
     if await get_state(f"hb_alerted:{job}"):
         await set_state(f"hb_alerted:{job}", None)
         away = fmt_duration((datetime.now(UTC) - before).total_seconds() / 60) if before else None

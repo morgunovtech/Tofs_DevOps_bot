@@ -109,7 +109,7 @@ async def _job_things(v: View) -> list[Thing]:
         title = plain_title(r.title).split(" · ")[0] if r else j.name
         # A 🔴 line says itself why the mark is missing.
         if j.icon in PROBLEM_ICONS and not (r and j.icon == "🔴"):
-            out.append(Thing(f"job:{j.name}", j.icon, section, title, j.state, f"hb_show:{j.name}" if card_of(j.name) else None, said=True))
+            out.append(Thing(f"job:{j.name}:{'unfinished' if j.reporting else 'silent'}", j.icon, section, title, j.state, f"hb_show:{j.name}" if card_of(j.name) else None, said=True))
         if r is None or not servers_mod.in_touch(j):
             continue
         status = await heartbeats.job_status(j.name) or {}
@@ -137,7 +137,7 @@ async def _own_things(v: View) -> list[Thing]:
     if v.backup[0] in PROBLEM_ICONS:
         out.append(Thing(f"own:backup:{'old' if backup_late() else 'pull'}", v.backup[0], "copies", t("База этого бота"), v.backup[1], "blk:copies"))
     if v.deploy:
-        out.append(Thing("own:deploy", "🟠", "machines" if v.railway else "bots", t("Новая версия бота"),
+        out.append(Thing(f"own:deploy:{v.deploy}", "🟠", "machines" if v.railway else "bots", t("Новая версия бота"),
                          t("не запустилась, работаю на прежней"), "blk:bots", said=True))
     if v.disk:
         out.append(Thing("own:disk", v.disk, "machines" if v.railway else "bots", t("Диск этого бота"),
@@ -196,11 +196,14 @@ GITHUB_SAYS = {"gone": ("пропали репозитории: {names}", "ес�
 
 
 async def _github_things() -> list[Thing]:
-    out = []
-    for kind, found in github.waiting(await github.last_report()) if github.available() else []:
+    out, report = [], await github.last_report() or {}
+    for kind, found in github.waiting(report) if github.available() else []:
         words, do = GITHUB_SAYS[kind]
         names = ", ".join(name for _, name, _ in found[:4]) + (t(" и ещё {n}").format(n=len(found) - 4) if len(found) > 4 else "")
-        out.append(Thing(f"gh:{kind}:{'+'.join(sorted(_short(x) for x, *_ in found))}", "🟠", "bots", "GitHub",
+        ids = [_short(x) for x, *_ in found]
+        if kind == "vulns":     # one more hole in the same repository is not behind the answer to the first
+            ids = [f"{_short(x)}-{n + 1}" for x, *_ in found for n in range(min(report["vulns"][x], 100))]
+        out.append(Thing(f"gh:{kind}:{'+'.join(sorted(ids))}", "🟠", "bots", "GitHub",
                          t(words).format(names=names), None, t(do), found[0][2] or None))
     return out
 
@@ -252,7 +255,7 @@ async def _said_things(v: View) -> list[Thing]:
             out.append(Thing(f"pr:{kind}:{'+'.join(sorted(str(p['number']) for p in prs))}", "🟠", "bots", t("Обновления этого бота"),
                              words.format(names=", ".join(p.get("label") or p.get("title") or f"#{p['number']}" for p in prs)),
                              None, do, prs[0].get("url") or None))
-    vulns = updates.open_vulns(deps)
+    vulns = deps.get("vulns")
     if vulns and await get_state("deps:vulns_alerted"):
         ids = "+".join(sorted({i for ids in vulns.values() for i in ids}))
         out.append(Thing(f"vulns:bot:{ids}", "🟠", "bots", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
@@ -324,7 +327,7 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     fine += [f"site:{site['id']}:" for site, icon, _ in v.states if icon == "✅"
              and not findings.of_site(site["url"], await sitestatus.get(site["id"]), [])]
     things = await collect(v)
-    states = ("own:", "stale:")
+    states = ("own:", "stale:", "job:")
     own = {x.key for x in things if x.key.startswith(states)}
     sets = ("jobs:", "search:", "vulns:", "skipped:", "pr:", "gh:")
     there = {x.key.rpartition(":")[0] for x in things if x.key.startswith(sets)}

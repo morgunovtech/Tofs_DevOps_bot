@@ -154,6 +154,9 @@ async def test_what_could_not_be_read_is_not_mended(bot, db, monkeypatch):
             await github.refresh()
             assert await waits() == ["red_ci", "vulns"]
         monkeypatch.setattr(github, "_alerts", real)
+        state["alerts"] = None                         # the token may not read them any more
+        await github.refresh()
+        assert await waits() == ["red_ci", "vulns"]
         state.update(repos=TIDY, alerts={})
         await github.refresh()
         assert await waits() == []

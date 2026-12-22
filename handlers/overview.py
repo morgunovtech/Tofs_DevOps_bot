@@ -369,7 +369,7 @@ class View:
     ends: list[End]
     watchdog: Watchdog | None
     backup: tuple[str, str, str]
-    deploy: bool
+    deploy: str               # the commit that did not start, «» — none
     outside: "dict[str, outside.Verdict]" = field(default_factory=dict)     # services.outside.key_of → verdict
     server_jobs: frozenset[str] = frozenset()       # jobs whose report says "kind": "server"
     railway: bool = False                           # the bot runs on Railway
@@ -404,14 +404,14 @@ async def gather() -> View:
             copies.append(Copy(icon, servers_mod.plain_title(r.title).split(" · ")[0], words, card_of(j.name), j.name))
         elif status:
             copies += _report_copies(r, status)
-    backup, deploy = await backup_state(), bool(await updates.deploy_problem())
+    backup, deploy = await backup_state(), (await updates.deploy_problem() or {}).get("sha", "")
     copies.append(Copy(backup[0], t("База этого бота"), backup[1], None))
     machines = [reports.get(j.name) or servers_mod.Report(j, j.name, [], None, True)
                 for j in jobs if sections[j.name] == "machines"]
     srv = servers_mod.servers(states, machines)
     disk = await get_state("disk_alerted")
     if config.on_railway:
-        srv.insert(0, servers_mod.own_host(backup, deploy, disk))
+        srv.insert(0, servers_mod.own_host(backup, bool(deploy), disk))
     avail = [(await sitestatus.get(s["id"])).get("avail") for s in sites]
     now = billing.today()
     return View(now, sites, incidents, states, await mail_rows(sites), jobs, sections, reports, srv,

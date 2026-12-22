@@ -823,10 +823,26 @@ async def test_what_github_wants_of_the_owner_is_a_thing_until_it_is_mended(bot,
     assert len(await things()) == 1                     # not asked is not mended
 
 
-async def test_a_package_updated_since_the_check_is_not_a_thing(bot, db, monkeypatch):
+async def test_a_package_of_another_version_is_judged_again(bot, db, monkeypatch):
     monkeypatch.setattr(todo, "config", dataclasses.replace(todo.config, dependency_watch=True))
     await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ["CVE-1"]}, "versions": {"aiohttp": "0.1"}}))
     await set_state("deps:vulns_alerted", "CVE-1")
+    answer = None
+
+    async def osv(session, versions):
+        assert list(versions) == ["aiohttp"] and versions["aiohttp"] != "0.1"
+        return answer
+    monkeypatch.setattr(todo.updates, "_vulnerabilities", osv)
+    await todo.updates._recheck_vulns(None)             # OSV is silent: another version is not a fixed one
+    assert [x.key for x in await things()] == ["vulns:bot:CVE-1"]
+    answer = {"aiohttp": ["CVE-2"]}
+    await todo.updates._recheck_vulns(None)
+    assert [x.key for x in await things()] == ["vulns:bot:CVE-2"]
+    answer = None
+    await todo.updates._recheck_vulns(None)             # judged at this version already
+    await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ["CVE-1"]}, "versions": {"aiohttp": "0.1"}}))
+    answer = {}
+    await todo.updates._recheck_vulns(None)
     assert await things() == []
 
 
@@ -882,6 +898,23 @@ async def test_another_reason_is_not_behind_the_answer_to_the_first(bot, db, mon
 
     async def fails(*jobs_):
         scheduler._job_told.update(jobs_)
+    async def holes(n):
+        await set_state("gh:last_report", json.dumps({"owner": "me", "vulns": {"me/bot": n}}))
+    monkeypatch.setattr(todo.github, "available", lambda: True)
+    await follows("gh:vulns", lambda: holes(2), lambda: holes(3))
+    await press("never", (await only("gh:vulns"))[0].tag)
+    await holes(1)
+    assert await only("gh:vulns") == []                 # fewer: the answer holds
+
+    async def failed(sha):
+        await set_state("deploy:failed", json.dumps({"sha": sha}))
+    await follows("own:deploy", lambda: failed("aaaaaaa"), lambda: failed("bbbbbbb"))
+
+    async def job(reporting_):
+        async def states():
+            return [jobs.Job("nas", "🟠", "—", 1440, 5000, reporting_, True)]
+        monkeypatch.setattr(overview, "job_states", states)
+    await follows("job:", lambda: job(True), lambda: job(False))
     await follows("jobs:", lambda: fails("ssl_checks"), lambda: fails("github_watch"))
 
 

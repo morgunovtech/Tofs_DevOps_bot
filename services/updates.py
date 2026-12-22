@@ -19,6 +19,7 @@ newer version on PyPI is therefore not news: it installs itself on Saturday.
 Only what that pipeline cannot do alone is reported.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -289,14 +290,44 @@ async def failed_deploy(session: aiohttp.ClientSession) -> dict | None:
             "log": failed[0].get("target_url") or "", "running": running}
 
 
+_stored = asyncio.Lock()       # deps:last_check is read, changed and written back by two jobs
+
+
+async def _recheck_vulns(session: aiohttp.ClientSession):
+    """The verdict is weekly, an update of the bot is not: a package of
+    another version than the one judged is judged again. Another version is
+    not a fixed one: until OSV has answered, the old finding stays."""
+    last, now = await last_check() or {}, installed_versions()
+    vulns, then = last.get("vulns") or {}, last.get("versions") or {}
+    changed = {name for name in vulns if then.get(name) != now.get(name)}
+    if not changed:
+        return
+    there = {name: now[name] for name in changed if name in now}
+    found = await _vulnerabilities(session, there) if there else {}
+    if found is None:
+        return
+    async with _stored:
+        last = await last_check() or {}
+        if (last.get("vulns") or {}) != vulns or (last.get("versions") or {}) != then:
+            return          # the weekly check has just said it itself
+        await set_state("deps:last_check", json.dumps({
+            **last, "vulns": {**{n: ids for n, ids in vulns.items() if n not in changed}, **found},
+            "versions": {**{n: v for n, v in then.items() if n not in changed}, **{n: there[n] for n in found}}}))
+
+
 async def _refresh_prs(session: aiohttp.ClientSession):
     """The list is weekly, but a PR merged since then must leave «📋 Дела»
     the same hour: asked again only while something waits."""
-    if not (await last_check() or {}).get("waiting_prs"):
+    asked = await last_check() or {}
+    if not asked.get("waiting_prs"):
         return
     prs = await waiting_prs(session)
-    if prs is not None and (last := await last_check()):
-        await set_state("deps:last_check", json.dumps({**last, "waiting_prs": prs, "prs_unknown": False}))
+    if prs is None:
+        return
+    async with _stored:
+        last = await last_check() or {}
+        if last.get("checked_at") == asked.get("checked_at"):      # else the weekly list is the newer one
+            await set_state("deps:last_check", json.dumps({**last, "waiting_prs": prs, "prs_unknown": False}))
 
 
 async def run_deploy_watch():
@@ -311,6 +342,7 @@ async def run_deploy_watch():
     try:
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
             await _refresh_prs(session)
+            await _recheck_vulns(session)
             failed = await failed_deploy(session)
     except _Unknown:
         return   # could not check — the last known state stays as it was
@@ -346,20 +378,22 @@ async def run_dependency_watch():
     if not config.dependency_watch:
         return
     result = await check_dependencies()
-    last = await last_check() or {}
-    if result["waiting_prs"] is None:
-        # GitHub did not answer: last week's list, marked as such.
-        result["waiting_prs"] = last.get("waiting_prs") or []
-        result["prs_unknown"] = True
-    if result["vulns"] is None:
-        # OSV did not answer: keep last week's verdict, say nothing new.
-        result["vulns"], result["versions"] = last.get("vulns") or {}, last.get("versions") or {}
-        result["vulns_unknown"] = True
-        result["vulns_checked_at"] = last.get("vulns_checked_at")
+    async with _stored:
+        last = await last_check() or {}
+        if result["waiting_prs"] is None:
+            # GitHub did not answer: last week's list, marked as such.
+            result["waiting_prs"] = last.get("waiting_prs") or []
+            result["prs_unknown"] = True
+        if result["vulns"] is None:
+            # OSV did not answer: keep last week's verdict, say nothing new.
+            result["vulns"], result["versions"] = last.get("vulns") or {}, last.get("versions") or {}
+            result["vulns_unknown"] = True
+            result["vulns_checked_at"] = last.get("vulns_checked_at")
+        else:
+            result["vulns_checked_at"] = result["checked_at"]
         await set_state("deps:last_check", json.dumps(result))
+    if result.get("vulns_unknown"):
         return
-    result["vulns_checked_at"] = result["checked_at"]
-    await set_state("deps:last_check", json.dumps(result))
     vuln_ids = sorted(i for ids in result["vulns"].values() for i in ids)
     signature = ",".join(vuln_ids)
     prev = await get_state("deps:vulns_alerted") or ""
@@ -389,12 +423,6 @@ async def last_check() -> dict | None:
         return json.loads(raw) if raw else None
     except ValueError:
         return None
-
-
-def open_vulns(result: dict) -> dict[str, list[str]]:
-    """Less the packages updated since that check: it is weekly, an update is not."""
-    then, now = result.get("versions") or {}, installed_versions()
-    return {name: ids for name, ids in (result.get("vulns") or {}).items() if name not in then or then[name] == now.get(name)}
 
 
 def _pr_links(prs: list[dict]) -> str:
