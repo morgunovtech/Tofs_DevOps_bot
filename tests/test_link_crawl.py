@@ -158,6 +158,7 @@ async def test_a_broken_link_that_did_not_answer_once_is_not_mended(db):
         while codes:
             r = await check_links(str(site.make_url("/")))
             seen.append((await sitestatus.known_marks(r.site_id, "links"))["marks"])
+            assert r.recovered == (codes[0] == 200)
             codes.pop(0)
     assert seen[0] and seen[0] == seen[1] and not seen[2]
 

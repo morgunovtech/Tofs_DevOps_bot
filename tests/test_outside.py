@@ -48,6 +48,23 @@ async def test_only_the_owners_servers_are_tried(bot, db, ports):
         "job:nas": (IP, set()), f"host:{VPS}": (VPS, {443})}
 
 
+async def test_a_refusal_for_a_host_is_believed_when_its_check_passes(bot, db, ports, monkeypatch):
+    await db.activate_or_create_site(f"tcp://{VPS}:443")
+    live = {"status": "down"}
+
+    async def check(url, manage=True):
+        return SimpleNamespace(**live)
+    monkeypatch.setattr(outside, "check_availability", check)
+    ports[VPS] = {445}
+    await outside.run()
+    ports[VPS] = set()
+    await outside.run()
+    assert (await outside.verdicts())[f"host:{VPS}"].bad == [445] and len(bot.sent) == 1
+    live["status"] = "ok"
+    await outside.run()
+    assert (await outside.verdicts())[f"host:{VPS}"].bad == [] and len(bot.sent) == 2
+
+
 @pytest.mark.parametrize("junk", [None, "", "x", "192.168.1.5", "127.0.0.1", "10.0.0.1", "100.64.0.1", "::1"])
 async def test_only_a_public_address_is_remembered(db, junk):
     await outside.note_address("nas", junk)

@@ -155,17 +155,20 @@ async def collect() -> Read:
             # A site is watched by its host (its pages come from the sitemap):
             # a homepage with a path is its host too.
             host = host_of(repo["homepage"])
-            if host and not repo.get("fork") and _owners(host, read.zone or integrations.cf_zone_name(), mine):
+            if host and _owners(host, read.zone or integrations.cf_zone_name(), mine, bool(repo.get("fork"))):
                 _add(read, host, f"https://{host}", "GitHub")
     return read
 
 
-def _owners(host: str, zone: str, mine: set[str]) -> bool:
+def _owners(host: str, zone: str, mine: set[str], fork: bool = False) -> bool:
     """A homepage that is the owner's site: in the zone, on a domain of the
     watched sites, or the owner's name on a platform (x.pages.dev). Not a
-    page on someone else's site — a Railway template, a store listing."""
+    page on someone else's site — a Railway template, a store listing; a
+    fork's page on a platform is its author's."""
     domain = registrable_domain(host)
-    return bool(zone and (host == zone or host.endswith("." + zone))) or domain in mine or domain in PLATFORM_DOMAINS
+    if zone and (host == zone or host.endswith("." + zone)):
+        return True
+    return not fork if domain in PLATFORM_DOMAINS else domain in mine
 
 
 async def _dangling(read: Read, records: list[dict], projects: list[dict] | None,
@@ -205,20 +208,29 @@ async def _dangling(read: Read, records: list[dict], projects: list[dict] | None
             read.unknown[name] = target
         elif not ns:
             read.dangling[name] = {"target": target, "why": "domain"}
-        elif not any(label.startswith("_") for label in name.split(".")):
-            # A DKIM key or a proof (_domainkey, _acme-challenge) has no address by design, and the mail needs it.
+        elif not _is_service(name):
             read.nowhere.append({"name": name, "target": target})
 
 
 async def _exists(host: str) -> bool | None:
-    answers = await asyncio.gather(resolve(host, "A"), resolve(host, "AAAA"))
-    if any(answers):
-        return True
+    """A name of mail alone (bounces, a DKIM key) has no address, but answers for its MX or TXT."""
+    answers = []
+    for types in (("A", "AAAA"), ("MX", "TXT")):
+        answers += await asyncio.gather(*(resolve(host, x) for x in types))
+        if any(answers):
+            return True
     return None if None in answers else False
 
 
+def _is_service(name: str) -> bool:
+    """A DKIM key or a proof (_domainkey, _acme-challenge): no address by design, and the mail needs it."""
+    return any(label.startswith("_") for label in name.split("."))
+
+
 def _leftovers(read: Read, records: list[dict]):
-    """Proofs and DKIM of the mail services the zone's apex no longer uses."""
+    """Proofs and DKIM of the mail services the zone's apex no longer uses —
+    said only when MX and SPF name every service: behind a filter or bare
+    addresses may be the very one whose key it is."""
     apex = read.zone
     if not apex:
         return
@@ -227,12 +239,15 @@ def _leftovers(read: Read, records: list[dict]):
     txt = [str(r.get("content") or "").strip().strip('"') for r in records
            if r.get("type") == "TXT" and str(r.get("name") or "").lower() == apex]
     used: set[Provider] = set()
-    if (p := provider_for(mx)) is not None:
-        used.add(p)
-    for record in spf_records(txt):
-        for term in record.split():
-            if term.lower().startswith("include:") and (p := provider_by_include(term[8:])) is not None:
-                used.add(p)
+    if (p := provider_for(mx)) is None:
+        return
+    used.add(p)
+    for term in " ".join(spf_records(txt)).lower().split():
+        kind, _, name = term.lstrip("+?~-").replace("=", ":", 1).partition(":")
+        if kind in ("include", "redirect") and (p := provider_by_include(name)) is not None:
+            used.add(p)
+        elif kind in ("include", "redirect", "ip4", "ip6", "exists"):
+            return
     for p in PROVIDERS:
         if p in used:
             continue
@@ -372,7 +387,7 @@ async def waiting() -> list[tuple[str, list[str], str]]:
     def rows(kind: str) -> list[dict]:
         return [x for x in last.get(kind) or [] if isinstance(x, dict)]
     free = [str(u["key"]) for u in rows("unwatched") if u.get("key") and u["key"] not in ignored and not covered(str(u["key"]))]
-    nowhere = [f"{x['name']} → {x['target']}" for x in rows("nowhere")]
+    nowhere = [f"{x['name']} → {x['target']}" for x in rows("nowhere") if not _is_service(x["name"])]
     left = [f"{x['name']} ({x['provider']})" for x in rows("leftovers")]
     return [(kind, ids, _listing(ids)) for kind, ids in (("unwatched", free), ("nowhere", nowhere), ("leftovers", left)) if ids]
 
@@ -391,7 +406,7 @@ async def sunday_message() -> tuple[str, InlineKeyboardMarkup | None] | None:
             rows.append([InlineKeyboardButton(text=t("➕ Следить: {key}").format(key=u["key"])[:60],
                                               callback_data=f"pub:add:{key_hash(u['key'])}"),
                          InlineKeyboardButton(text=t("Не надо"), callback_data=f"pub:no:{key_hash(u['key'])}")])
-    nowhere = [x for x in last.get("nowhere") or [] if isinstance(x, dict)]
+    nowhere = [x for x in last.get("nowhere") or [] if isinstance(x, dict) and not _is_service(x["name"])]
     if nowhere:
         lines.append(t("🟠 Записи DNS ведут в никуда: {listing} — можно удалить.").format(
             listing=_listing([f"{esc(x['name'])} → {esc(x['target'])}" for x in nowhere])))

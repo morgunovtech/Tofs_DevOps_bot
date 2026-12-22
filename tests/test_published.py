@@ -4,6 +4,7 @@ zone points nowhere: a takeover risk rings once and says when it is gone,
 a dead end and a leftover of a former mail service wait for Sunday.
 Cloudflare is a local server, DNS lookups and GitHub are stubs."""
 
+import json
 import re
 
 import pytest
@@ -199,6 +200,40 @@ async def test_a_mail_key_and_a_fork_are_nobodys_mistake(bot, db, cf, monkeypatc
     await published.run()
     said = " ".join(listing for *_, listing in await published.waiting())
     assert "dead.ex.test" in said and "_domainkey.ex.test" not in said and "someone.github.io" not in said
+
+
+async def test_a_bounce_name_answers_for_its_mail(bot, db, cf, monkeypatch):
+    cf["records"].append(rec("CNAME", "bounces.ex.test", "rp.mailer.example.org"))
+    real = published.resolve
+
+    async def resolve(host, rtype):
+        return (["10 mx.example.org"] if rtype == "MX" else []) if host == "rp.mailer.example.org" else await real(host, rtype)
+    monkeypatch.setattr(published, "resolve", resolve)
+    await published.run()
+    text, _ = await published.sunday_message()
+    assert "dead.ex.test" in text and "bounces.ex.test" not in text
+
+
+@pytest.mark.parametrize("mx, spf", [
+    ("mx.filter.example.org", "v=spf1 include:_spf.protonmail.ch ~all"), ("mail.protonmail.ch", "v=spf1 ip4:192.0.2.7 ~all"),
+    ("mail.protonmail.ch", "v=spf1 redirect=_spf.example.org")])
+async def test_a_mail_service_out_of_sight_keeps_its_keys(bot, db, cf, mx, spf):
+    cf["records"] = [{**r, "content": mx} if r["type"] == "MX" else {**r, "content": spf} if "v=spf1" in r["content"] else r
+                     for r in cf["records"]]
+    await published.run()
+    assert "leftovers" not in {kind for kind, *_ in await published.waiting()}
+
+
+def test_a_fork_on_the_owners_domain_is_the_owners():
+    mine = {"ex.test", "github.io"}
+    assert published._owners("blog.ex.test", "ex.test", mine, True) and published._owners("blog.ex.test", "", mine, True)
+    assert published._owners("me.github.io", "", mine) and not published._owners("author.github.io", "", mine, True)
+
+
+async def test_the_old_advice_on_a_mail_key_is_not_repeated(bot, db, cf):
+    await published.set_state(published.LAST, json.dumps(
+        {"nowhere": [{"name": "protonmail._domainkey.ex.test", "target": "x.proton.ch"}]}))
+    assert await published.waiting() == [] and await published.sunday_message() is None
 
 
 async def test_a_record_moved_out_of_sight_is_not_red_for_ever(bot, db, cf):

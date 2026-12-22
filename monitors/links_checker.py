@@ -380,9 +380,11 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     # about every link, not about this window. Scheduled crawls move the
     # window and keep the count; a tap checks the window the next crawl
     # would, so it counts toward the round without being written down.
-    covered = 0 if r.broken else _count(await get_state(f"links_clean:{site_id}"))
+    # A link known broken that gave no answer this time is not a clean one.
+    waiting = {c.url for c in r.pending if c.url in known}
+    covered = 0 if r.broken or waiting else _count(await get_state(f"links_clean:{site_id}"))
     advance = next_offset - offset % r.total_links if next_offset else r.total_links
-    full_round = not next_offset or covered + advance >= r.total_links
+    full_round = not waiting and (not next_offset or covered + advance >= r.total_links)
     if manage:
         # Links outside this window keep the time of their first failure.
         was_checked = set(checked)
@@ -390,11 +392,11 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         state |= {c.url: suspects.get(c.url) or now.isoformat() for c in flaky}
         await set_state(key, json.dumps(state, sort_keys=True) if state else None)
         await set_state(f"links_offset:{site_id}", str(next_offset) if next_offset else None)
-        still = {c.url for c in r.broken} | {c.url for c in r.pending if c.url in known}
+        still = {c.url for c in r.broken} | waiting
         await set_state(f"links_broken:{site_id}",
                         json.dumps(sorted(still)) if still else None)
         await set_state(f"links_clean:{site_id}",
-                        None if r.broken or full_round else str(covered + advance))
+                        None if r.broken or waiting or full_round else str(covered + advance))
 
     if r.broken:
         r.status = "warning"

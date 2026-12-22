@@ -209,7 +209,7 @@ async def _just_marked(key: str) -> bool:
 
 
 async def _awake(x: Target) -> bool:
-    """The machine is there now, so its silence is a closed port: a check of
+    """The machine is there now, so a port that is not open is closed: a check of
     its host, made this minute, passes — or a mark has just come. One that
     marks in rarely is looked at right after its next mark (run_again)."""
     if x.key.startswith("job:"):
@@ -219,8 +219,7 @@ async def _awake(x: Target) -> bool:
 
 
 async def _probe(ip: str | None, others: set[str]) -> dict:
-    """{"open": […]} — and "silent", the ports that gave no answer at all —
-    or {"why": kind} for one address."""
+    """{"open": […]} or {"why": kind} for one address."""
     if ip is None:
         return {"why": "dns"}
     address = ipaddress.ip_address(ip)
@@ -234,10 +233,10 @@ async def _probe(ip: str | None, others: set[str]) -> dict:
     if found := [p for p, answer in said.items() if answer]:
         await asyncio.sleep(_AGAIN)
         said |= await _knock(ip, found)
-    found, silent = [p for p, answer in said.items() if answer], [p for p, answer in said.items() if answer is None]
+    found = [p for p, answer in said.items() if answer]
     if len(found) >= _ALL:
         return {"why": "all"}
-    return {"open": found, "silent": silent} if silent else {"open": found}
+    return {"open": found}
 
 
 async def run_again():
@@ -278,9 +277,8 @@ async def _look():
                     return
                 found = {"why": "net"}      # no way to this one alone
         old = await _before(before, known, x.key, ips[x.key])
-        silent = found.pop("silent", [])
-        # By a mark's address a refusal may be the router's, for a machine that is off.
-        lost = [p for p in old.get("open", []) if p in silent or x.key.startswith("job:") and "why" not in found and p not in found["open"]]
+        # Silent or refused: for a machine that is off the router may be the one who answers.
+        lost = [p for p in old.get("open", []) if "why" not in found and p not in found["open"]]
         if lost and not await _awake(x):
             found |= {"open": sorted({*found["open"], *lost}), "unsure": True}
         if "why" in found:      # no verdict on this address: what was open is still said
