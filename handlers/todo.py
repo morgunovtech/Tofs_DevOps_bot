@@ -263,10 +263,11 @@ async def _said_things(v: View) -> list[Thing]:
                              words.format(names=", ".join(p.get("label") or p.get("title") or f"#{p['number']}" for p in prs)),
                              None, do, prs[0].get("url") or None))
     vulns = deps.get("vulns")
-    if vulns and await get_state("deps:vulns_alerted"):
-        ids = "+".join(sorted({i for ids in vulns.values() for i in ids}))
-        out.append(Thing(f"vulns:bot:{ids}", "🟠", "bots", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
-                         t("слей PR от Dependabot, когда он появится: {names}").format(names=", ".join(sorted(vulns))), said=True))
+    if vulns:
+        ids = {i for ids in vulns.values() for i in ids}
+        told = set((await get_state("deps:vulns_alerted") or "").split(","))
+        out.append(Thing(f"vulns:bot:{'+'.join(sorted(ids))}", "🟠", "bots", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
+                         t("слей PR от Dependabot, когда он появится: {names}").format(names=", ".join(sorted(vulns))), said=ids <= told))
     if await railway.asks() and await get_state(railway.REMINDED):
         out.append(Thing("own:railway", "🟠", "ends", "Railway", t("заканчивается пробный период"), None,
                          t("перейди на Hobby; уже на нём — нажми «✅ Уже на Hobby» под моим сообщением"), railway.PRICING_URL, said=True))

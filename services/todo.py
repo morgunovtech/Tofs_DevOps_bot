@@ -67,7 +67,7 @@ class Thing(NamedTuple):
     def tag(self) -> str:
         """Whose it is and what is wrong: a button of a thing that has
         changed since finds the thing as it is now."""
-        return "".join(hashlib.sha1(x.encode()).hexdigest()[:6] for x in (_set(self.key)[0], self.key))
+        return "".join(hashlib.sha1(x.encode()).hexdigest()[:6] for x in (_whose(self.key), self.key))
 
 
 def line(x: Thing) -> str:
@@ -150,6 +150,14 @@ def hidden(mark: dict | None, icon: str) -> bool:
         return False
     until = parse_iso_utc(mark.get("until"))
     return mark.get("until") is None or (until is not None and utcnow() < until)
+
+
+# «<whose>:<what is wrong with it now>» — another reason is another thing, about the same.
+_OF_ONE = ("job:", "own:backup:", "own:deploy:", "own:payments:", "own:conn:", "own:container:", "bill:", "charge:")
+
+
+def _whose(key: str) -> str:
+    return key.rpartition(":")[0] if key.startswith(_OF_ONE) else _set(key)[0]
 
 
 def _set(key: str) -> tuple[str, set[str]]:

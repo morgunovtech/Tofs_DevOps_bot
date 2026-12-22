@@ -103,6 +103,21 @@ async def test_an_answer_to_a_thing_that_is_gone(bot, db):
     assert call.answers and "✅ Делать ничего не нужно." in call.message.texts[-1] and await marks.marks() == {}
 
 
+async def test_an_old_button_of_a_thing_with_another_reason(bot, db):
+    old = marks.Thing("job:nas:silent", "🟠", "machines", "NAS", "молчит", None, "")
+    new = marks.Thing("job:nas:unfinished", "🟠", "machines", "NAS", "молчит", None, "")
+    other = marks.Thing("job:mini:silent", "🟠", "machines", "Mini", "молчит", None, "")
+    assert old.tag != new.tag and old.tag[:6] == new.tag[:6] != other.tag[:6]
+
+
+async def test_a_vulnerability_nobody_was_told_of_is_news(bot, db, monkeypatch):
+    monkeypatch.setattr(todo, "config", dataclasses.replace(todo.config, dependency_watch=True))
+    await set_state("deps:vulns_alerted", "CVE-1")
+    for ids, said in ((["CVE-1"], True), (["CVE-2"], False), (["CVE-1", "CVE-2"], False)):
+        await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ids}}))
+        assert [x.said for x in await things()] == [said]
+
+
 async def test_a_site_that_breaks_otherwise_is_a_new_thing(bot, db):
     """«Не надо» is said about one trouble, not about the site for ever; its numbers may change."""
     assert todo._same("2 помехи в поиске") == todo._same("3 помехи в поиске") == todo._same("1 помеха в поиске") != todo._same("сертификат через 5 дн.")

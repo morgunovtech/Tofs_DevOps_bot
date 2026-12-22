@@ -73,6 +73,7 @@ class Read:
     nowhere: list[dict] = field(default_factory=list)           # {name, target}
     leftovers: list[dict] = field(default_factory=list)         # {name, provider}
     unread: list[str] = field(default_factory=list)             # «маршруты Worker-ов: токену не хватает права …»
+    failed: set[str] = field(default_factory=set)               # sources without an answer: «DNS», «GitHub»…
     unknown: set[str] = field(default_factory=set)              # CNAMEs without a verdict this time
 
 
@@ -101,7 +102,7 @@ def _route(pattern: str) -> tuple[str, str] | None:
     return host, "/" + path.rstrip("*")
 
 
-async def _ask(read: Read, what: str, coro):
+async def _ask(read: Read, what: str, coro, source: str = ""):
     """A source that refuses is a ⚠️ line, not a failed read."""
     try:
         return await coro
@@ -109,6 +110,7 @@ async def _ask(read: Read, what: str, coro):
         read.unread.append(t("{what}: {why}").format(what=t(what), why=e))
     except GitHubError as e:
         read.unread.append(t("{what}: {why}").format(what=t(what), why=e))
+    read.failed.add(source)
     return None
 
 
@@ -116,12 +118,12 @@ async def collect() -> Read:
     read = Read()
     if cloudflare.configured():
         async with aiohttp.ClientSession(timeout=cloudflare.TIMEOUT) as s:
-            records = await _ask(read, "записи DNS", cloudflare.dns_records(s))
+            records = await _ask(read, "записи DNS", cloudflare.dns_records(s), "DNS")
             if records is not None:
                 read.zone = await cloudflare.zone_name(s)
                 read.account = await cloudflare.account_id(s)
-            projects = await _ask(read, "проекты Pages", cloudflare.pages_projects(s))
-            routes = await _ask(read, "маршруты Worker-ов", cloudflare.worker_routes(s))
+            projects = await _ask(read, "проекты Pages", cloudflare.pages_projects(s), "Pages")
+            routes = await _ask(read, "маршруты Worker-ов", cloudflare.worker_routes(s), "Worker")
             scripts = await _ask(read, "Worker-ы аккаунта", cloudflare.worker_scripts(s))
             sub = None
             if scripts is not None:
@@ -147,7 +149,7 @@ async def collect() -> Read:
             await _dangling(read, records, projects, scripts, sub)
             _leftovers(read, records)
     if github.available():
-        repos = await _ask(read, "репозитории GitHub", github.published_repos())
+        repos = await _ask(read, "репозитории GitHub", github.published_repos(), "GitHub")
         mine = {registrable_domain(host_of(s["url"])) for s in await get_all_sites() if is_http_url(s["url"])}
         for repo in repos or []:
             # A site is watched by its host (its pages come from the sitemap):
@@ -264,6 +266,12 @@ async def unwatched(read: Read) -> list[dict]:
     return out
 
 
+def _carry(new: list[dict], last: list | None, unread: Callable[[dict], bool]) -> list[dict]:
+    """What the last read found and this one could not look at is still so."""
+    there = {str(x.get("key") or x.get("name")) for x in new}
+    return new + [x for x in last or [] if isinstance(x, dict) and str(x.get("key") or x.get("name")) not in there and unread(x)]
+
+
 async def _load(key: str, default):
     try:
         value = json.loads(await get_state(key) or "null")
@@ -335,10 +343,12 @@ async def run():
                                              refused=dns_refused is not None)
             if dns_refused is None and read.zone:
                 await _say_dangling(read)
+        last, dns = await _load(LAST, {}), "DNS" in read.failed
         await set_state(LAST, json.dumps({
             "checked_at": datetime.now(UTC).isoformat(timespec="minutes"),
-            "unwatched": await unwatched(read), "nowhere": read.nowhere,
-            "leftovers": read.leftovers, "unread": read.unread}, ensure_ascii=False))
+            "unwatched": _carry(await unwatched(read), last.get("unwatched"), lambda x: bool(read.failed & set(x.get("sources") or []))),
+            "nowhere": _carry(read.nowhere, last.get("nowhere"), lambda x: dns or x.get("name") in read.unknown),
+            "leftovers": _carry(read.leftovers, last.get("leftovers"), lambda _: dns), "unread": read.unread}, ensure_ascii=False))
 
 
 # ── The Sunday message ───────────────────────────────────────────────────────

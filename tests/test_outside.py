@@ -331,3 +331,20 @@ async def test_a_watched_port_is_watched_under_every_name(bot, db, ports, monkey
     ports[VPS] = {443}
     await outside.run()
     assert bot.sent == []
+
+
+async def test_a_port_meant_to_be_open_is_meant_under_every_name(bot, db, ports, monkeypatch):
+    async def resolve(host):
+        return VPS
+    monkeypatch.setattr(outside, "_resolve", resolve)
+    await db.activate_or_create_site("tcp://vpn.example.com:443")
+    ports[VPS] = {22, 443}
+    await outside.run()
+    await outside.allow(outside._tag("host:vpn.example.com"), [22])
+    await db.activate_or_create_site(f"ping://{VPS}")               # its second name, added later
+    await outside.run()
+    assert len(bot.sent) == 1 and (await todo._now())[0] == []
+    ports[VPS] |= {23}
+    await outside.run()
+    await outside.allow(outside._tag(f"host:{VPS}"), [23])          # answered once, under either
+    assert (await todo._now())[0] == []

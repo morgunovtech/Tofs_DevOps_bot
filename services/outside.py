@@ -286,7 +286,10 @@ async def _look():
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:
             found["looked"] = now
-        after[x.key] = {**found, "at": now, "watched": sorted(watched[ips[x.key]] | x.watched), "allowed": old.get("allowed", []),
+        # Meant to be open under one name of a host — under every one of them.
+        twins = [k for k in ips if k.startswith("host:") and ips[k] == ips[x.key]] if ips[x.key] and x.key.startswith("host:") else []
+        allowed = sorted({*old.get("allowed", []), *(p for k in twins for p in before.get(k, {}).get("allowed", []))})
+        after[x.key] = {**found, "at": now, "watched": sorted(watched[ips[x.key]] | x.watched), "allowed": allowed,
                         "told": old.get("told", []), "since": old.get("since")}
     if not await _can_see():        # lost on the way: silence was not «closed»
         logger.warning("Open ports: my own way out closed on the way, nothing judged")
@@ -374,11 +377,13 @@ def unpack(mask: str) -> list[int]:
 
 async def allow(tag: str, ports: list[int]) -> str | None:
     """The key whose ports are now open on purpose; None when the machine is gone."""
+    hosts = {k: await _resolve(k.removeprefix("host:")) for k in await _load() if k.startswith("host:")}
     async with _turn:
         state = await _load()
         key = next((k for k in state if _tag(k) == tag), None)
         if key is not None:
-            state[key]["allowed"] = sorted({*state[key].get("allowed", []), *(p for p in ports if p in PORTS)})
+            for k in {key, *(k for k, ip in hosts.items() if ip and ip == hosts.get(key) and k in state)}:
+                state[k]["allowed"] = sorted({*state[k].get("allowed", []), *(p for p in ports if p in PORTS)})
             await _save(state)
     return key
 

@@ -188,6 +188,20 @@ async def test_a_record_anyone_can_take_over_rings_once_and_says_when_it_is_gone
     assert bot.sent[-1]["text"] == "✅ old.ex.test: запись, которая вела на other-gone.pages.dev, больше не опасна."
 
 
+async def test_what_could_not_be_read_this_time_is_still_so(bot, db, cf):
+    await published.run()
+    before = await published.waiting()
+    assert {kind for kind, *_ in before} == {"unwatched", "nowhere", "leftovers"}
+    cf["refuse"] |= {"routes", "dns", "pages"}
+    await published.run()
+    now = await published.waiting()
+    assert {k: set(ids) for k, ids, _ in now} == {k: set(ids) for k, ids, _ in before}
+    cf["refuse"].clear()
+    cf["records"] = [r for r in cf["records"] if r["name"] != "dead.ex.test"]
+    await published.run()
+    assert "nowhere" not in {kind for kind, *_ in await published.waiting()}
+
+
 async def test_dead_ends_and_leftovers_of_a_former_mail_service_wait_for_sunday(bot, db, cf):
     await published.run()
     text, _ = await published.sunday_message()
