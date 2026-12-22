@@ -107,21 +107,38 @@ def hidden(mark: dict | None, icon: str) -> bool:
     return mark.get("until") is None or (until is not None and utcnow() < until)
 
 
+def covers(said: str, key: str) -> bool:
+    """An answer about a site («site:<id>:<kind+kind>») holds while its
+    troubles are the same or fewer; one more is a new thing."""
+    if said == key:
+        return True
+    a, b = said.split(":", 2), key.split(":", 2)
+    return a[0] == b[0] == "site" and a[1] == b[1] and set(b[2].split("+")) <= set(a[2].split("+"))
+
+
+def hiding(found: dict[str, dict], key: str, icon: str) -> str | None:
+    """The answer that hides the thing."""
+    return next((said for said, mark in found.items() if covers(said, key) and hidden(mark, icon)), None)
+
+
 async def tidy(present: Iterable[str]) -> set[str]:
     """Once a day (the morning run): drops the answers whose thing is long
     gone and the names of things that are no longer there. Returns the
-    things whose day has come: the owner asked to be reminded of them. Their
+    answers whose day has come: the owner asked to be reminded of them. Their
     answers stay until show() — a message that did not go is owed."""
     present, now = set(present), utcnow()
     found, kept, back = await marks(), {}, set()
+
+    def there(said: str) -> bool:
+        return any(covers(said, key) for key in present)
     for key, mark in found.items():
         seen, until = parse_iso_utc(mark.get("seen")), parse_iso_utc(mark.get("until"))
         if until and until <= now:
-            if key in present:
+            if there(key):
                 kept[key] = mark
                 back.add(key)
             continue
-        if key in present:
+        if there(key):
             kept[key] = {**mark, "seen": now.isoformat()}
         elif seen and now - seen < timedelta(days=GONE_DAYS):
             kept[key] = mark

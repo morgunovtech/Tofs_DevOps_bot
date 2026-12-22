@@ -10,7 +10,7 @@ import pytest
 from conftest import FakeCall, buttons
 
 from db.database import get_state, set_state, shareable_copy
-from handlers import blocks, todo
+from handlers import blocks, overview, todo
 from services import heartbeats, outside, settings
 from utils.clock import utcnow
 
@@ -200,3 +200,38 @@ async def test_two_machines_behind_one_address_are_not_told_apart(bot, db, ports
     ports[IP] = {22}
     await outside.run()
     assert {v.icon for v in (await outside.verdicts()).values()} == {"⚠️"} and bot.sent == []
+
+
+async def test_one_machine_out_of_reach_does_not_stop_the_rest(bot, db, ports, monkeypatch):
+    await machine("nas")
+    await machine("mini", address=VPS)
+    ports |= {IP: {445}, VPS: set()}
+    await outside.run()
+    real = outside._is_open
+
+    async def lost(ip, port):
+        if ip == IP:
+            raise outside.CannotSee
+        return await real(ip, port)
+    monkeypatch.setattr(outside, "_is_open", lost)
+    ports[VPS] = {22}
+    await outside.run()
+    v = await outside.verdicts()
+    assert v["job:mini"].bad == [22] and v["job:nas"].bad == [445] and "проверено" in v["job:nas"].words
+    state = json.loads(await get_state(outside.STATE))
+    state["job:nas"]["at"] = (utcnow() - timedelta(days=9)).isoformat()
+    await set_state(outside.STATE, json.dumps(state))
+    assert (await outside.verdicts())["job:nas"].bad == [445]           # an old «open» is not forgotten
+
+
+async def test_a_server_in_another_section_still_shows_its_ports(bot, db, ports):
+    await machine()
+    await overview.set_section("nas", "copies")
+    ports[IP] = {445}
+    await outside.run()
+    [x] = (await todo._now())[0]
+    assert x.section == "copies" and x.title == "NAS"
+    call = FakeCall("ent:j:nas")
+    await blocks.cb_entity(call)
+    assert "<b>Снаружи</b> — открыт порт 445" in call.message.texts[-1]
+    assert "👌 Так и должно быть" in buttons(call.message.markups[-1])

@@ -2955,7 +2955,8 @@ async def _morning_news(only_back: bool = False):
     for s in await get_all_sites():     # its first audit is among the things now
         await set_state(f"seo_first_audit:{s['id']}", None)
     new = await todo.new(todo.seen(things))
-    news = [x for x in things if x.key in new and (x.key in back or not (x.said or only_back))]
+    news = [x for x in things if x.key in new and (any(todo.covers(b, x.key) for b in back)
+                                                 or not (x.said or only_back))]
     if not news:
         await todo.show(back)       # seen on a screen since
         return

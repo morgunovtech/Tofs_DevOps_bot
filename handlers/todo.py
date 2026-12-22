@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from db.database import set_state
+from db.database import get_state, set_state
 from handlers.blocks import machines_page
 from handlers.common import STALE_TAP, ack, cb_int, render, show
 from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
@@ -33,8 +33,10 @@ SNOOZES = {1: "🕘 Завтра утром", 7: "🗓 Через неделю",
 
 
 def _same(words: str) -> str:
-    """Words without their numbers: «2 помехи в поиске» and «3 помехи…» are one trouble."""
-    return hashlib.sha1(re.sub(r"\W|\d", "", words).encode()).hexdigest()[:8]
+    """The trouble behind the words: «5 помех в поиске» and «1 помеха…» are
+    one — no numbers, the first letters of each word."""
+    stems = "".join(w[:4] for w in re.findall(r"[^\W\d]+", words))
+    return hashlib.sha1(stems.encode()).hexdigest()[:8]
 
 
 def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
@@ -43,14 +45,14 @@ def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
     return bool(mine) and all(i["alerted_at"] for i in mine)
 
 
-def _red_kind(v: View, site_id: int, words: str) -> tuple[str, int | None]:
-    """(what a 🔴 site suffers from, the incident when it is down): «Не надо»
-    to one 🔴 must not hide another."""
-    mine = [i for i in v.incidents if i["site_id"] == site_id and i["severity"] == "critical"
-            and i["check_type"] not in MAIL_CHECKS]
-    if down := next((i for i in mine if i["check_type"] == "availability"), None):
-        return "down", down["id"]
-    return "+".join(sorted({i["check_type"] for i in mine})) or _same(words), None
+def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
+    """(everything the site suffers from, the incident when it is down):
+    «Не надо» to one trouble must not hide another (services.todo.covers) —
+    nor the next fall of a site that got up."""
+    mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] not in MAIL_CHECKS]
+    down = next((i["id"] for i in mine if i["check_type"] == "availability"), None)
+    kinds = {f"down{i['id']}" if i["check_type"] == "availability" else i["check_type"] for i in mine}
+    return "+".join(sorted(kinds)) or _same(words.replace(t("чинится, "), "")), down
 
 
 def _site_things(v: View) -> list[Thing]:
@@ -59,7 +61,7 @@ def _site_things(v: View) -> list[Thing]:
         if icon in PROBLEM_ICONS:
             page = is_web_page(site["url"], site.get("http_method"))
             section = "sites" if any(site is s for s, *_ in v.pages) or page else "machines"
-            kind, down = _red_kind(v, site["id"], words) if icon == "🔴" else (_same(words), None)
+            kind, down = _kinds(v, site["id"], words)
             out.append(Thing(f"site:{site['id']}:{kind}", icon, section, site_label(site["url"]), words, f"check_site:{site['id']}",
                              incident=down, said=_said(v, site["id"])))
     out += [Thing(f"mail:{domain}:{_same(words)}", icon, "sites", t("Почта {domain}").format(domain=domain), words,
@@ -89,11 +91,11 @@ async def _job_things(v: View) -> list[Thing]:
     return out
 
 
-def _own_things(v: View) -> list[Thing]:
+async def _own_things(v: View) -> list[Thing]:
     out = []
     if v.watchdog and v.watchdog.icon in PROBLEM_ICONS:
         out.append(Thing("own:watchdog", v.watchdog.icon, "bots", t("Сторож {name}").format(name=v.watchdog.name),
-                         v.watchdog.state, "setup:watchdog"))
+                         v.watchdog.state, "setup:watchdog", said=await get_state("watchdog_alerted") is not None))
     if v.backup[0] in PROBLEM_ICONS:
         out.append(Thing("own:backup", v.backup[0], "copies", t("База этого бота"), v.backup[1], "blk:copies"))
     if v.deploy:
@@ -133,19 +135,22 @@ async def _end_things(v: View) -> list[Thing]:
 
 
 def _outside_things(v: View) -> list[Thing]:
+    """A server's report moved to another section is still a server."""
+    names = {outside.key_of(s): (s.name, "machines") for s in v.servers}
+    names |= {key: (plain_title(v.reports[j.name].title).split(" · ")[0] if j.name in v.reports else j.name, v.sections[j.name])
+              for j in v.jobs if (key := outside.job_key(j.name)) not in names}
     out = []
-    for s in v.servers:
-        key = outside.key_of(s)
+    for key, (name, section) in names.items():
         verdict = v.outside.get(key) if key else None
         if verdict and verdict.bad:
-            out.append(Thing(f"open:{key}:{'-'.join(map(str, verdict.bad))}", "🟠", "machines", s.name, verdict.words,
+            out.append(Thing(f"open:{key}:{'-'.join(map(str, verdict.bad))}", "🟠", section, name, verdict.words,
                              None, t("закрой порт на сервере или в роутере"), ports=(key, tuple(verdict.bad)), said=True))
     return out
 
 
 async def collect(v: View) -> list[Thing]:
     """Everything that is not in order, the worst first — hidden things included."""
-    out = [*_site_things(v), *await _job_things(v), *_own_things(v), *_outside_things(v), *await _end_things(v)]
+    out = [*_site_things(v), *await _job_things(v), *await _own_things(v), *_outside_things(v), *await _end_things(v)]
     return sorted(out, key=lambda x: servers_mod.RANK.get(x.icon, 9))
 
 
@@ -153,7 +158,7 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     """(what to show, what the owner has put aside)"""
     marks = await todo.marks()
     things = await collect(v)
-    aside = [x for x in things if todo.hidden(marks.get(x.key), x.icon)]
+    aside = [x for x in things if todo.hiding(marks, x.key, x.icon)]
     return [x for x in things if x not in aside], aside
 
 
@@ -196,7 +201,7 @@ async def aside_page() -> tuple[str, InlineKeyboardMarkup]:
     marks = await todo.marks()
     lines = [t("💤 Отложено"), ""]
     for x in aside:
-        until = marks.get(x.key, {}).get("until")
+        until = marks.get(todo.hiding(marks, x.key, x.icon) or "", {}).get("until")
         when = (t("вернётся {when}").format(when=stamp(datetime.fromisoformat(until))) if until
                 else t("молчу, пока не станет хуже"))
         lines.append(f"{todo.line(x)}\n   ↳ {when}")
@@ -298,7 +303,9 @@ async def cb_back(call: CallbackQuery):
         await call.message.answer(t(STALE_TAP))
         return
     _, aside = await split(await gather())
-    await todo.show([x.key for x in aside])
+    marks = await todo.marks()
+    await todo.show([said for said in marks if any(todo.covers(said, x.key) or todo.covers(x.key, said)
+                                                          for x in aside)])
     for x in aside:
         if x.incident is not None:
             await set_state(f"ack:{x.incident}", None)

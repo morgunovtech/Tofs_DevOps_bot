@@ -1597,6 +1597,7 @@ STRINGS: dict[str, str] = {
     "Сроки": "Deadlines",
     "пока нет": "none yet",
     "все свежие": "all fresh",
+    "на связи {fine} из {n}": "{fine} of {n} in touch",
     "открываются {fine} из {n}": "{fine} of {n} open",
     "отложено: {n}": "put aside: {n}",
     "ближайший {date}": "the nearest {date}",

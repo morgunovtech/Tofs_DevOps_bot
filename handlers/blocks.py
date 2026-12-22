@@ -113,6 +113,11 @@ def job_card(v: View, job: Job) -> tuple[str, InlineKeyboardMarkup]:
         lines.append(_copy_row(v, job.name))
     lines.append(_end_row(v, job.name))
     rows = []
+    key = outside.job_key(job.name)
+    if verdict := v.outside.get(key):       # a server moved to this section
+        lines.append(_row(verdict.icon, t("Снаружи"), verdict.words))
+        if verdict.bad:
+            rows.append([outside.allow_button(key, verdict.bad)])
     if r and r.items:
         rows.append([InlineKeyboardButton(text=t("📋 Все проверки: {n}").format(n=len(r.items)),
                                           callback_data=f"blk:seen:{job.name}")])

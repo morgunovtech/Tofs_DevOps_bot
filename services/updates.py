@@ -364,7 +364,7 @@ async def run_dependency_watch():
         sent = await notifier.send(
             t("🛡 В зависимостях бота нашлись известные уязвимости:\n")
             + "\n".join(lines)
-            + t("\n\nDependabot откроет PR с обновлением; после мержа и редеплоя я сообщу, что обновился."), Priority.NORMAL)
+            + t("\n\nDependabot откроет PR с обновлением; после мержа и редеплоя оно встанет само. Когда уязвимостей не останется — напишу."), Priority.NORMAL)
     else:
         sent = await notifier.send(
             t("✅ Уязвимых зависимостей больше нет."), Priority.NORMAL)

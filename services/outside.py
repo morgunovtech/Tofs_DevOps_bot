@@ -14,7 +14,8 @@ twice. Everything «open» at once is a middlebox answering for the machine,
 and a machine that leaves through another server's address (a VPN) would
 be judged by that server's ports, so two machines behind one address are not
 told apart: all are «не смог проверить», never ✅. Nor is anything judged
-while the bot's own way out is closed (_can_see): the last answers stay.
+while the bot's own way out is closed (_can_see). A port found open stays
+open until a look says otherwise: no failed or old look clears it.
 
 The addresses are private: they live in bot_state («hb_from:<job>») and
 never reach a log, a screen or the copy sent to Telegram."""
@@ -37,7 +38,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from db.database import get_all_sites, get_state, set_state
 from services import heartbeats, notifier, servers, settings
 from services.notifier import Priority
-from utils.clock import utcnow
+from utils.clock import stamp, utcnow
 from utils.i18n import t
 from utils.text import esc, parse_iso_utc
 from utils.urls import NAMES, display_host, host_of, is_server_check, port_of
@@ -59,6 +60,7 @@ WHY = {"none": "ещё не знаю адреса — узнаю из следу
        "ipv6": "выходит в сеть по IPv6 — отсюда такой адрес не проверить",
        "shared": "у неё один адрес с другой машиной — чьи порты открыты, не различить",
        "all": "за неё отвечает сетевое оборудование — порты не различить",
+       "net": "отсюда до неё не дойти — не смог проверить",
        "dns": "адрес не определился"}
 
 
@@ -221,11 +223,19 @@ async def run():
             try:
                 found = await _probe(ips[x.key], hosts | twice if x.key.startswith("job:") else set())
             except CannotSee:
-                return
+                if not await _can_see():
+                    logger.warning("Open ports: my own way out has closed, nothing judged")
+                    return
+                found = {"why": "net"}      # no way to this one alone
         old = before.get(x.key, {})
+        if found.get("why") in ("net", "dns"):      # not looked at: what was open is still said
+            found |= {"open": old.get("open", []), "looked": old.get("looked")}
+        else:
+            found["looked"] = now
         after[x.key] = {**found, "at": now, "watched": sorted(x.watched), "allowed": old.get("allowed", []),
                         "told": old.get("told", [])}
     if not await _can_see():        # lost on the way: silence was not «closed»
+        logger.warning("Open ports: my own way out closed on the way, nothing judged")
         return
     # «Так и должно быть» pressed while the ports were being asked must not be lost.
     for key, row in (await _load()).items():
@@ -298,13 +308,16 @@ async def verdicts() -> dict[str, Verdict]:
 
 
 def _verdict(row: dict) -> Verdict:
-    at = parse_iso_utc(row.get("at"))
-    if at is None or utcnow() - at > STALE:
-        return unknown()
-    if why := row.get("why"):
-        return Verdict("⏳" if why == "none" else "⚠️", t(WHY.get(why, WHY["dns"])))
+    at, why = parse_iso_utc(row.get("at")), row.get("why")
+    old = at is None or utcnow() - at > STALE
     if bad := _bad(row):
-        return Verdict("🟠", t("открыт порт {ports} — а должна быть закрыта").format(ports=port_words(bad)), bad)
+        looked = parse_iso_utc(row.get("looked"))
+        when = t(" · проверено {date}").format(date=stamp(looked)) if looked and (old or why) else ""
+        return Verdict("🟠", t("открыт порт {ports} — а должна быть закрыта").format(ports=port_words(bad)) + when, bad)
+    if old:
+        return unknown()
+    if why:
+        return Verdict("⏳" if why == "none" else "⚠️", t(WHY.get(why, WHY["dns"])))
     if row.get("private"):
         return Verdict("✅", t("адрес домашний, из интернета её не видно"))
     meant = row.get("open", [])

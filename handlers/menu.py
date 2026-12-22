@@ -32,7 +32,10 @@ def _section_words(v: View, section: str) -> str:
             return t("открываются {fine} из {n}").format(fine=fine, n=n)
         return f"{n} {plural(n, 'открывается', 'открываются', 'открываются')}"
     if section == "bots":
-        n = len(v.in_section("bots"))
+        jobs = v.in_section("bots")
+        n, fine = len(jobs), sum(j.icon == "✅" for j in jobs)
+        if fine < n:
+            return t("на связи {fine} из {n}").format(fine=fine, n=n)
         return t("{n} на связи").format(n=n) if n else t("пока нет")
     if section == "machines":
         names = [s.name for s in v.servers]

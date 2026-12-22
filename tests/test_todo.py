@@ -90,7 +90,7 @@ async def test_an_answer_to_a_thing_that_is_gone(bot, db):
 
 async def test_a_site_that_breaks_otherwise_is_a_new_thing(bot, db):
     """«Не надо» is said about one trouble, not about the site for ever; its numbers may change."""
-    assert todo._same("2 помехи в поиске") == todo._same("3 помехи в поиске") != todo._same("сертификат через 5 дн.")
+    assert todo._same("2 помехи в поиске") == todo._same("3 помехи в поиске") == todo._same("1 помеха в поиске") != todo._same("сертификат через 5 дн.")
     sid = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(sid, "avail", status="down", ms=None, error="HTTP 502")
     [x] = await things()
@@ -257,18 +257,27 @@ async def test_an_answer_about_a_site_that_is_down(bot, db):
     await sitestatus.update(sid, "avail", status="down", ms=None, error="HTTP 502")
     seo = await down(db, sid, "seo")
     [x] = await things()
-    assert x.key == f"site:{sid}:seo" and x.incident is None
+    assert x.key == f"site:{sid}:seo" and marks.covers(x.key, x.key) and x.incident is None
     await press("never", x.tag)
     assert await things() == [] and await get_state(f"ack:{seo}") is None
     inc = await down(db, sid)
     [x] = await things()
-    assert x.key == f"site:{sid}:down"
+    assert x.key == f"site:{sid}:down{inc}+seo" and x.incident == inc
     await press("never", x.tag)
     assert await get_state(f"ack:{inc}") == scheduler.ACK_UNTIL_UP
     await todo.cb_back(FakeCall("todo:back"))
     assert await get_state(f"ack:{inc}") is None
     await press("d7", x.tag)
     assert datetime.fromisoformat(await get_state(f"ack:{inc}")) > datetime.now(UTC) + timedelta(days=5)
+    await db.resolve_incident_by_id(seo)                    # less trouble: the answer holds, and is not tidied away
+    assert await things() == [] and "вернётся" in (await todo.aside_page())[0]
+    assert await marks.tidy([f"site:{sid}:down{inc}"]) == set() and len(await marks.marks()) == 1
+    await down(db, sid, "ssl")                              # one more is news
+    assert [y.key for y in await things()] == [f"site:{sid}:down{inc}+ssl"]
+    await db.resolve_incident(sid, "ssl", "ok")
+    await db.resolve_incident_by_id(inc)
+    again = await down(db, sid)                             # up and down again: another fall
+    assert again != inc and [y.incident for y in await things()] == [again]
 
 
 async def test_a_red_line_already_rung_about_is_not_morning_news(bot, db):

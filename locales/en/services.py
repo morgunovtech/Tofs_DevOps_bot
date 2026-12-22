@@ -530,7 +530,7 @@ STRINGS: dict[str, str] = {
     "🟠 Новая версия бота не запустилась\nХостинг не смог собрать «{title}» ({sha}). Я работаю на прежней версии ({app_commit}), но и следующие обновления не встанут, пока сборка падает.\n\nЧто делать: открой лог сборки — обычно там видно, какой пакет не поставился. Быстрый выход — откатить этот коммит в GitHub (Revert).":
         "🟠 The new bot version did not start\nThe hosting could not build «{title}» ({sha}). I run the previous version ({app_commit}), but the next updates will not land either while the build fails.\n\nWhat to do: open the build log — it usually shows which package failed to install. The quick way out is to revert this commit on GitHub (Revert).",
     "🛡 В зависимостях бота нашлись известные уязвимости:\n": "🛡 Known vulnerabilities were found in the bot's dependencies:\n",
-    "\n\nDependabot откроет PR с обновлением; после мержа и редеплоя я сообщу, что обновился.": "\n\nDependabot will open a PR with the update; after the merge and redeploy I will say I have updated.",
+    "\n\nDependabot откроет PR с обновлением; после мержа и редеплоя оно встанет само. Когда уязвимостей не останется — напишу.": "\n\nDependabot will open a PR with the update; after the merge and redeploy it is in place. I will write when no vulnerabilities are left.",
     "✅ Уязвимых зависимостей больше нет.": "✅ No vulnerable dependencies any more.",
     ", последняя проверка {date}": ", last check {date}",
     "⚠️ Уязвимости: база OSV не ответила{when} — повторю через неделю": "⚠️ Vulnerabilities: the OSV database did not answer{when} — I will retry in a week",
@@ -839,6 +839,8 @@ STRINGS: dict[str, str] = {
     "выходит в сеть по IPv6 — отсюда такой адрес не проверить": "goes online over IPv6 — such an address cannot be checked from here",
     "у неё один адрес с другой машиной — чьи порты открыты, не различить": "it shares an address with another machine — whose ports are open cannot be told",
     "за неё отвечает сетевое оборудование — порты не различить": "network equipment answers for it — the ports cannot be told apart",
+    "отсюда до неё не дойти — не смог проверить": "it cannot be reached from here — could not check",
+    " · проверено {date}": " · checked {date}",
     "адрес не определился": "the address did not resolve",
     # ── services/billing.py, services/register.py, services/updates.py ────────────
     "списание": "charge",
