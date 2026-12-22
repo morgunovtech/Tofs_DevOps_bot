@@ -244,6 +244,7 @@ async def test_the_alert_says_it_on_a_line_of_its_own(bot, db):
 
 async def test_the_form_from_name_to_the_checks(bot, db):
     await db.activate_or_create_site(VPN[0])
+    await billing.set_quiet("justhost VPN", True)      # an old answer about a payment removed since
     state = FakeState()
     call = FakeCall("bill:add")
     await screens.cb_add(call, state)
@@ -263,6 +264,7 @@ async def test_the_form_from_name_to_the_checks(bot, db):
     done = FakeMessage("https://my.justhost.asia/")
     await screens.msg_panel(done, state)
     assert state.state is None and done.texts[-1].startswith("✅ Записал «justhost VPN».")
+    assert await billing.quiet() == set()
     assert buttons(done.reply_markup) == ["194.58.40.90:443", "Готово"]
 
     (s,) = await billing.services()

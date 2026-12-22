@@ -248,8 +248,8 @@ async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, int] 
             for n in readable}
 
 
-async def check() -> dict:
-    """One weekly look. Raises GitHubError when the repositories could not
+async def check(weekly: bool = True) -> dict:
+    """One look; the list «gone» is told from moves on only on Sunday. Raises GitHubError when the repositories could not
     be read; the stored list of repositories moves on only after a complete
     read."""
     owner = integrations.github_owner()
@@ -273,12 +273,12 @@ async def check() -> dict:
                   checked_at=datetime.now(UTC).isoformat(timespec="minutes"))
     active = [r for r in repos if r["name"] not in readonly]
     report["unread"] = {        # what this look could not tell: _carry()
-        "but": None if complete else [r["name"] for r in repos],
+        "complete": complete, "read": [r["name"] for r in repos],
         "ci_runs": [r["name"] for r in active if r["ci"] in ("PENDING", "EXPECTED")],
         "ci_none": [r["name"] for r in active if not r["ci"]],
         "prs": [r["name"] for r in active if not r["prs_read"]],
         "alerts": [] if alerts is None else [r["name"] for r in active if r["name"] not in alerts]}
-    if complete:
+    if complete and (weekly or previous is None):
         await set_state(key, json.dumps(sorted(r["name"] for r in repos)))
     return report
 
@@ -338,11 +338,13 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     look found there stays. A commit without any checks clears a red one on
     Sunday only: an hour after a push they may not have started yet."""
     unread = report.pop("unread", None)
-    if unread is None:
+    if unread is None or last.get("owner") != report["owner"]:      # another account was connected
         return report
 
     def kept(repo: str, *lists: str) -> bool:
-        return (unread["but"] is not None and repo not in unread["but"]) or any(repo in unread[name] for name in lists)
+        return (not unread["complete"] and repo not in unread["read"]) or any(repo in unread[name] for name in lists)
+    if not (weekly and unread["complete"]):      # a full Sunday look has compared with the last one itself
+        report["gone"] = sorted({*report["gone"], *(last.get("gone") or [])} - set(unread["read"]))
     for kind, key, lists in (("red_ci", "repo", ("ci_runs",) if weekly else ("ci_runs", "ci_none")), ("stale_prs", "url", ("prs",))):
         now = {x[key] for x in report[kind]}
         report[kind] += [x for x in last.get(kind) or [] if x[key] not in now and kept(x["repo"], *lists)]
@@ -377,12 +379,10 @@ async def refresh():
     if not available() or not (last.get("error") or any(last.get(kind) for kind in ACTIONS)):
         return
     try:
-        report = _carry(await check(), last, weekly=False)
+        report = _carry(await check(weekly=False), last, weekly=False)
     except GitHubError as e:
         logger.info("GitHub was not asked again: %s", err_text(e))
         return
-    there = json.loads(await get_state(f"gh:repos:{report['owner'].lower()}") or "[]")
-    report["gone"] = sorted(({*report["gone"], *(last.get("gone") or [])}) - set(there))
     await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
 
 

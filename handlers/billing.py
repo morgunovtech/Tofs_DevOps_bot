@@ -442,6 +442,7 @@ async def _finish(target: Message | CallbackQuery, state: FSMContext, panel: str
             amount=esc(data["bill_amount"]), n=billing.MAX_SERVICES),
             InlineKeyboardMarkup(inline_keyboard=[_back_to_list()]))
         return
+    await billing.set_quiet(s.name, False)       # the form has just promised reminders: not behind an old «Не напоминать»
     text, kb = await checks_screen(s)
     await render(target, t("✅ Записал «{name}».").format(name=esc(s.name)) + "\n\n" + text, kb)
 

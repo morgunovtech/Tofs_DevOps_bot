@@ -159,6 +159,27 @@ async def test_what_could_not_be_read_is_not_mended(bot, db, monkeypatch):
         assert await waits() == []
 
 
+async def test_gone_midweek_is_still_named_on_sunday(bot, db, monkeypatch):
+    state = {"repos": [repo("bot", ci="FAILURE"), repo("site")], "alerts": {}}
+
+    async def gone():
+        return (await github.last_report())["gone"]
+    async with await _github(state) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        await integrations.set_value("github_token", "github_pat_" + "e" * 40)
+        await github.run_watch()
+        state["repos"] = [repo("bot", ci="FAILURE")]
+        for look in (github.refresh, github.refresh, github.run_watch, github.refresh):
+            await look()
+            assert await gone() == ["me/site"]
+        state["repos"] = [repo("bot"), None]
+        await github.run_watch()                       # a Sunday read in part says nothing about it
+        assert await gone() == ["me/site"]
+        state["repos"] = [repo("bot"), repo("site")]
+        await github.refresh()                         # back
+        assert await gone() == []
+
+
 async def test_a_hole_in_the_answer_is_not_a_gone_repository(bot, db, monkeypatch):
     state = {"repos": [repo("bot"), repo("site")], "alerts": None}
     async with await _github(state) as server:

@@ -809,14 +809,14 @@ async def test_what_github_wants_of_the_owner_is_a_thing_until_it_is_mended(bot,
     assert [(x.key.split(":")[1], x.words.split(": ")[1], x.said) for x in await things()] == \
         [("gone", "old", False), ("red_ci", "site", False), ("vulns", "bot", False)]
 
-    async def check():
-        await set_state("gh:repos:me", json.dumps(["me/site", "me/bot"]))
-        return {**report, "gone": [], "red_ci": [], "vulns": {}}
+    async def check(weekly=True):
+        return {**report, "gone": [], "red_ci": [], "vulns": {},
+                "unread": {"complete": True, "read": ["me/site", "me/bot"], "ci_runs": [], "ci_none": [], "prs": [], "alerts": []}}
     monkeypatch.setattr(github, "check", check)
     await github.refresh()
     assert [x.key.split(":")[1] for x in await things()] == ["gone"]       # said once by GitHub: kept till Sunday
 
-    async def refused():
+    async def refused(weekly=True):
         raise github.GitHubError("HTTP 502")
     monkeypatch.setattr(github, "check", refused)
     await github.refresh()
