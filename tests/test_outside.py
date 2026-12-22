@@ -235,3 +235,20 @@ async def test_a_server_in_another_section_still_shows_its_ports(bot, db, ports)
     await blocks.cb_entity(call)
     assert "<b>Снаружи</b> — открыт порт 445" in call.message.texts[-1]
     assert "👌 Так и должно быть" in buttons(call.message.markups[-1])
+
+
+async def test_an_open_port_outlives_an_address_that_cannot_be_judged(bot, db, ports, monkeypatch):
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+
+    async def shared(ip, skip):
+        return {"why": "shared"}
+    real = outside._probe
+    monkeypatch.setattr(outside, "_probe", shared)
+    await outside.run()
+    assert (await outside.verdicts())["job:nas"].bad == [445] and len(bot.sent) == 1
+    monkeypatch.setattr(outside, "_probe", real)
+    ports[IP] = set()
+    await outside.run()
+    assert (await outside.verdicts())["job:nas"].bad == []

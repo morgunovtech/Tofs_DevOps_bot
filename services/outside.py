@@ -228,7 +228,7 @@ async def run():
                     return
                 found = {"why": "net"}      # no way to this one alone
         old = before.get(x.key, {})
-        if found.get("why") in ("net", "dns"):      # not looked at: what was open is still said
+        if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:
             found["looked"] = now

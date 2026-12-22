@@ -7,9 +7,9 @@ A thing is known by its key and its level. Three answers:
 - «Не надо» hides it while the problem lasts at this level.
 A thing that got worse (🟠 → 🔴) is back at once, whatever was said.
 
-An answer is dropped once its thing has been gone for GONE_DAYS: a line
-that missed one report keeps its answer, the same trouble a month later is
-a new one. The names of things may be the owner's private ones
+An answer is dropped as soon as its thing is seen in order (healed), or
+has been gone for GONE_DAYS: a line that missed one report keeps its answer,
+the same trouble after a recovery is a new one. The names of things may be the owner's private ones
 (subscriptions), so both rows stay out of the copy sent to Telegram
 (db.database._PRIVATE_STATE)."""
 
@@ -26,6 +26,7 @@ from utils.text import esc, parse_iso_utc
 
 MARKS, KNOWN = "todo_marks", "todo_known"
 GONE_DAYS = 3
+SEVERAL = ("site", "mail", "open")      # one thing, several troubles: covers()
 
 
 class Thing(NamedTuple):
@@ -88,8 +89,9 @@ async def hide(key: str, icon: str, until: datetime | None):
     found[key] = {"icon": icon, "until": until.isoformat() if until else None, "seen": utcnow().isoformat()}
     await set_state(MARKS, json.dumps(found, ensure_ascii=False))
     known = await _load(KNOWN)      # back in the list one day — then it is news again
-    if known.pop(key, None):
-        await set_state(KNOWN, json.dumps(known, ensure_ascii=False))
+    left = {k: v for k, v in known.items() if not covers(k, key)}
+    if left != known:
+        await set_state(KNOWN, json.dumps(left, ensure_ascii=False))
 
 
 async def show(keys: Iterable[str]):
@@ -108,12 +110,20 @@ def hidden(mark: dict | None, icon: str) -> bool:
 
 
 def covers(said: str, key: str) -> bool:
-    """An answer about a site («site:<id>:<kind+kind>») holds while its
-    troubles are the same or fewer; one more is a new thing."""
+    """An answer about a thing with several troubles in it («site:<id>:<kind+kind!>»,
+    «!» — critical) holds while they are the same, fewer or milder; one more,
+    or one that got worse, is a new thing."""
     if said == key:
         return True
-    a, b = said.split(":", 2), key.split(":", 2)
-    return a[0] == b[0] == "site" and a[1] == b[1] and set(b[2].split("+")) <= set(a[2].split("+"))
+    (whose, _, before), (head, _, now) = said.rpartition(":"), key.rpartition(":")
+    had = set(before.split("+"))
+    return whose == head and head.split(":")[0] in SEVERAL and all(k in had or f"{k}!" in had for k in now.split("+"))
+
+
+async def healed(is_fine: Callable[[str], bool]):
+    """These are in order again: what was said about them is over."""
+    if over := [key for key in await marks() if is_fine(key)]:
+        await show(over)
 
 
 def hiding(found: dict[str, dict], key: str, icon: str) -> str | None:
@@ -145,7 +155,7 @@ async def tidy(present: Iterable[str]) -> set[str]:
     if kept != found:
         await set_state(MARKS, json.dumps(kept, ensure_ascii=False) if kept else None)
     known = await _load(KNOWN)
-    left = {k: v for k, v in known.items() if k in present}
+    left = {k: v for k, v in known.items() if there(k)}
     if left != known:
         await set_state(KNOWN, json.dumps(left, ensure_ascii=False))
     return back
@@ -154,7 +164,8 @@ async def tidy(present: Iterable[str]) -> set[str]:
 async def new(things: Iterable[tuple[str, str]]) -> set[str]:
     """The keys, of (key, icon), the owner has not seen yet — or has seen milder."""
     known = await _load(KNOWN)
-    return {key for key, icon in things if RANK.get(icon, 9) < RANK.get(known.get(key), 9)}
+    return {key for key, icon in things
+            if RANK.get(icon, 9) < min((RANK.get(was, 9) for k, was in known.items() if covers(k, key)), default=9)}
 
 
 async def remember(things: Iterable[tuple[str, str]]):

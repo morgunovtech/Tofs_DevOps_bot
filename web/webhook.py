@@ -26,6 +26,7 @@ from services import (
     screenshots,
     secrets,
     settings,
+    todo,
 )
 from services.notifier import Priority
 from utils.i18n import fmt_duration, t
@@ -112,10 +113,13 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         # mark while its report has a 🔴. Either way the job is in touch.
         mark = data.get("heartbeat", True) is not False
         await heartbeats.save_status(job, status)
+        ok = {f"report:{job}:{i['name']}" for i in status["items"] if i["level"] == "ok"}
+        await todo.healed(ok.__contains__)
         if status.get("server"):
             await outside.note_address(job, _caller(request))
     if mark:
         await heartbeat_ping(job)
+        await todo.healed(f"job:{job}".__eq__)
     if await get_state(f"hb_alerted:{job}"):
         await set_state(f"hb_alerted:{job}", None)
         away = fmt_duration((datetime.now(UTC) - before).total_seconds() / 60) if before else None

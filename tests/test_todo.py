@@ -5,16 +5,19 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 from conftest import FakeCall, buttons
 
 from db.database import get_state, set_state
 from handlers import about, blocks, heartbeats, menu, overview, todo
 from handlers import billing as bill_screens
 from reports import scheduler
-from services import billing, deadlines, notifier, register, settings, sitestatus
+from services import billing, deadlines, notifier, register, secrets, settings, sitestatus
 from services import heartbeats as jobs
 from services import todo as marks
 from utils.clock import utcnow
+from web import webhook
 
 
 async def reporting(job: str = "nas", *items: dict, **more):
@@ -257,12 +260,12 @@ async def test_an_answer_about_a_site_that_is_down(bot, db):
     await sitestatus.update(sid, "avail", status="down", ms=None, error="HTTP 502")
     seo = await down(db, sid, "seo")
     [x] = await things()
-    assert x.key == f"site:{sid}:seo" and marks.covers(x.key, x.key) and x.incident is None
+    assert x.key == f"site:{sid}:seo{seo}!" and x.incident is None
     await press("never", x.tag)
     assert await things() == [] and await get_state(f"ack:{seo}") is None
     inc = await down(db, sid)
     [x] = await things()
-    assert x.key == f"site:{sid}:down{inc}+seo" and x.incident == inc
+    assert x.key == f"site:{sid}:availability{inc}!+seo{seo}!" and x.incident == inc
     await press("never", x.tag)
     assert await get_state(f"ack:{inc}") == scheduler.ACK_UNTIL_UP
     await todo.cb_back(FakeCall("todo:back"))
@@ -271,9 +274,9 @@ async def test_an_answer_about_a_site_that_is_down(bot, db):
     assert datetime.fromisoformat(await get_state(f"ack:{inc}")) > datetime.now(UTC) + timedelta(days=5)
     await db.resolve_incident_by_id(seo)                    # less trouble: the answer holds, and is not tidied away
     assert await things() == [] and "вернётся" in (await todo.aside_page())[0]
-    assert await marks.tidy([f"site:{sid}:down{inc}"]) == set() and len(await marks.marks()) == 1
-    await down(db, sid, "ssl")                              # one more is news
-    assert [y.key for y in await things()] == [f"site:{sid}:down{inc}+ssl"]
+    assert await marks.tidy([f"site:{sid}:availability{inc}!"]) == set() and len(await marks.marks()) == 1
+    ssl = await down(db, sid, "ssl")                        # one more is news
+    assert [y.key for y in await things()] == [f"site:{sid}:availability{inc}!+ssl{ssl}!"]
     await db.resolve_incident(sid, "ssl")
     await db.resolve_incident_by_id(inc)
     again = await down(db, sid)                             # up and down again: another fall
@@ -324,3 +327,58 @@ async def test_how_i_work_says_what_really_rings(db):
     await settings.set_ring_only_down(True)
     assert "так ты выбрал" in about.how_text() and "сменили настройки домена" not in about.how_text()
     await settings.set_ring_only_down(False)
+
+
+def test_an_answer_covers_the_same_fewer_or_milder_troubles():
+    said = "site:1:seo4!+ssl5"
+    assert all(marks.covers(said, k) for k in (said, "site:1:seo4!", "site:1:seo4", "site:1:ssl5"))
+    assert not any(marks.covers(said, k) for k in ("site:1:ssl5!", "site:1:seo4!+ssl5!", "site:1:ssl6", "site:2:ssl5"))
+    assert marks.covers("open:job:nas:22+445", "open:job:nas:445") and not marks.covers("report:nas:a+b", "report:nas:a")
+
+
+async def test_a_quiet_search_finding_is_morning_news_once(bot, db):
+    """Its alerted_at means «decided not to write»."""
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
+    await db.save_incident(sid, "seo", "нет sitemap", "warning")
+    await db.mark_incident_alerted((await db.get_open_incident(sid, "seo"))["id"])
+    [x] = await things()
+    assert not x.said
+    await marks.remember([(f"site:{sid}:seo1+ssl2", "🟠")])
+    assert await marks.new([(f"site:{sid}:ssl2", "🟠")]) == set()      # less than was seen: not news
+    assert await marks.new([(f"site:{sid}:ssl2!", "🔴")]) != set()
+
+
+async def test_a_new_finding_in_the_mail_is_not_behind_the_old_answer(bot, db):
+    sid = await db.activate_or_create_site("https://ex.test")
+    async def findings(*codes):
+        await sitestatus.update(sid, "mail", domain="ex.test", mx=["mx.ex.test"], accepts=True, fails=0,
+                                findings=[{"code": c, "title": "Нет SPF"} for c in codes])
+    async def mail():
+        return [x for x in await things() if x.key.startswith("mail:")]
+    await findings("spf_none", "dkim_none")
+    await press("never", (await mail())[0].tag)
+    assert await mail() == []
+    await findings("spf_none")
+    assert await mail() == []
+    await findings("spf_none", "dkim_none", "dmarc_none")
+    assert len(await mail()) == 1
+
+
+async def test_a_line_that_got_well_and_broke_again_is_a_new_thing(bot, db):
+    """Through the address the job reports to, as in life."""
+    await reporting("nas", line("Диск"))
+    app = web.Application()
+    app.router.add_route("*", "/api/heartbeat/{token}/{job}", webhook.handle_heartbeat)
+    async with TestClient(TestServer(app)) as c:
+        async def report(level: str):
+            url = f"/api/heartbeat/{secrets.heartbeat_token('nas')}/nas"
+            assert (await c.post(url, json={"title": "NAS", "items": [line("Диск", level)]})).status == 200
+        await report("warning")
+        [x] = [x for x in await things() if x.key == "report:nas:Диск"]
+        await press("never", x.tag)
+        await report("warning")
+        assert not [x for x in await things() if x.key == "report:nas:Диск"]
+        await report("ok")
+        await report("warning")
+        assert [x for x in await things() if x.key == "report:nas:Диск"]

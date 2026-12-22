@@ -17,7 +17,7 @@ from handlers.common import STALE_TAP, ack, cb_int, render, show
 from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
 from monitors.mail_checker import MAIL_CHECKS
 from reports.scheduler import ACK_UNTIL_UP
-from services import billing, deadlines, heartbeats, outside, register, todo
+from services import billing, deadlines, heartbeats, outside, register, sitestatus, todo
 from services import servers as servers_mod
 from services.todo import Thing
 from utils.clock import local_tz, stamp, utcnow
@@ -40,9 +40,10 @@ def _same(words: str) -> str:
 
 
 def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
-    """Every open incident behind the line has been announced."""
+    """Every open incident behind the line has been announced. A 🟠 search
+    finding never is: its alerted_at means «decided not to write»."""
     mine = [i for i in v.incidents if i["site_id"] == site_id and (i["check_type"] in MAIL_CHECKS) == mail]
-    return bool(mine) and all(i["alerted_at"] for i in mine)
+    return bool(mine) and all(i["alerted_at"] and (i["check_type"] != "seo" or i["severity"] == "critical") for i in mine)
 
 
 def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
@@ -51,11 +52,22 @@ def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
     nor the next fall of a site that got up."""
     mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] not in MAIL_CHECKS]
     down = next((i["id"] for i in mine if i["check_type"] == "availability"), None)
-    kinds = {f"down{i['id']}" if i["check_type"] == "availability" else i["check_type"] for i in mine}
-    return "+".join(sorted(kinds)) or _same(words.replace(t("чинится, "), "")), down
+    return _joined(mine) or _same(words.replace(t("чинится, "), "")), down
 
 
-def _site_things(v: View) -> list[Thing]:
+def _joined(incidents: list[dict]) -> str:
+    """The number tells this trouble from the next one of its kind."""
+    return "+".join(sorted(f"{i['check_type']}{i['id']}{'!' * (i['severity'] == 'critical')}" for i in incidents))
+
+
+async def _mail_kinds(v: View, site_id: int, words: str) -> str:
+    """Every finding by its code: the line names only the first."""
+    mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] in MAIL_CHECKS]
+    codes = [f["code"] for f in ((await sitestatus.get(site_id)).get("mail") or {}).get("findings") or []]
+    return "+".join(x for x in (_joined(mine), *sorted(codes)) if x) or _same(words)
+
+
+async def _site_things(v: View) -> list[Thing]:
     out = []
     for site, icon, words in v.states:
         if icon in PROBLEM_ICONS:
@@ -64,7 +76,7 @@ def _site_things(v: View) -> list[Thing]:
             kind, down = _kinds(v, site["id"], words)
             out.append(Thing(f"site:{site['id']}:{kind}", icon, section, site_label(site["url"]), words, f"check_site:{site['id']}",
                              incident=down, said=_said(v, site["id"])))
-    out += [Thing(f"mail:{domain}:{_same(words)}", icon, "sites", t("Почта {domain}").format(domain=domain), words,
+    out += [Thing(f"mail:{domain}:{await _mail_kinds(v, sid, words)}", icon, "sites", t("Почта {domain}").format(domain=domain), words,
                   f"mail:{sid}", said=_said(v, sid, mail=True)) for icon, domain, words, sid in v.mail if icon in PROBLEM_ICONS]
     return out
 
@@ -143,19 +155,22 @@ def _outside_things(v: View) -> list[Thing]:
     for key, (name, section) in names.items():
         verdict = v.outside.get(key) if key else None
         if verdict and verdict.bad:
-            out.append(Thing(f"open:{key}:{'-'.join(map(str, verdict.bad))}", "🟠", section, name, verdict.words,
+            out.append(Thing(f"open:{key}:{'+'.join(map(str, verdict.bad))}", "🟠", section, name, verdict.words,
                              None, t("закрой порт на сервере или в роутере"), ports=(key, tuple(verdict.bad)), said=True))
     return out
 
 
 async def collect(v: View) -> list[Thing]:
     """Everything that is not in order, the worst first — hidden things included."""
-    out = [*_site_things(v), *await _job_things(v), *await _own_things(v), *_outside_things(v), *await _end_things(v)]
+    out = [*await _site_things(v), *await _job_things(v), *await _own_things(v), *_outside_things(v), *await _end_things(v)]
     return sorted(out, key=lambda x: servers_mod.RANK.get(x.icon, 9))
 
 
 async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     """(what to show, what the owner has put aside)"""
+    fine = tuple(f"open:{key}:" for key, x in v.outside.items() if x.icon == "✅")
+    own = {"own:backup": v.backup[0], "own:watchdog": v.watchdog.icon if v.watchdog else ""}
+    await todo.healed(lambda key: own.get(key) == "✅" or bool(fine) and key.startswith(fine))
     marks = await todo.marks()
     things = await collect(v)
     aside = [x for x in things if todo.hiding(marks, x.key, x.icon)]
