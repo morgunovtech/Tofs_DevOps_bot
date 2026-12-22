@@ -177,9 +177,15 @@ async def test_a_record_anyone_can_take_over_rings_once_and_says_when_it_is_gone
     await published.run()
     assert len(bot.sent) == n
     cf["refuse"].clear()
+    old = cf["records"]
+    cf["records"] = [{**r, "content": "other-gone.pages.dev"} if r["name"] == "old.ex.test" else r for r in old]
+    await published.run()                                         # leads elsewhere, as dangerous: another 🔴
+    assert len(bot.sent) == n + 1 and "other-gone.pages.dev" in bot.sent[-1]["text"]
+    assert (await published.dangling())["old.ex.test"] == "other-gone.pages.dev"
+    n = len(bot.sent)
     cf["records"] = [r for r in cf["records"] if r["name"] != "old.ex.test"]
     await published.run()
-    assert bot.sent[-1]["text"] == "✅ old.ex.test: запись, которая вела на gone-proj.pages.dev, больше не опасна."
+    assert bot.sent[-1]["text"] == "✅ old.ex.test: запись, которая вела на other-gone.pages.dev, больше не опасна."
 
 
 async def test_dead_ends_and_leftovers_of_a_former_mail_service_wait_for_sunday(bot, db, cf):

@@ -309,7 +309,7 @@ async def dangling() -> dict[str, str]:
 async def _say_dangling(read: Read):
     told = await _load(DANGLING, {})
     for name, d in sorted(read.dangling.items()):
-        if name in told:
+        if told.get(name) == d["target"]:       # led elsewhere since — another danger, said again
             continue
         if await notifier.send(dangling_text(name, d["target"], d["why"]), Priority.CRITICAL,
                                reply_markup=_dns_keyboard(read.account, read.zone)):
