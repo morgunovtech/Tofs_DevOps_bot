@@ -4,7 +4,7 @@ every way in, and removal that leaves nothing behind but history."""
 
 from conftest import FakeCall, FakeMessage, FakeState
 
-from handlers import menu, sites, start
+from handlers import overview, sites, start
 from handlers.common import MAX_SITES
 from handlers.sites import dropped_path, parse_site_input
 from monitors import availability
@@ -108,7 +108,7 @@ async def test_an_http_site_has_no_certificate_anywhere(bot, db, monkeypatch):
     # A snapshot left by an older version: the card and the main screen ignore it.
     await sitestatus.update(site["id"], "ssl", days_left=5, issuer="X", not_after=None, error=None)
     assert all("Сертификат" not in line for line in await sites.card_lines(site))
-    _, state, _ = await menu.site_state(site)
+    _, state, _ = await overview.site_state(site)
     assert "сертификат" not in state
 
 

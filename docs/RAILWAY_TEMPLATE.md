@@ -31,7 +31,7 @@ The template deploys one service built from the open-source repository, with a v
 
 - Know within minutes that a site, an API endpoint or a TCP port is down — and get one alert, not a flood, with the likely cause and a recovery note with the downtime
 - Get warned before an SSL certificate or a domain expires, when DNS or mail records change, or when a link on your pages dies
-- A morning digest and a weekly report on search and AI-assistant visibility: indexing, sitemap, robots, AI crawler access, visitor speed
+- A morning message only when something is new, and a weekly report on search and AI-assistant visibility: indexing, sitemap, robots, AI crawler access, visitor speed
 - A public status page for your visitors, served by the bot itself
 - Self-healing for Cloudflare Pages sites: an automatic redeploy through the Pages deploy hook when a site goes down, and a one-tap cache purge
 

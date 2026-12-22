@@ -62,6 +62,8 @@ def report_line(r: Report) -> tuple[str, str, list[Item]]:
     finishing, its lines under it."""
     if not in_touch(r.job):
         return r.job.icon, r.job.state, []
+    if not r.items:         # a job without a report, moved among the machines
+        return r.job.icon, r.job.state, []
     bad = [i for i in r.items if i[0] != "✅"]
     red = next((i for i in bad if i[0] == "🔴"), None)
     if red:

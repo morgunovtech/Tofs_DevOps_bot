@@ -146,7 +146,7 @@ STRINGS: dict[str, str] = {
     "✅ Сайты в порядке: {n}": "✅ Sites fine: {n}",
     "{icon} Открытых проблем: {n}": "{icon} Open problems: {n}",
     "{head} — в строках сайтов выше": "{head} — in the site lines above",
-    "… и ещё {n} — весь список: 🏠 Главная → «Что не так»": "… and {n} more — the whole list: 🏠 Home → «What's wrong»",
+    "… и ещё {n} — весь список: 🏠 Главная → «📋 Дела»": "… and {n} more — the whole list: 🏠 Home → «📋 To do»",
     # ── reports/weekly.py ───────────────────────────────────────────────────
     "с нуля": "from zero",
     "Ровно у остальных {n}: {range}": "Level for the other {n}: {range}",
@@ -425,10 +425,6 @@ STRINGS: dict[str, str] = {
     "восстановления на новом сервере подключения нужно будет ввести заново. Чтобы восстановить — пришли мне этот файл.":
         "🗄 The weekly copy of the bot's database: sites, settings, history. It holds no connection keys or secrets — after "
         "restoring on a new server the connections must be entered again. To restore — send me this file.",
-    "🟠 Еженедельную копию базы не прислал: {why}.\nНочные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → "
-    "«🤖 Боты и задачи» → «💾 Скачать копию базы».":
-        "🟠 I did not send the weekly database copy: {why}.\nThe nightly copies on the server are intact. To try again — "
-        "🏠 Home → «🤖 Bots and jobs» → «💾 Download a database copy».",
     # ── morning extras ──────────────────────────────────────────────────────
     "📈 За неделю:": "📈 This week:",
     "• остальные — без сбоев": "• the rest — no downtime",
@@ -519,6 +515,15 @@ STRINGS: dict[str, str] = {
     "🟠 Bing не может прочитать sitemap {host}: {feeds}": "🟠 Bing cannot read {host}'s sitemap: {feeds}",
     "🔎 Bing (неделя к неделе):": "🔎 Bing (week over week):",
     "⚠️ Bing Webmaster: не смог получить данные — {why}": "⚠️ Bing Webmaster: could not get the data — {why}",
+    # ── reports: the morning and the week ─────────────────────────────────────────
+    "🌅 Новое к утру: {n}": "🌅 New by the morning: {n}",
+    "📊 Подробно": "📊 Details",
+    "{icon} В «📋 Дела» ждёт: {n}": "{icon} Waiting in «📋 To do»: {n}",
+    "🟠 Еженедельную копию базы не прислал: {why}.\nНочные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «💾 Копии» → «💾 Скачать копию базы».":
+        "🟠 I did not send the weekly database copy: {why}.\nThe nightly copies on the server are intact. To try again — 🏠 Home → «💾 Copies» → «💾 Download a database copy».",
+    "✅ Решено за неделю: {n}": "✅ Solved this week: {n}",
+    "Сайтов пока нет.": "No sites yet.",
+    "проверка, что серверы закрыты снаружи": "the check that servers are closed from outside",
 }
 
 PLURALS: dict[str, tuple[str, str]] = {

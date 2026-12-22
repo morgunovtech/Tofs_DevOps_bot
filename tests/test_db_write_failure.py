@@ -17,7 +17,7 @@ from db.database import outbox_peek
 from monitors import base, host_checker
 from monitors.base import gather_checks
 from reports import scheduler
-from services import health, heartbeats, notifier
+from services import health, heartbeats, notifier, settings
 from services.notifier import Priority
 
 _WRITES = ("INSERT", "UPDATE", "DELETE", "REPLACE")
@@ -222,6 +222,7 @@ async def test_a_delivered_report_is_not_called_broken_when_its_mark_fails(bot, 
     async def snapshot(report_type, extras):
         return "🌅 Доброе утро"
     monkeypatch.setattr(scheduler, "_status_snapshot", snapshot)
+    monkeypatch.setattr(settings, "digest_full", lambda: True)
     with _refusing_writes():
         await scheduler.send_morning_report()                        # must not raise
     assert [m["text"] for m in bot.sent if m["text"].startswith("🌅")] == ["🌅 Доброе утро"]

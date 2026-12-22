@@ -164,7 +164,7 @@ async def test_the_status_page_language_and_title_from_the_chat(db, cfg):
     assert settings.status_page_lang() == "ru" and settings.text_from_env("status_page_title")
 
 
-async def test_the_bot_language_switches_at_once_and_the_bottom_keyboard_is_resent(db):
+async def test_the_bot_language_switches_at_once_and_the_menu_is_published_again(db):
     try:
         call = FakeCall("tune:lang")
         await tune.cb_lang(call)
@@ -174,11 +174,10 @@ async def test_the_bot_language_switches_at_once_and_the_bottom_keyboard_is_rese
         await tune.cb_lang(call)
         assert i18n.language() == "en" and settings.lang() == "en"
         assert call.message.texts[-2].startswith("🗣 Bot language: <b>English</b> — set here (in .env BOT_LANG=ru).")
-        assert call.message.texts[-1] == "Bot language: English. The buttons under the input field are updated."
-        assert call.message.markups[-1].keyboard[0][0].text == "🏠 Home"
+        assert call.message.texts[-1] == "Bot language: English."
         await settings.load()                                 # a restart keeps the choice
         assert i18n.language() == "en"
-        call = FakeCall("tune:lang:en")                       # the same again: no second keyboard
+        call = FakeCall("tune:lang:en")                       # the same again: nothing to say
         await tune.cb_lang(call)
         assert len(call.message.texts) == 1
         call = FakeCall("tune:lang:env")

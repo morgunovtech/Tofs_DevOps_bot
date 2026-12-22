@@ -5,8 +5,9 @@ The bot cannot safely upgrade its own packages inside an immutable container
 What it CAN do:
 
   * on startup, notice that Python or an installed package changed since
-    the last boot and say so («🔄 Бот обновился: aiohttp 3.10 → 3.14»); a
-    new build with the same versions is a log line, not a message;
+    the last boot: the version and its day go into «⚙️ Настройки», what
+    changed underneath into the log — nothing is asked of the owner, so no
+    message;
   * every hour, notice that the newest commit on main failed to deploy while
     the bot still runs an older build — then every next update fails too;
   * once a week, ask OSV about known vulnerabilities in every installed
@@ -34,8 +35,9 @@ from config import config
 from db.database import get_state, set_state
 from services import integrations, notifier
 from services.notifier import Priority
+from utils.clock import to_local, utcnow
 from utils.i18n import plural, t
-from utils.text import err_text, esc, esc_attr, fmt_date
+from utils.text import day_words, err_text, esc, esc_attr, fmt_date, parse_iso_utc
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +80,14 @@ def installed_versions() -> dict[str, str]:
 
 # ── Startup: "what changed since last boot?" ─────────────────────────────────
 
+UPDATED = "deps:updated_at"
+
+
 async def report_startup_changes() -> bool:
-    """Tell the owner that the bot updated: one line «3.16.0 → 3.17.0» when
-    the version changed. What changed underneath — Python, the direct
-    dependencies by name, the rest as one «и ещё N» line — is for the one who
-    owns the code: in the same message and between versions only while
-    DEPENDENCY_WATCH is on. A new build with the same versions is a log line.
-    True when anything changed, build included: main.py re-runs the SEO
-    audit on that."""
+    """Notice that the bot updated — without a message: nothing is asked of
+    the owner. The day goes into the version line of «⚙️ Настройки», what
+    changed underneath (Python, packages) into the log. True when anything
+    changed, build included: main.py re-runs the SEO audit on that."""
     current = {
         "commit": config.app_commit,
         "version": config.app_version,
@@ -101,29 +103,26 @@ async def report_startup_changes() -> bool:
     except ValueError:
         return False
     new_build = bool(current["commit"]) and prev.get("commit") != current["commit"]
-    lines = []
-    if prev.get("python") != current["python"]:
-        lines.append(f"  • Python {esc(prev.get('python'))} → {esc(current['python'])}")
     old_pkgs = {_canonical(k): v for k, v in (prev.get("packages") or {}).items()}
-    changed = {name: (old_pkgs[name], ver) for name, ver in current["packages"].items()
-               if old_pkgs.get(name) and old_pkgs[name] != ver}
-    for name in PACKAGES:
-        if name in changed:
-            lines.append(f"  • {name} {esc(changed[name][0])} → {esc(changed[name][1])}")
-    others = sorted(set(changed) - set(PACKAGES))
-    if others:
-        n = len(others)
-        lines.append(t("  • и ещё {n} {words}: {items}{words2}").format(n=n, words=plural(n, 'вспомогательный пакет', 'вспомогательных пакета', 'вспомогательных пакетов'), items=esc(', '.join(others[:5])), words2='…' if n > 5 else ''))
-    details = lines if config.dependency_watch else []
+    changed = [f"{name} {old_pkgs[name]} → {ver}" for name, ver in sorted(current["packages"].items())
+               if old_pkgs.get(name) and old_pkgs[name] != ver]
+    if prev.get("python") != current["python"]:
+        changed.insert(0, f"Python {prev.get('python')} → {current['python']}")
     if current["version"] and prev.get("version") and prev["version"] != current["version"]:
-        head = t("🔄 Бот обновился: {old} → {new}").format(old=esc(prev["version"]), new=esc(current["version"]))
-        await notifier.send("\n".join([head, *details]), Priority.NORMAL)
-    elif details:
-        await notifier.send(t("🔄 Бот обновился:\n") + "\n".join(details), Priority.NORMAL)
+        await set_state(UPDATED, utcnow().isoformat(timespec="seconds"))
+        logger.info("Updated %s → %s", prev["version"], current["version"])
+    if changed:
+        logger.info("Changed underneath: %s", ", ".join(changed))
     elif new_build:
-        logger.info("New build %s → %s, same Python and packages: nothing to tell the owner",
-                    prev.get("commit"), current["commit"])
-    return bool(lines) or new_build
+        logger.info("New build %s → %s, same Python and packages", prev.get("commit"), current["commit"])
+    return bool(changed) or new_build
+
+
+async def version_words() -> str:
+    """«4.0.0, обновился 22 дек» for the settings."""
+    at = parse_iso_utc(await get_state(UPDATED))
+    version = config.app_version or t("не знаю")
+    return t("{version}, обновился {date}").format(version=version, date=day_words(to_local(at))) if at else version
 
 
 # ── Weekly: OSV + PRs waiting for a human ───────────────────────────────────

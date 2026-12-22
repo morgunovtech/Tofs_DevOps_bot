@@ -16,7 +16,17 @@ from aiohttp import web
 from config import config
 from db.database import get_heartbeats, get_state, heartbeat_ping, set_state
 from reports import scheduler
-from services import health, heartbeats, integrations, notifier, public_urls, screenshots, secrets, settings
+from services import (
+    health,
+    heartbeats,
+    integrations,
+    notifier,
+    outside,
+    public_urls,
+    screenshots,
+    secrets,
+    settings,
+)
 from services.notifier import Priority
 from utils.i18n import fmt_duration, t
 from utils.text import esc
@@ -49,6 +59,13 @@ async def read_json(request: web.Request) -> tuple[object, web.Response | None]:
         return None, web.Response(status=413, text="Payload too large")
     except (ValueError, RecursionError, UnicodeDecodeError):
         return None, web.Response(status=400, text="Invalid JSON")
+
+
+def _caller(request: web.Request) -> str | None:
+    """The address a request came from. Railway's edge names it in X-Real-IP
+    and overwrites what the client sent; anywhere else a header is only the
+    client's word."""
+    return (request.headers.get("X-Real-IP") if config.on_railway else None) or request.remote
 
 
 async def handle_heartbeat(request: web.Request) -> web.Response:
@@ -95,6 +112,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         # mark while its report has a 🔴. Either way the job is in touch.
         mark = data.get("heartbeat", True) is not False
         await heartbeats.save_status(job, status)
+        if status.get("server"):
+            await outside.note_address(job, _caller(request))
     if mark:
         await heartbeat_ping(job)
     if await get_state(f"hb_alerted:{job}"):

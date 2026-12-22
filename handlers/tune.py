@@ -15,7 +15,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from config import config
-from handlers.common import ack, back_button, bottom, cancel_kb, mark, render
+from handlers.commands import try_publish_commands
+from handlers.common import ack, back_button, cancel_kb, mark, render
 from reports.scheduler import reschedule_links
 from services import settings
 from utils.i18n import fmt_duration, t
@@ -287,8 +288,8 @@ async def cb_lang(call: CallbackQuery):
     await settings.set_lang(None if code == "env" else code)
     await render(call, *lang_screen())
     if settings.lang() != before:
-        await call.message.answer(t("Язык бота: {lang}. Кнопки под полем ввода обновил.").format(lang=t(_LANG_WORDS[settings.lang()])),
-                                  reply_markup=bottom())
+        await call.message.answer(t("Язык бота: {lang}.").format(lang=t(_LANG_WORDS[settings.lang()])))
+        await try_publish_commands(call.bot)
 
 
 def back_to_tune() -> InlineKeyboardMarkup:

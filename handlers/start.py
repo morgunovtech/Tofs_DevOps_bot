@@ -1,16 +1,22 @@
 """/start (public: claims the admin seat on first run; with a helper
-invite, makes a helper), /stop for helpers, and /help."""
+invite, makes a helper), /stop for helpers, /how — and Telegram's ☰ menu."""
 
 import logging
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 
 from config import DEFAULT_TIMEZONE, config
 from db.database import get_all_sites, get_state, set_state
-from handlers.common import HELPER_NOTE, back_button, bottom, deny, deny_due, refusal
+from handlers import about
+from handlers.commands import try_publish_commands
+from handlers.common import HELPER_NOTE, deny, deny_due, refusal
 from handlers.filters import in_admin_chat
 from handlers.menu import send_main_menu
 from handlers.setup import last_steps
@@ -29,44 +35,11 @@ PRIVATE_ONLY = ("Владельцем можно стать только в ли
                 "Группа для тревог задаётся переменными TELEGRAM_ADMIN_CHAT_ID и TELEGRAM_ADMIN_USER_ID.")
 TRY_AGAIN = "Я только что запустился — нажми /start ещё раз."
 
-# Set once the owner has the bottom buttons (main.py announces them otherwise).
-BOTTOM_SHOWN = "ui:bottom_keyboard"
-
-HELP = (
-    "🐕 TofsDevOps следит за твоими сайтами и пишет, только когда что-то сломалось.\n\n"
-    "Что значат значки:\n"
-    "🔴 — нужно действие сейчас: сайт не открывается, кто-то сменил настройки домена, сайт закрыли "
-    "от поисковиков. Звоню даже ночью и в тишину.\n"
-    "🟠 — нужно действие, но не сегодня: например, сертификат скоро закончится. Приходит без звука.\n"
-    "✅ — всё в порядке или снова работает.\n"
-    "⚠️ — не смог проверить: сам попробую ещё раз.\n"
-    "⏳ — жду первой проверки или первой связи.\n"
-    "ℹ️ — к сведению: не проблема, делать ничего не нужно.\n"
-    "🔧 — ты чинишь сайт («🔧 Я чиню»): проверяю, но не пишу о нём.\n\n"
-    "Где что:\n"
-    "🏠 Главная (кнопка под полем ввода) — всё на одном экране, по блокам: сайты, почта, боты и "
-    "системы (и то, что о себе присылают твои боты). Кнопка блока открывает всё о нём, там же «➕ Добавить».\n"
-    "🌐 Сайты → карточка сайта — проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность; "
-    "⚙️ Настройки сайта — как часто проверять, фраза на странице, метод и заголовки запроса для API.\n"
-    "🤖 Боты и задачи — задачи по расписанию и другие боты, внешний сторож.\n"
-    "⚙️ Настройки — 🔔 Когда писать (сводки, звонок, пробная тревога), 🔕 Тишина (помолчать, тихие часы, "
-    "плановые работы), 👥 Помощники, 🔌 Подключения (вторая точка, Google, Яндекс, Cloudflare, GitHub, сторож), "
-    "🌍 Для посетителей (статус-страница, бейджи), 💾 Копия базы, 🕐 Часовой пояс, 🛠 Тонкие настройки "
-    "(интервал проверки, порог «медленно», напоминания, язык — то, что раньше было только в .env).\n\n"
-    "Пять видов тишины: «🔧 Я чиню» — один сайт на час, продлить можно сразу под ответом; «🔕 Помолчать…» "
-    "(и /mute) — всё, кроме звонящего; «🗓 Плановые работы» — по расписанию; «⏸ Не пересобирать сам» — только "
-    "автодействия; «👀 Знаю, не напоминать» — только напоминания об одной проблеме. Всё это — «⚙️ Настройки → 🔕 Тишина».\n\n"
-    "Нужно, чтобы я помолчал: /mute 8h — приходят только звонящие: сайт лёг, а при «🔔 Будить: всё "
-    "критичное» ещё снова работает, смена настроек домена, сайт закрыт от поисковиков; остальное — когда "
-    "тишина кончится. Будить только когда сайт лёг — ⚙️ Настройки → 🔔 Когда писать.\n\n"
-    "Команды: /menu — главный экран, /mute 8h — помолчать, /unmute — снова писать обо всём, /help — эта справка."
-)
 
 # Set once the owner has seen «Как я работаю» (/start or the first site) and
 # once the «last steps» after the first thing under watch were offered.
 RULES_SHOWN = "ui:rules_shown"
 LAST_STEPS_SHOWN = "ui:last_steps_shown"
-BOTTOM_NOTE = "Главные кнопки — под полем ввода: 🏠 Главная, 📖 Что я умею и ❓ Значки."
 
 
 def rules_of_the_game() -> str:
@@ -78,7 +51,8 @@ def rules_of_the_game() -> str:
     return (t("Как я работаю:") + "\n"
             + t("• Проверяю каждый сайт каждые {minutes} мин.").format(minutes=settings.check_interval_minutes()) + "\n"
             + t("• Пишу только если что-то сломалось, и сразу говорю, что делать.") + "\n"
-            + t("• Каждое утро в {hour}:00 одно короткое «всё в порядке».").format(hour=settings.morning_hour()) + "\n"
+            + (t("• Каждое утро в {hour}:00 — сводка по сайтам.") if settings.digest_full()
+               else t("• Утром в {hour}:00 — сообщение, только если появилось новое.")).format(hour=settings.morning_hour()) + "\n"
             f"• {quiet_line}\n"
             f"• {_down_line()}\n"
             # Moscow by default (UTC with BOT_LANG=en): an owner elsewhere would get «9:00» at night otherwise.
@@ -205,8 +179,8 @@ async def offer_last_steps(message: Message):
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext):
     """The /start that takes the seat gets the greeting and «Как я
-    работаю»; every later /start is the main screen (and the bottom
-    buttons, once) — not the welcome speech again."""
+    работаю»; every later /start is the main screen — not the welcome
+    speech again."""
     await state.clear()  # /start always aborts any pending input flow
     claimed = adopted = False
     if not runtime.has_admin() and message.from_user:
@@ -228,26 +202,22 @@ async def cmd_start(message: Message, state: FSMContext):
     if claimed:
         await message.answer(
             t("👋 Привет! Я TofsDevOps — слежу за твоими сайтами, чтобы тебе не пришлось.\n"
-              "Всё под рукой — кнопки под полем ввода: 🏠 Главная, 📖 Что я умею и ❓ Значки.\n\n"
+              "Всё — кнопками на главном экране; открыть его можно из ☰ Меню слева от поля ввода.\n\n"
               "Назван в честь Тофса — ирландского терьера, который принимает "
-              "аптайм близко к сердцу."),
-            reply_markup=bottom())
-        await set_state(BOTTOM_SHOWN, "1")   # nothing left for main.py to announce
+              "аптайм близко к сердцу."))
+        await try_publish_commands(message.bot)
         await message.answer(rules_of_the_game(), reply_markup=tz_button())
         await set_state(RULES_SHOWN, "1")
         if adopted:
             await message.answer(t("🗣 Говорю по-английски, как твой Telegram. Русский — кнопка ниже."),
                                  reply_markup=lang_button())
-    elif not await get_state(BOTTOM_SHOWN):
-        await message.answer(t(BOTTOM_NOTE), reply_markup=bottom())
-        await set_state(BOTTOM_SHOWN, "1")
     await send_main_menu(message)
     await offer_last_steps(message)
 
 
-@router.message(Command("help"))
+@router.message(Command("how", "help"))
 async def cmd_help(message: Message):
     if not in_admin_chat(message):
         await deny(message, HELPER_NOTE if await helpers.is_helper(message.chat.id) else refusal(message))
         return
-    await message.answer(t(HELP), reply_markup=back_button())
+    await message.answer(about.how_text(), reply_markup=about.how_keyboard())

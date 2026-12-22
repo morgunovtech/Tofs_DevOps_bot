@@ -1,0 +1,141 @@
+"""What the owner said about the things in «📋 Дела» (handlers.todo draws
+them), and which of them the owner has already seen.
+
+A thing is known by its key and its level. Three answers:
+- «Сделал» hides it for a day: still there tomorrow — it is back;
+- «Напомнить позже» hides it until the day chosen;
+- «Не надо» hides it while the problem lasts at this level.
+A thing that got worse (🟠 → 🔴) is back at once, whatever was said.
+
+An answer is dropped once its thing has been gone for GONE_DAYS: a line
+that missed one report keeps its answer, the same trouble a month later is
+a new one. The names of things may be the owner's private ones
+(subscriptions), so both rows stay out of the copy sent to Telegram
+(db.database._PRIVATE_STATE)."""
+
+import hashlib
+import json
+from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime, timedelta
+from typing import NamedTuple
+
+from db.database import get_state, set_state
+from services.servers import RANK
+from utils.clock import utcnow
+from utils.text import esc, parse_iso_utc
+
+MARKS, KNOWN = "todo_marks", "todo_known"
+GONE_DAYS = 3
+
+
+class Thing(NamedTuple):
+    key: str                        # stable while the problem is the same one
+    icon: str
+    section: str                    # sites | bots | machines | copies | ends
+    title: str
+    words: str
+    callback: str | None = None     # its own screen
+    todo: str = ""                  # what to do, when its source says so
+    url: str | None = None
+    bill: int | None = None         # a payment: «Сделал» moves its date
+    hush: str | None = None         # a payment: «Не надо» switches its reminders off
+    said: bool = False              # the bot writes about it by itself: the morning message leaves it out
+    ports: tuple[str, tuple[int, ...]] | None = None     # a machine's open ports: «Так и должно быть»
+
+    @property
+    def tag(self) -> str:
+        return hashlib.sha1(self.key.encode()).hexdigest()[:12]
+
+
+def line(x: Thing) -> str:
+    return f"{x.icon} {esc(x.title)} — {esc(x.words)}"
+
+
+def seen(things: list[Thing]) -> list[tuple[str, str]]:
+    return [(x.key, x.icon) for x in things]
+
+
+_collect: Callable[[], Awaitable[tuple[list[Thing], list[Thing]]]] | None = None
+
+
+def provide(fn: Callable[[], Awaitable[tuple[list[Thing], list[Thing]]]]):
+    """handlers.todo knows how to gather the things; the reports only ask."""
+    global _collect
+    _collect = fn
+
+
+async def waiting() -> tuple[list[Thing], list[Thing]]:
+    """(what waits for the owner, what the owner has put aside)"""
+    return await _collect() if _collect else ([], [])
+
+
+async def _load(key: str) -> dict:
+    try:
+        data = json.loads(await get_state(key) or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def marks() -> dict[str, dict]:
+    return {k: v for k, v in (await _load(MARKS)).items() if isinstance(v, dict)}
+
+
+async def hide(key: str, icon: str, until: datetime | None):
+    """until=None — while the problem lasts."""
+    found = await marks()
+    found[key] = {"icon": icon, "until": until.isoformat() if until else None, "seen": utcnow().isoformat()}
+    await set_state(MARKS, json.dumps(found, ensure_ascii=False))
+    known = await _load(KNOWN)      # back in the list one day — then it is news again
+    if known.pop(key, None):
+        await set_state(KNOWN, json.dumps(known, ensure_ascii=False))
+
+
+async def show(keys: Iterable[str]):
+    """Take the answers back."""
+    found = await marks()
+    for key in keys:
+        found.pop(key, None)
+    await set_state(MARKS, json.dumps(found, ensure_ascii=False) if found else None)
+
+
+def hidden(mark: dict | None, icon: str) -> bool:
+    if not mark or RANK.get(icon, 9) < RANK.get(mark.get("icon"), 9):
+        return False
+    until = parse_iso_utc(mark.get("until"))
+    return mark.get("until") is None or (until is not None and utcnow() < until)
+
+
+async def tidy(present: Iterable[str]):
+    """Once a day (the morning run): answers whose thing is long gone, or
+    whose day has come, and names of things that are no longer there."""
+    present, now = set(present), utcnow()
+    found, kept = await marks(), {}
+    for key, mark in found.items():
+        seen, until = parse_iso_utc(mark.get("seen")), parse_iso_utc(mark.get("until"))
+        if until and until <= now:
+            continue
+        if key in present:
+            kept[key] = {**mark, "seen": now.isoformat()}
+        elif seen and now - seen < timedelta(days=GONE_DAYS):
+            kept[key] = mark
+    if kept != found:
+        await set_state(MARKS, json.dumps(kept, ensure_ascii=False) if kept else None)
+    known = await _load(KNOWN)
+    left = {k: v for k, v in known.items() if k in present}
+    if left != known:
+        await set_state(KNOWN, json.dumps(left, ensure_ascii=False))
+
+
+async def new(things: Iterable[tuple[str, str]]) -> set[str]:
+    """The keys, of (key, icon), the owner has not seen yet — or has seen milder."""
+    known = await _load(KNOWN)
+    return {key for key, icon in things if RANK.get(icon, 9) < RANK.get(known.get(key), 9)}
+
+
+async def remember(things: Iterable[tuple[str, str]]):
+    """The owner has seen them: a screen or a message showed them."""
+    known = await _load(KNOWN)
+    now = {**known, **dict(things)}
+    if now != known:
+        await set_state(KNOWN, json.dumps(now, ensure_ascii=False))

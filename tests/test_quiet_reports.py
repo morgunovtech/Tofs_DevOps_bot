@@ -5,7 +5,7 @@ lines, an old 🟠 does not bring the evening back, the week shows what changed.
 from conftest import FakeCall
 
 from db.database import save_incident
-from handlers import menu, sites
+from handlers import blocks, menu, sites
 from monitors.base import AvailabilityResult
 from reports import scheduler
 from reports.formatter import format_compact_status_report
@@ -25,15 +25,14 @@ async def test_main_screen_counts_every_site_and_puts_problems_first(bot, db):
     await sitestatus.update(sids[12], "avail", status="error", ms=None, error="HTTP 502")
     await save_incident(sids[12], "availability", "Site down: HTTP 502", "critical")
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🔴 1 проблема")
-    assert "🔴 s12.test · хостинг отвечает ошибкой 502" in header
-    assert header.index("s12.test") < header.index("s00.test")       # the problem on top
-    assert "… и ещё 5" in header
+    assert header.startswith("🔴 Нужно от тебя: 1 · ")
+    assert "\n1. 🔴 s12.test — хостинг отвечает ошибкой 502\n" in header
+    assert "\n🔴 Сайты · требует внимания: 1\n" in header and "s00.test" not in header
 
-    for sid in sids[:12]:                                             # 13 down: 3 of them below the fold
+    for sid in sids[:12]:                                             # 13 down: 8 of them below the fold
         await sitestatus.update(sid, "avail", status="error", ms=None, error="HTTP 502")
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🔴 13 проблем") and "… и ещё 5, из них с проблемами: 3" in header
+    assert header.startswith("🔴 Нужно от тебя: 13") and "\n… и ещё 8\n" in header
 
 
 async def test_a_task_without_sites_still_offers_to_add_a_site(bot, db):
@@ -91,16 +90,51 @@ async def _quiet_morning(db, monkeypatch, n: int, down: tuple[str, ...] = ()):
         {"over_threshold": False, "pct": 41}))
 
 
-async def test_a_quiet_morning_is_a_few_lines_unless_asked_for_more(bot, db, monkeypatch):
+async def test_a_quiet_morning_says_nothing_unless_asked_for_every_site(bot, db, monkeypatch):
     await _quiet_morning(db, monkeypatch, 20)
     await scheduler.send_morning_report()
-    text = bot.sent[-1]["text"]
-    assert "✅ Сайты в порядке: 20" in text and "s05.test" not in text and "Диск" not in text and "За неделю" not in text and "🐕" not in text
-    assert len(text.split("\n")) <= 12
+    assert bot.sent == [] and await db.get_state("morning_sent_at")
     await settings_service.set_digest_full(True)
     await scheduler.send_morning_report()
     assert "s05.test" in bot.sent[-1]["text"]
     await settings_service.set_digest_full(False)
+
+
+async def test_the_morning_names_only_what_is_new_and_once(bot, db):
+    """New in «Дела» and with no message of its own — said once; what an
+    alert has already told is not repeated."""
+    sid = await db.activate_or_create_site("https://a.test")
+    await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
+    await sitestatus.update(sid, "seo", status="warning", critical=0, improve=2, problems=[])
+    told = await db.activate_or_create_site("https://told.test")
+    await sitestatus.update(told, "avail", status="error", ms=None, error="HTTP 502")
+    inc, _ = await save_incident(told, "availability", "Site down: HTTP 502", "critical")
+    await db.mark_incident_alerted(inc)
+    await scheduler.send_morning_report()
+    [morning] = bot.sent
+    assert morning["text"] == "🌅 Новое к утру: 1\n\n1. 🟠 a.test — 2 помехи в поиске" and morning["silent"]
+    assert [(b.text, b.callback_data) for row in morning["reply_markup"].inline_keyboard for b in row] == [
+        ("🔴 Разобрать дела (2)", "todo:a")]
+    await scheduler.send_morning_report()
+    assert len(bot.sent) == 1                                         # the next morning: nothing new
+    await sitestatus.update(sid, "seo", status="critical", critical=1, improve=0, problems=[])
+    await scheduler.send_morning_report()
+    assert "🔴 a.test — закрыт от поиска" in bot.sent[-1]["text"]      # worse is news
+
+
+async def test_the_week_is_one_message_with_the_rest_behind_a_button(bot, db):
+    sid = await db.activate_or_create_site("https://a.test")
+    await db.save_check(sid, "availability", "ok", response_time_ms=100)
+    await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
+    await sitestatus.update(sid, "seo", status="warning", critical=0, improve=2, problems=[])
+    await scheduler._send_week()
+    [week] = bot.sent
+    assert week["text"].startswith("📊 Итоги недели\n") and "🟠 В «📋 Дела» ждёт: 1" in week["text"]
+    data = [b.callback_data for row in week["reply_markup"].inline_keyboard for b in row]
+    assert data[:2] == ["weekly:full:a", "todo:a"]
+    call = FakeCall("weekly:full:a")
+    await blocks.cb_week(call)
+    assert "📊 Итоги недели" in call.message.texts[0]
 
 
 async def test_a_down_site_and_five_search_findings_name_each_site_once(bot, db, monkeypatch):
@@ -127,6 +161,7 @@ async def test_a_long_morning_is_split_not_cut(bot, db, monkeypatch):
         return long
 
     monkeypatch.setattr(scheduler, "_status_snapshot", snapshot)
+    monkeypatch.setattr(settings_service, "digest_full", lambda: True)
     await scheduler.send_morning_report()
     texts = [m["text"] for m in bot.sent]
     assert len(texts) >= 2 and "(обрезано)" not in "".join(texts) and "site59.test" in texts[-1]

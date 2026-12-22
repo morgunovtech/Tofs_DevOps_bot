@@ -121,7 +121,7 @@ async def test_without_a_known_private_chat_the_group_gets_words_not_the_file(bo
     monkeypatch.setattr(runtime, "_user_id", None)
     await scheduler.send_db_backup_to_telegram()
     assert not [m for m in bot.sent if "document" in m]
-    assert "TELEGRAM_ADMIN_USER_ID" in bot.sent[-1]["text"] and "🤖 Боты" in bot.sent[-1]["text"]
+    assert "TELEGRAM_ADMIN_USER_ID" in bot.sent[-1]["text"] and "💾 Копии" in bot.sent[-1]["text"]
 
 
 async def test_weekly_copy_can_be_switched_off(bot, db, cfg, tmp_path):

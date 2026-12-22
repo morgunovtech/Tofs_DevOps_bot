@@ -45,7 +45,9 @@ def item(until: str | None, name: str = "Claude", **more) -> dict:
 
 
 async def entries() -> list[str]:
-    return [entry for page in await deadlines.pages(NOW) for entry in page]
+    """The lines of «📅 Сроки», without its heading and its footer."""
+    text, _ = await blocks.ends_page()
+    return [x for x in text.split("\n\n")[1].split("\n") if x != "Сроков пока нет."]
 
 
 # ── The report ───────────────────────────────────────────────────────────────
@@ -368,8 +370,7 @@ async def test_a_token_of_an_account_is_asked_about_at_its_account(bot, db, monk
     assert asked == ["/user/tokens/verify"] and await deadlines.known() == []
     [line] = await entries()
     assert line.startswith("⚠️") and "Cloudflare" in line
-    text, kb = await menu.build_main_menu()
-    assert line in text and "📅 Сроки" in buttons(kb) and "проблем" not in text.split("\n")[0]
+    assert "Нужно от тебя" not in (await menu.build_main_menu())[0]       # said on the page, not a thing to do
     await integrations.set_value("cf_zone_id", "a" * 32)
     await set_state("deadlines_cf", None)
     await deadlines.run(at(NOW, 13))
@@ -431,46 +432,44 @@ async def test_a_switched_off_connection_has_no_deadline(db):
 
 async def test_the_main_screen_names_what_ends_soon_else_the_nearest(db):
     await settings.add_heartbeat_job("home", 1440)
-    text, kb = await menu.build_main_menu()
-    assert "Сроки" not in text and "📅 Сроки" not in buttons(kb)
+    text, _ = await menu.build_main_menu()
+    assert text.endswith("✅ Сроки · пока нет")
     await report(item("2027-02-20", "Far"), item("2027-06-20", "Farther"))
-    text, kb = await menu.build_main_menu()
-    assert "✅ ближайший — Home · Far · 20 фев 2027" in text and "Farther" not in text.split("Сроки")[1].split("\n\n")[0]
-    assert "📅 Сроки" in buttons(kb)
+    text, _ = await menu.build_main_menu()
+    assert text.endswith("✅ Сроки · ближайший 20 фев") and "Нужно от тебя" not in text
     await report(item("2027-01-10", "Soon"), item("2027-06-20", "Farther"))
     text, _ = await menu.build_main_menu()
-    assert "🟠 Home · Soon · закончится через 7 дн., 10 янв" in text
-    assert text.startswith("🟠 1 проблема")
+    assert text.startswith("🟠 Нужно от тебя: 1") and "🟠 Home · Soon — закончится через 7 дн., 10 янв" in text
+    assert text.endswith("🟠 Сроки · ближайший 10 янв")
 
 
 async def test_a_date_is_on_the_main_screen_before_the_first_site(db):
     text, kb = await menu.build_main_menu()
-    assert "Сроки" not in text and "📅 Сроки" not in buttons(kb)
+    assert "Сроки" not in text
     await integrations.set_value("github_token", "ghp_" + "x" * 20)
     await integrations.set_token_end("github", date(2027, 1, 10), integrations.github_token())
     text, kb = await menu.build_main_menu()
-    assert text.startswith("👋") and "закончится через 7 дн., 10 янв" in text and "📅 Сроки" in buttons(kb)
+    assert text.startswith("👋") and "📅 Сроки · ближайший 10 янв" in text and "📅 Сроки" in buttons(kb)
 
 
-async def test_the_main_screen_keeps_to_the_first_dates_but_counts_them_all(db):
+async def test_the_main_screen_keeps_to_the_first_things_but_counts_them_all(db):
     await report(*(item("2027-01-10", f"Key {n}") for n in range(8)))
     text, _ = await menu.build_main_menu()
     assert "Key 4" in text and "Key 5" not in text and "… и ещё 3" in text
-    assert text.startswith("🟠 8 проблем")
+    assert text.startswith("🟠 Нужно от тебя: 8")
 
 
-async def test_a_date_on_a_line_that_is_a_problem_already_is_one_problem(db):
+async def test_a_date_on_a_line_that_is_a_problem_already_is_one_thing(db):
     await report({**item("2027-01-01"), "level": "warning"})
     text, _ = await menu.build_main_menu()
-    assert text.startswith("🟠 1 проблема") and "срок вышел 1 янв" in text
+    assert text.startswith("🟠 Нужно от тебя: 1")
 
 
 async def test_what_cloudflare_did_not_say_stands_beside_a_date(db):
     await report(item("2027-01-10"))
     await integrations.set_value("cf_api_token", "x" * 40)
     await set_state("deadlines_cf", f"2027-01-03 {integrations.token_mark('x' * 40)} refused")
-    lines, problems = await deadlines.main_block(NOW)
-    assert [line[0] for line in lines] == ["🟠", "⚠"] and problems == ["🟠"]
+    assert [line[0] for line in await entries()] == ["🟠", "⚠"]
 
 
 async def many(until: str):
@@ -526,7 +525,7 @@ async def test_the_page_lists_every_date_and_what_to_do_about_the_near_ones(db):
     call = FakeCall("blk:ends")
     await blocks.cb_ends(call)
     text, _ = await blocks.ends_page()
-    assert text.index("🟠 Home · Over — 2 янв 2027") < text.index("✅ Home · Far — 20 июн 2027")
+    assert text.index("🟠 2 янв 2027 · <b>Home · Over</b>") < text.index("✅ 20 июн 2027 · <b>Home · Far</b>")
     assert "Что сделать: log in." in text and "later" not in text
 
 
@@ -544,7 +543,7 @@ async def test_english(bot, db, english):
         await integrations.set_token_end("github", date.fromisoformat(day), integrations.github_token())
         await set_state("deadlines_said", None)
         await deadlines.run(at(NOW))
-        texts += [(await blocks.ends_page())[0], *(await deadlines.main_block(NOW))[0]]
+        texts += [(await blocks.ends_page())[0], (await menu.build_main_menu())[0]]
     await report(item("2027-01-05", "A"), item("2027-01-05", "B"))
     await deadlines.run(at(NOW, 13))
     await report(item("2027-05-05", "A"), item("2027-05-05", "B"))

@@ -1,5 +1,5 @@
 """The payments list kept as a file in the owner's GitHub repository — the
-source of «💳 Оплата серверов» for an owner who keeps his subscriptions in
+source of «💳 Оплаты» for an owner who keeps his subscriptions in
 one text file instead of typing them into the chat.
 
 One setting says where the file is: «owner/repo:path/to/file.toml» or a
@@ -41,8 +41,8 @@ and the renewal work as for a typed one. Entries are matched by name:
     false) — removed; typed entries the file does not name stay.
 A date in the past is an anchor: it is rolled forward by the period.
 
-An entry with remind = false is charged by itself and never rings: it is
-not a service, it lives in the cached copy of the file (bot_state
+An entry with remind = false is charged by itself: it is said once, three
+days before (a tap switches that off), and never rings. It is not a service, it lives in the cached copy of the file (bot_state
 «billing_file») and is drawn as the second group of the screen.
 
 An entry that breaks a rule is skipped and named on the screen; it changes
@@ -61,14 +61,17 @@ import json
 import logging
 import re
 import tomllib
+from collections.abc import Container
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from typing import NamedTuple
 from urllib.parse import quote
 
 import aiohttp
+from aiogram.types import InlineKeyboardMarkup
 
 from db.database import get_state, set_state
-from services import billing, integrations
+from services import billing, integrations, notifier, settings, todo
 from utils import validate
 from utils.clock import now_local, stamp, utcnow
 from utils.i18n import t
@@ -80,6 +83,8 @@ API = "https://api.github.com/repos/{repo}/contents/{path}"
 REPO_API = "https://api.github.com/repos/{repo}"
 STATE = "billing_file"
 MAX_BYTES = 256 * 1024
+SILENT_STEP = 3              # days before a charge that goes by itself: said once
+TOLD = "billing_told"        # {key of the name: the charge already said}
 MAX_SILENT = 30              # entries without reminders the screen has room for
 MAX_NOTE = 200
 MAX_DEADLINES = 30
@@ -136,8 +141,7 @@ def file_url(addr: str) -> str:
     return f"https://github.com/{repo}/blob/HEAD/{quote(path)}"
 
 
-def _key(name: str) -> str:
-    return " ".join(name.split()).casefold()
+_key = billing.key
 
 
 def _now() -> str:
@@ -439,6 +443,63 @@ async def run(now: datetime | None = None):
         # No traceback on purpose: a line of it may quote the file.
         logger.error("Payments file sync failed: %s", type(e).__name__)
     await billing.run(now)
+    try:
+        await _remind_silent(now)
+    except Exception as e:
+        logger.error("Reminder of a charge failed: %s", type(e).__name__)
+
+
+class Charge(NamedTuple):
+    """An entry with remind = false: it is charged by itself."""
+    name: str
+    amount: str
+    months: int
+    due: date | None        # the next charge, counted now from the anchor in the file
+
+
+def charges(state: dict, now: date) -> list[Charge]:
+    """The nearest first, the undated last."""
+    out = []
+    for item in state.get("silent") or []:
+        try:
+            months = int(item.get("months") or 1)
+            due = roll(date.fromisoformat(item["next"]), months, now) if item.get("next") else None
+            out.append(Charge(str(item["name"]), str(item.get("amount") or ""), months, due))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return sorted(out, key=lambda c: (c.due or date.max, _key(c.name)))
+
+
+async def _told() -> dict[str, str]:
+    try:
+        data = json.loads(await get_state(TOLD) or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def charge_text(due: list[Charge], now: date) -> str:
+    """One quiet message for everything charged within SILENT_STEP days."""
+    lines = [f"• {esc(c.name)} — {billing.when_words(c.due, now)}, {billing.with_sum(day_words(c.due), c)}" for c in due]
+    return "\n".join([t("🟠 Скоро спишется само:"), *lines,
+                      t("Ничего делать не нужно. Подписка больше не нужна — отмени её до этого дня.")])
+
+
+async def _remind_silent(now: datetime):
+    """Once per charge, from the morning-report hour on; «🔕 Не напоминать» under it, one per entry."""
+    if now.hour < settings.morning_hour():
+        return
+    today, told, hushed, marks = now.date(), await _told(), await billing.quiet(), await todo.marks()
+    soon = [c for c in charges(await cache() if configured() else {}, today)
+            if c.due and (c.due - today).days <= SILENT_STEP]
+    due = [c for c in soon if _key(c.name) not in hushed and told.get(_key(c.name)) != c.due.isoformat()
+           and not todo.hidden(marks.get(f"charge:{_key(c.name)}:{c.due}"), "🟠")]
+    if not due:
+        return
+    kb = InlineKeyboardMarkup(inline_keyboard=[[billing.hush_button(c.name, ":a", named=True)] for c in due[:8]])
+    if await notifier.send(charge_text(due, today), notifier.Priority.NORMAL, reply_markup=kb):
+        kept = {_key(c.name): told[_key(c.name)] for c in soon if _key(c.name) in told}
+        await set_state(TOLD, json.dumps(kept | {_key(c.name): c.due.isoformat() for c in due}, ensure_ascii=False))
 
 
 # ── Words ────────────────────────────────────────────────────────────────────
@@ -537,20 +598,15 @@ def read_words(state: dict) -> str:
     return stamp(at) if at else ""
 
 
-def silent_lines(state: dict, now: date) -> list[str]:
+def silent_lines(state: dict, now: date, quiet: Container[str] = ()) -> list[str]:
     """«• Example Cloud — $2.99, каждый месяц, 14 дек 2026» per entry that
     is charged by itself: the nearest charge first, the undated last. The
     date is counted here, at display time, from the anchor in the file."""
     rows = []
-    for item in state.get("silent") or []:
-        try:
-            name, months = str(item["name"]), int(item.get("months") or 1)
-            nxt = roll(date.fromisoformat(item["next"]), months, now) if item.get("next") else None
-        except (KeyError, TypeError, ValueError):
-            continue
-        parts = [esc(item["amount"])] if item.get("amount") else []
-        parts.append(billing.period_words(months))
-        if nxt:
-            parts.append(day_words(nxt, year=True))
-        rows.append((nxt or date.max, name.casefold(), f"• {esc(name)} — {', '.join(parts)}"))
-    return [row[2] for row in sorted(rows)]
+    for c in charges(state, now):
+        parts = [esc(c.amount)] if c.amount else []
+        parts.append(billing.period_words(c.months))
+        if c.due:
+            parts.append(day_words(c.due, year=True))
+        rows.append(f"{'🔕' if billing.key(c.name) in quiet else '•'} {esc(c.name)} — {', '.join(parts)}")
+    return rows

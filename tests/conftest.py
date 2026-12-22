@@ -43,6 +43,7 @@ from types import SimpleNamespace  # noqa: E402
 import pytest  # noqa: E402
 from aiogram.exceptions import TelegramBadRequest  # noqa: E402
 from aiogram.methods import SendMessage  # noqa: E402
+from aiogram.types import InlineKeyboardMarkup  # noqa: E402
 
 from config import config  # noqa: E402
 from db import database  # noqa: E402
@@ -228,6 +229,17 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "telegram_rejects: the test makes Telegram refuse a message on purpose")
 
 
+def _without_home(markup):
+    """(the message's own buttons, had it «🏠 Главная»): the notifier puts
+    that one under everything it sends, a test looks at the rest."""
+    if not hasattr(markup, "inline_keyboard"):
+        return markup, False
+    rows = [[b for b in row if b.callback_data != notifier.HOME_NEW] for row in markup.inline_keyboard]
+    had = sum(map(len, rows)) < sum(map(len, markup.inline_keyboard))
+    rows = [row for row in rows if row]
+    return (InlineKeyboardMarkup(inline_keyboard=rows) if rows else None) if had else markup, had
+
+
 class FakeBot:
     """Records what the bot would have sent; send_message returns a
     message-like object with a message_id, as aiogram's Bot does, and
@@ -246,14 +258,15 @@ class FakeBot:
         if self.fail:
             raise RuntimeError("telegram down")
         mode = telegram_check(text, parse_mode, reply_markup)
-        self.sent.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup,
-                          "silent": disable_notification, "parse_mode": mode})
+        own, home = _without_home(reply_markup)
+        self.sent.append({"chat_id": chat_id, "text": text, "reply_markup": own,
+                          "silent": disable_notification, "parse_mode": mode, "home": home})
         return SimpleNamespace(message_id=len(self.sent), text=text)
 
     async def edit_message_text(self, text, chat_id=None, message_id=None, reply_markup=None,
                                 parse_mode=_DEFAULT):
         mode = telegram_check(text, parse_mode, reply_markup)
-        self.edited.append({"message_id": message_id, "text": text, "reply_markup": reply_markup,
+        self.edited.append({"message_id": message_id, "text": text, "reply_markup": _without_home(reply_markup)[0],
                             "parse_mode": mode})
         return SimpleNamespace(message_id=message_id, text=text)
 
@@ -279,6 +292,7 @@ class FakeMessage:
         self.sender_chat = None
         self.date = datetime.now(UTC)
         self.reply_markup = None
+        self.bot = None
 
     async def edit_text(self, text, reply_markup=None, **kwargs):
         telegram_check(text, kwargs.get("parse_mode", _DEFAULT), reply_markup)
@@ -319,6 +333,7 @@ class FakeCall:
         self.message = FakeMessage()
         self.from_user = SimpleNamespace(id=777)
         self.answers: list = []
+        self.bot = None
 
     async def answer(self, text=None, show_alert=False):
         if text and len(text) > 200:

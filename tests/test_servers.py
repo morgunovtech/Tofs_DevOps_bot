@@ -9,7 +9,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
 from db.database import heartbeat_ping, set_name, set_state
-from handlers import blocks, menu, site_settings
+from handlers import blocks, menu, overview, site_settings
 from handlers import settings as settings_screen
 from reports import scheduler
 from services import billing, public_urls, sitestatus
@@ -59,7 +59,7 @@ async def test_the_name_form_on_the_site_settings(bot, db):
 
 async def test_ports_and_the_report_of_one_host_are_one_server(bot, db):
     """The VPN box: two port checks and the report of its collector are one
-    line under «Серверы», not three — and not under «Сайты»."""
+    machine, not three — and not a site."""
     web_id = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(web_id, "avail", status="ok", ms=90, error=None)
     for port in (443, 2053):
@@ -71,21 +71,22 @@ async def test_ports_and_the_report_of_one_host_are_one_server(bot, db):
     await _reporting("zima", {"title": "🖥 Zima", "kind": "server", "items": [
         {"name": f"Проверка {n}", "level": "ok", "text": "ок"} for n in range(13)]})
     header, kb = await menu.build_main_menu()
-    sites_part = header.split("<b>Серверы</b>")[0]
-    assert "194.0.2.9" not in sites_part and "✅ ex.test" in sites_part
-    assert ("<b>Серверы</b>\n🟠 VPN · порты 443, 2053 открыты · 1 из 2 в порядке\n"
-            "   ↳ 🟠 Диск · 88 %\n✅ Zima · 13 проверок в порядке") in header
-    assert header.startswith("🟠 1 проблема")
-    assert "vpn" not in header.split("<b>Боты и задачи</b>")[1]   # said once, under «Серверы»
-    assert "🖥 Серверы" in buttons(kb)
+    assert header.startswith("🟠 Нужно от тебя: 1") and "\n1. 🟠 VPN: Диск — 88 %\n" in header
+    assert "\n✅ Сайты · 1 открывается\n" in header and "\n🟠 Машины · требует внимания: 1\n" in header
+    assert "\n✅ Боты · пока нет\n" in header and "🖥 Машины" in buttons(kb)
 
     await set_name("194.0.2.9", "VPN justhost")
     call = FakeCall("blk:servers")
-    await menu.cb_servers(call)
+    await blocks.cb_machines(call)
     page = call.message.texts[-1]
-    assert "🟠 <b>VPN justhost</b> · порты 443, 2053 открыты" in page and "✅ xray — работает" in page
+    assert "🟠 <b>VPN justhost</b> — порты 443, 2053 открыты" in page and "✅ <b>Zima</b> — 13 проверок в порядке" in page
     data = [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row]
-    assert "blk:seen:vpn" in data and "blk:seen:zima" in data and sum(d.startswith("check_site:") for d in data) == 2
+    assert data[:2] == ["ent:j:vpn", "ent:j:zima"]
+    call = FakeCall("ent:j:vpn")
+    await blocks.cb_entity(call)
+    data = [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row]
+    assert "blk:seen:vpn" in data and sum(d.startswith("check_site:") for d in data) == 2
+    assert "\n    🟠 Диск — 88 %\n" in call.message.texts[-1]
 
 
 async def test_a_port_down_is_said_on_its_server_line(bot, db):
@@ -94,22 +95,23 @@ async def test_a_port_down_is_said_on_its_server_line(bot, db):
     down = await db.activate_or_create_site("tcp://198.51.100.7:2053")
     await sitestatus.update(down, "avail", status="down", ms=None, error="connection refused")
     header, _ = await menu.build_main_menu()
-    line = next(x for x in header.split("\n") if x.startswith("🔴 198.51.100.7"))
-    assert line.startswith("🔴 198.51.100.7 · 2053: ") and line.endswith("порт 443 открыт")
-    assert "<b>Сайты</b>" not in header
+    assert "\n1. 🔴 198.51.100.7:2053 — " in header and "\n🔴 Машины · требует внимания: 1\n" in header
+    assert "Сайты ·" not in header
+    line = next(x for x in (await blocks.machines_page())[0].split("\n") if x.startswith("🔴"))
+    assert line.startswith("🔴 <b>198.51.100.7</b> — 2053: ") and line.endswith("порт 443 открыт")
 
 
 async def test_payments_are_on_the_main_screen(bot, db):
     sid = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
     header, kb = await menu.build_main_menu()
-    assert "<b>Оплаты</b>\nПока не заведены" in header and "💳 Оплаты" in buttons(kb)
+    assert header.endswith("✅ Сроки · пока нет") and "📅 Сроки" in buttons(kb)
     await billing.add("VPN", "500 ₽", billing.today() + timedelta(days=3), 1, 1, None)
     await billing.add("Proton", "€4", billing.today() + timedelta(days=40), 1, 1, None)
     header, _ = await menu.build_main_menu()
-    part = header.split("<b>Оплаты</b>\n")[1].split("\n\n")[0].split("\n")
-    assert part[0].startswith("🟠 VPN · ") and part[0].endswith(", 500 ₽") and part[1].startswith("✅ Proton · ")
-    assert header.startswith("🟠 1 проблема")
+    assert header.startswith("🟠 Нужно от тебя: 1") and "\n1. 🟠 VPN — " in header and "500 ₽" in header
+    text, _ = await blocks.ends_page()
+    assert text.index("<b>VPN</b>") < text.index("<b>Proton</b>") and "🟠 " in text and "✅ " in text
 
 
 async def test_the_railway_host_is_a_server(bot, db, cfg):
@@ -117,11 +119,15 @@ async def test_the_railway_host_is_a_server(bot, db, cfg):
     sid = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
     header, _ = await menu.build_main_menu()
-    assert "<b>Серверы</b>\n⏳ Railway · копия базы: первая — сегодня ночью" in header
-    assert "резервная копия" not in header          # said once, on the Railway line
+    assert "\n⏳ Машины · жду первой проверки\n" in header
+    assert "<b>Railway</b> — " in (await blocks.machines_page())[0]
+    call = FakeCall("ent:r")
+    await blocks.cb_entity(call)
+    card = call.message.texts[-1]
+    assert "<b>Снаружи</b> — адрес держит Railway" in card and "<b>Копия</b> — первая — сегодня ночью" in card
     await set_state("disk_alerted", "critical")
     header, _ = await menu.build_main_menu()
-    assert "🔴 Railway · диск почти заполнен, копия базы" in header
+    assert header.startswith("🔴 Нужно от тебя: 1") and "\n1. 🔴 Диск этого бота — почти заполнен\n" in header
 
 
 async def test_a_server_takes_the_copy_without_secrets(bot, db, cfg, tmp_path):
@@ -143,13 +149,13 @@ async def test_a_server_takes_the_copy_without_secrets(bot, db, cfg, tmp_path):
 
 
 async def test_the_backup_line_knows_the_server(db, monkeypatch):
-    monkeypatch.setattr(blocks, "backup_info", lambda: ("bot-1.db", datetime.now(UTC) - timedelta(hours=2)))
-    assert (await blocks.backup_state())[0] == "✅" and "сервер" not in (await blocks.backup_state())[1]
+    monkeypatch.setattr(overview, "backup_info", lambda: ("bot-1.db", datetime.now(UTC) - timedelta(hours=2)))
+    assert (await overview.backup_state())[0] == "✅" and "сервер" not in (await overview.backup_state())[1]
     await set_state("backup_pulled_at", (datetime.now(UTC) - timedelta(hours=1)).isoformat())
-    icon, words, line = await blocks.backup_state()
+    icon, words, line = await overview.backup_state()
     assert icon == "✅" and "сервер забрал в" in words and "не присылаю, пока он забирает" in line
     await set_state("backup_pulled_at", (datetime.now(UTC) - timedelta(hours=40)).isoformat())
-    icon, words, line = await blocks.backup_state()
+    icon, words, line = await overview.backup_state()
     assert icon == "🟠" and words.startswith("сервер не забирает с") and "backup.sh" in line
 
 
@@ -173,20 +179,20 @@ async def test_a_server_holding_back_its_mark_is_its_red_line_not_silence(bot, d
             {"name": "Time Machine Nastya", "level": "critical", "text": "копии нет 49 дн."},
             {"name": "Диск", "level": "warning", "text": "88 %"}]}))
     header, _ = await menu.build_main_menu()
-    assert ("<b>Серверы</b>\n🔴 Zima · Time Machine Nastya: копии нет 49 дн.\n"
-            "   ↳ 🟠 Диск · 88 %") in header
-    assert header.startswith("🔴 2 проблемы") and "молчит" not in header
-    call = FakeCall("blk:servers")
-    await menu.cb_servers(call)
-    page = call.message.texts[-1]
-    assert "🔴 <b>Zima</b> · Time Machine Nastya: копии нет 49 дн." in page and "✅ RAID — оба диска в строю" in page
+    assert ("1. 🔴 Zima: Time Machine Nastya — копии нет 49 дн.\n2. 🟠 Zima: Диск — 88 %\n") in header
+    assert header.startswith("🔴 Нужно от тебя: 2") and "молчит" not in header
+    assert "\n🔴 Копии · требует внимания: 1\n" in header              # a copy is a copy, wherever it is reported
+    assert "🔴 <b>Zima</b> — Time Machine Nastya: копии нет 49 дн." in (await blocks.machines_page())[0]
+    call = FakeCall("blk:seen:zima")
+    await blocks.cb_seen(call)
+    assert "✅ RAID — оба диска в строю" in call.message.texts[-1]
     # No report for the interval either: now it is silence, and its old lines say nothing.
     status = json.loads(await db.get_state("hb_status:zima"))
     await set_state("hb_status:zima", json.dumps(
         {**status, "at": (datetime.now(UTC) - timedelta(hours=3)).isoformat()}))
     header, _ = await menu.build_main_menu()
-    assert "\n🟠 Zima · молчит 3 ч" in header and "Time Machine" not in header
-    assert header.startswith("🟠 1 проблема")
+    assert "🟠 Zima — молчит 3 ч" in header and "Time Machine" not in header
+    assert header.startswith("🟠 Нужно от тебя: 1")
 
 
 async def test_a_failing_port_counts_next_to_a_report_without_its_mark(bot, db):
@@ -200,8 +206,8 @@ async def test_a_failing_port_counts_next_to_a_report_without_its_mark(bot, db):
     up = await db.activate_or_create_site("tcp://198.51.100.9:443")
     await sitestatus.update(up, "avail", status="ok", ms=1, error=None)
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🟠 1 проблема")
+    assert header.startswith("🟠 Нужно от тебя: 1")
     down = await db.activate_or_create_site("tcp://198.51.100.9:2053")
     await sitestatus.update(down, "avail", status="down", ms=None, error="connection refused")
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🔴 2 проблемы")
+    assert header.startswith("🔴 Нужно от тебя: 2")

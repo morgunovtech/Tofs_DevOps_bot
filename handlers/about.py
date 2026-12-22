@@ -1,6 +1,6 @@
-"""📖 «Что я умею»: every function as «what it does → what you get», and
-every optional connection with what it gives and who needs it — the whole
-bot in one place, so the owner decides what is worth connecting."""
+"""«📖 Как я работаю» (☰ → /how): when the bot writes, where things are and
+what the icons mean — and every optional connection with what it gives and
+who needs it, so the owner decides what is worth connecting."""
 
 from dataclasses import dataclass
 
@@ -15,68 +15,43 @@ from utils.i18n import t
 router = Router(name="about")
 
 
-def _features() -> list[tuple[str, list[tuple[str, str]]]]:
-    """(group, [(what I do, what you get)]) — everything that works with no setup."""
-    return [
-        (t("🌐 Сайт работает"), [
-            (t("Проверяю каждый сайт каждые {minutes} мин").format(minutes=settings.check_interval_minutes()),
-             t("узнаёшь, что сайт лёг, раньше клиентов — и когда он снова поднялся")),
-            (t("Слежу за фразой на странице (предложу при добавлении сайта)"),
-             t("ловлю «открывается, но не то»: пустую страницу, заглушку хостинга, текст ошибки")),
-            (t("Обхожу страницы из карты сайта и ссылки с главной"),
-             t("битые страницы и ссылки не теряют тебе посетителей")),
-            (t("Могу проверять главную функцию — форму или API (в карточке сайта)"),
-             t("знаешь, что сайт не просто открывается, а работает")),
-        ]),
-        (t("🔒 Ничего не истечёт и не сломается тихо"), [
-            (t("Слежу за сроком SSL-сертификата и домена"),
-             t("предупрежу заранее: браузер не покажет «опасно», домен не уйдёт")),
-            (t("Сравниваю настройки домена (DNS) каждый час"),
-             t("сразу заметишь, если их кто-то сменил")),
-            (t("Проверяю почту домена"),
-             t("письма клиентов доходят и не уходят в спам")),
-            (t("Ищу открытые наружу файлы с кодом и паролями, проверяю https и защитные заголовки"),
-             t("закроешь дыры раньше, чем их найдут")),
-        ]),
-        (t("🔍 Тебя находят"), [
-            (t("Каждый день проверяю, открыт ли сайт для Google, Яндекса и ИИ-ассистентов"),
-             t("сайт не выпадет из поиска из-за одной строки в robots.txt")),
-        ]),
-        (t("🤖 Боты и задачи"), [
-            (t("Слежу, чтобы бэкапы, рассылки и другие боты выходили на связь (🤖 Боты и задачи → ➕)"),
-             t("узнаешь, что бэкап не сделался, а не в день, когда он понадобится")),
-        ]),
-        (t("🔔 Пишу только по делу"), [
-            (t("Молчу, когда всё хорошо; утром — одно «всё в порядке»"),
-             t("не привыкаешь пропускать мои сообщения")),
-            (t("В каждой тревоге — что случилось, что это значит для посетителей и что делать"),
-             t("не нужно быть инженером")),
-            (t("Звоню, только когда сайт лёг; остальное приходит без звука") if settings.ring_only_down()
-             else t("Звоню по 🔴 и когда упавший сайт снова открылся; остальное приходит без звука"),
-             t("не дёргаю по мелочам")),
-            (t("По воскресеньям — отчёт за неделю"),
-             t("видишь, сколько сайт был недоступен и что стоит улучшить")),
-            (t("Звоню и помощникам — до трёх человек (⚙️ Настройки → 👥)"),
-             t("отвечаешь за сайт не один")),
-        ]),
-    ]
+def _morning_line() -> str:
+    return (t("🌅 Каждое утро — сводка по всем сайтам.") if settings.digest_full()
+            else t("🌅 Утром — только если появилось новое, о чём я ещё не писал."))
 
 
-def features_text() -> str:
-    lines = [t("📖 <b>Что я умею — сам, без настроек</b>")]
-    for group, items in _features():
-        lines += ["", f"<b>{group}</b>"]
-        lines += [f"• {what} → <i>{gain}</i>" for what, gain in items]
-    lines += ["", t("<b>Где что</b>"),
-              t("🏠 Главная → 🌐 Сайты → карточка: проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность, ⚙️ Настройки сайта."),
-              t("🏠 Главная → 🤖 Боты и задачи: задачи по расписанию и другие боты, внешний сторож."),
-              t("⚙️ Настройки: 🔔 Когда писать · 🔕 Тишина · 👥 Помощники · 🔌 Подключения · 🌍 Для посетителей · 💾 Копия базы · 🕐 Часовой пояс · 🛠 Тонкие настройки (интервал проверки, порог «медленно», напоминания, язык)."),
-              t("❓ Значки (кнопка под полем ввода) — что значат 🔴 🟠 ✅ ⚠️, пять видов тишины и команды.")]
-    lines += ["", t("Ещё больше — если подключить сервисы: «🔌 Что можно подключить».")]
-    return "\n".join(lines)
+def how_text() -> str:
+    """«📖 Как я работаю»: when the bot writes, where things are, what it
+    watches, the ways to silence it and the icons — one message."""
+    return "\n".join([
+        t("<b>📖 Как я работаю</b>"), "",
+        t("Пока всё в порядке — молчу. Посмотреть можно в любой момент: 🏠 Главная."), "",
+        t("<b>Когда пишу сам</b>"),
+        t("🔴 Сломалось — сразу и со звуком, даже ночью: сайт не открывается, сменили настройки домена, сайт закрыт от поиска."),
+        t("🟠 Нужно твоё действие — один раз и без звука. Дальше оно ждёт в «📋 Дела»; о сроках напомню ещё раз ближе к дате."),
+        t("✅ Заработало — если писал, что сломалось."),
+        _morning_line(),
+        t("📊 По воскресеньям — итоги недели одним сообщением."), "",
+        t("<b>Где что</b>"),
+        t("📋 Дела — всё, что ждёт тебя. У каждого — «Сделал», «Напомнить позже», «Не надо»."),
+        t("🌐 Сайты — открываются ли, видны ли в поиске, сертификат, домен, почта, защита."),
+        t("🤖 Боты — на связи ли боты и задачи по расписанию; «➕ Бот или задача» добавит ещё."),
+        t("🖥 Машины — серверы и компьютеры: работают ли и закрыты ли снаружи."),
+        t("💾 Копии — каждая резервная копия: где и когда сделана."),
+        t("📅 Сроки — оплаты, подписки, домены, сертификаты, токены, ближайшие сверху. «🔔 О чём напоминать» — выключить "
+          "напоминания об оплате."),
+        t("⚙️ Настройки — когда писать, тишина, помощники, подключения, язык."), "",
+        t("<b>Как меня приглушить</b>"),
+        t("🔕 Помолчать — на время, кроме того, что звонит. 🔧 Я чиню — один сайт на час. 🗓 Плановые работы — по "
+          "расписанию. 👀 Не напоминать — об одной поломке. ⏸ Не пересобирать сам — ничего не чиню сам."),
+        t("Звонить, только когда сайт лёг, — ⚙️ Настройки → 🔔 Когда писать."), "",
+        t("<b>Значки</b>"),
+        t("🔴 действуй сейчас · 🟠 действуй, но не срочно · ✅ в порядке · ⚠️ не смог проверить, попробую ещё · "
+          "⏳ жду первой проверки · 🔧 ты чинишь, молчу · 🔕 напоминания выключены · ℹ️ к сведению"),
+    ])
 
 
-def features_keyboard() -> InlineKeyboardMarkup:
+def how_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=t("🔌 Что можно подключить"), callback_data="about:modules")],
         [InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]])
@@ -134,7 +109,7 @@ MODULES = (
         "если важно, чтобы сайт находили ChatGPT и Copilot: они ищут по индексу Bing",
         ("🔎 Bing", "setup:bing"))),
     ("heartbeats", Module(
-        "🤖 Боты и задачи",
+        "🤖 Боты",
         "скажу, если бэкап, рассылка или другой бот молча перестанет работать",
         "если у тебя есть задачи по расписанию или другие боты",
         ("➕ Бот или задача", "hb_add"))),
@@ -169,7 +144,7 @@ async def _connected() -> dict[str, bool]:
 
 
 async def modules_page(from_setup: bool = False) -> tuple[str, InlineKeyboardMarkup]:
-    """The one list of what can be connected: «📖 Что я умею» opens it, and
+    """The one list of what can be connected: «📖 Как я работаю» opens it, and
     so does «➕ Подключить ещё» on «🔌 Подключения» (from_setup: the way back
     and the wizards' «←» lead there)."""
     on = await _connected()
@@ -189,7 +164,7 @@ async def modules_page(from_setup: bool = False) -> tuple[str, InlineKeyboardMar
         label = t(m.button[0])
         if not on.get(key) or key == "second_opinion":   # its screen is where it is switched off too
             off.append((label, m.button[1]))
-        elif key not in ("status_page", "heartbeats"):   # tasks are managed on «🤖 Боты и задачи»   # a connected one keeps a way into its wizard: a new key, «🗑 Отключить»
+        elif key not in ("status_page", "heartbeats"):   # tasks are managed on «🤖 Боты»   # a connected one keeps a way into its wizard: a new key, «🗑 Отключить»
             off.append((f"⚙️ {label.split(' ', 1)[-1]}", m.button[1]))
     rows, row = [], []
     for label, data in off:
@@ -202,7 +177,7 @@ async def modules_page(from_setup: bool = False) -> tuple[str, InlineKeyboardMar
     if row:
         rows.append(row)
     rows.append([InlineKeyboardButton(text=t("← К подключениям"), callback_data="setup:check")] if from_setup else
-                [InlineKeyboardButton(text=t("← Что я умею"), callback_data="about:main"),
+                [InlineKeyboardButton(text=t("← Как я работаю"), callback_data="about:main"),
                  InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -210,7 +185,7 @@ async def modules_page(from_setup: bool = False) -> tuple[str, InlineKeyboardMar
 @router.callback_query(F.data == "about:main")
 async def cb_about(call: CallbackQuery):
     await ack(call)
-    await render(call, features_text(), features_keyboard())
+    await render(call, how_text(), how_keyboard())
 
 
 @router.callback_query(F.data.startswith("about:modules"))

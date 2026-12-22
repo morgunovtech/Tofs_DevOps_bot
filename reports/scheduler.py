@@ -91,7 +91,7 @@ from reports.formatter import (
     incident_line,
     problem_site_urls,
 )
-from reports.weekly import build_weekly_report
+from reports.weekly import build_weekly_summary
 from services import (
     automation,
     billing,
@@ -112,6 +112,7 @@ from services import (
     lag,
     maintenance,
     notifier,
+    outside,
     published,
     railway,
     register,
@@ -121,6 +122,7 @@ from services import (
     servers,
     settings,
     sitestatus,
+    todo,
     updates,
     yandex_webmaster,
 )
@@ -2753,7 +2755,7 @@ async def send_db_backup_to_telegram():
           "восстановить — пришли мне этот файл."))
     if problem:
         await notifier.send(t("🟠 Еженедельную копию базы не прислал: {why}.\n"
-                              "Ночные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «🤖 Боты и задачи» → "
+                              "Ночные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «💾 Копии» → "
                               "«💾 Скачать копию базы».").format(why=esc(problem)))
 
 
@@ -2921,6 +2923,48 @@ def _with_rows(kb: InlineKeyboardMarkup | None, first: list[list[InlineKeyboardB
 
 @_once("morning_report", mark=True)
 async def send_morning_report(late: bool = False):
+    if settings.digest_full():
+        await _full_digest(late)
+    else:
+        await _morning_news()
+    # The evening compares against this: it comes only for what is new since.
+    # The report is out: a mark the disk refuses is a database problem
+    # (health says so), not a broken report.
+    try:
+        await set_state("morning_sent_at", datetime.now(UTC).isoformat(timespec="seconds"))
+    except sqlite3.OperationalError as e:
+        health.db_write_failed(e)
+
+
+MORNING_THINGS = 8
+
+
+def _todo_button(icon: str, n: int) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=t("{icon} Разобрать дела ({n})").format(icon=icon, n=n), callback_data="todo:a")
+
+
+async def _morning_news():
+    """Only what is new in «📋 Дела» and has had no message of its own;
+    nothing new — nothing is sent."""
+    things, aside = await todo.waiting()
+    await todo.tidy([x.key for x in (*things, *aside)])
+    for s in await get_all_sites():     # its first audit is among the things now
+        await set_state(f"seo_first_audit:{s['id']}", None)
+    new = await todo.new(todo.seen(things))
+    news = [x for x in things if x.key in new and not x.said]
+    if not news:
+        return
+    lines = [t("🌅 Новое к утру: {n}").format(n=len(news)), ""]
+    lines += [f"{i}. {todo.line(x)}" for i, x in enumerate(news[:MORNING_THINGS], 1)]
+    if len(news) > MORNING_THINGS:
+        lines.append(t("… и ещё {n}").format(n=len(news) - MORNING_THINGS))
+    kb = InlineKeyboardMarkup(inline_keyboard=[[_todo_button(things[0].icon, len(things))]])
+    if await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=kb):
+        await todo.remember(todo.seen(news))
+
+
+async def _full_digest(late: bool):
+    """«🌅 Каждый сайт»: a line per site, every morning."""
     # The morning report IS the daily digest — it must arrive even when its
     # hour falls inside quiet hours (still deferred by an explicit mute).
     # Split, not clipped: sixty down sites are sixty lines the owner needs.
@@ -2938,13 +2982,6 @@ async def send_morning_report(late: bool = False):
     if await cf_audit.recent():
         rows.append([InlineKeyboardButton(text=t("📋 Что изменилось"), callback_data="cfa:list")])
     await notifier.send(parts[-1], Priority.DIGEST, reply_markup=_with_rows(kb, rows))
-    # The evening compares against this: it comes only for what is new since.
-    # The report is out: a mark the disk refuses is a database problem
-    # (health says so), not a broken report.
-    try:
-        await set_state("morning_sent_at", datetime.now(UTC).isoformat(timespec="seconds"))
-    except sqlite3.OperationalError as e:
-        health.db_write_failed(e)
 
 
 @_once("evening_report", mark=True)
@@ -2967,10 +3004,29 @@ async def send_evening_report():
     await notifier.send(parts[-1], Priority.DIGEST, reply_markup=_with_rows(None, await _problems_row()))
 
 
+async def _send_week():
+    """One message: how the sites did and how much waits for the owner; the
+    whole report — search, incidents, speed, GitHub — is behind a button."""
+    things, _ = await todo.waiting()
+    lines = [await build_weekly_summary()]
+    rows = [[InlineKeyboardButton(text=t("📊 Подробно"), callback_data="weekly:full:a")]]
+    if things:
+        lines += ["", t("{icon} В «📋 Дела» ждёт: {n}").format(icon=things[0].icon, n=len(things))]
+        rows.append([_todo_button(things[0].icon, len(things))])
+    if await heartbeats.watchdog() is None:
+        lines += ["", heartbeats.watchdog_digest_line(None)[0]]
+        rows += _watchdog_kb().inline_keyboard
+    unwatched = await published.sunday_message()
+    if unwatched:
+        lines += ["", unwatched[0]]
+        rows += unwatched[1].inline_keyboard if unwatched[1] else []
+    await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
 @_once("weekly_report", mark=True)
 async def send_weekly_report():
-    """Sunday: dependency check, GitHub hygiene, weekly digest, the response
-    time where it moved, off-host DB copy. A failed side check never
+    """Sunday: dependency check, GitHub hygiene, the week in one message,
+    off-host DB copy. A failed side check never
     stops the digest."""
     try:
         await updates.run_dependency_watch()
@@ -2986,17 +3042,7 @@ async def send_weekly_report():
         logger.exception("What is published but not watched: the read failed")
     failed = None
     try:
-        text, speed = await build_weekly_report()
-        # Split, not clipped: the sections at the end (dependencies, GitHub)
-        # are the ones a long site list would cut off.
-        for part in chunks(text):
-            await notifier.send(part, Priority.DIGEST)
-        if speed:   # only the sites whose speed moved; nothing when none did
-            for msg in chunks("\n".join([t("⏱ Скорость за неделю — где она менялась:"), *speed])):
-                await notifier.send(msg, Priority.DIGEST)
-        unwatched = await published.sunday_message()
-        if unwatched:
-            await notifier.send(unwatched[0], Priority.DIGEST, reply_markup=unwatched[1])
+        await _send_week()
     except Exception as e:
         logger.exception("Weekly report failed")
         failed = e
@@ -3052,6 +3098,7 @@ _JOB_TITLES = {
     "quiet_flush": "сводка отложенных сообщений",
     "billing": "оплаты серверов",
     "deadlines": "напоминания о сроках",
+    "outside": "проверка, что серверы закрыты снаружи", "outside_soon": "проверка, что серверы закрыты снаружи",
     "railway_trial": "напоминание о пробном периоде Railway",
     "retention": "ночная очистка базы",
     "db_backup": "ночная копия базы",
@@ -3140,6 +3187,7 @@ def _cron_specs() -> dict[str, dict]:
         "visitor_checks": dict(_before_morning(50), jitter=OUTSIDE_JITTER_SEC),
         "region_checks": dict(hour="*/6", minute=17, jitter=OUTSIDE_JITTER_SEC),
         "deep_checks": dict(minute=40),
+        "outside": dict(hour="5,17", minute=10, jitter=OUTSIDE_JITTER_SEC),
         "retention": dict(hour=3, minute=30),
         "db_backup": dict(hour=3, minute=45),
         "morning_report": dict(hour=_hour(settings.morning_hour(), 9), minute=0),
@@ -3296,6 +3344,9 @@ def setup_scheduler() -> AsyncIOScheduler:
     # Sign-ins, tokens and keys that end (services.deadlines): after the file they may come from.
     job(deadlines.run, lambda: IntervalTrigger(hours=1, start_date=soon + timedelta(minutes=2), timezone=UTC),
         "deadlines")
+    # Servers must be closed from the internet (services.outside).
+    job(outside.run, lambda: _cron(**specs["outside"]), "outside", misfire_grace_time=3600)
+    job(outside.run, lambda: DateTrigger(run_date=soon + timedelta(minutes=30), timezone=UTC), "outside_soon")
     if config.on_railway:
         # One reminder around day 25 of Railway's 30-day trial (services.railway).
         job(railway.remind_if_due, lambda: IntervalTrigger(hours=6, start_date=soon, timezone=UTC),

@@ -1,4 +1,4 @@
-"""💳 Оплата серверов: a hosting without an API blocked the owner's VPS for
+"""💳 Оплаты: a hosting without an API blocked the owner's VPS for
 non-payment (December 2026) and the alert said only «не отвечает». The
 ladder of reminders, the renewal by the server's own checks, the cause in
 the outage alert, the chat form, and the Sunday copy."""
@@ -116,7 +116,7 @@ async def test_seven_and_three_days_quietly_the_day_itself_rings(bot, db):
     await billing.run(_at(due - timedelta(days=7)))
     first = bot.sent[-1]
     assert first["text"].startswith("🟠 justhost VPN: через 7 дн., 6 янв, спишется ¥62.60") and first["silent"]
-    assert buttons(first["reply_markup"]) == ["↗️ my.justhost.asia", "✅ Оплачено"]
+    assert buttons(first["reply_markup"]) == ["↗️ my.justhost.asia", "✅ Оплачено", "🔕 Не напоминать"]
     assert first["reply_markup"].inline_keyboard[0][0].url == "https://my.justhost.asia/"
     await billing.run(_at(due - timedelta(days=6)))
     await billing.run(_at(due - timedelta(days=7), hour=23))
@@ -326,13 +326,13 @@ async def test_the_group_alert_keeps_the_bill_after_the_rebuild_line(bot, db, mo
 
 async def test_removal_asks_first_and_settings_show_the_nearest(bot, db):
     s = await billing.add("justhost VPN", "¥62.60", date(2027, 1, 6), 6, 1, None)
-    assert "💳 Оплата серверов — justhost VPN — 6 янв" in await settings_screen.hub_text()
+    assert "💳 Оплаты — justhost VPN — 6 янв" in await settings_screen.hub_text()
     call = FakeCall(f"bill:del:{s.id}")
     await screens.cb_del(call)
     assert call.message.texts[-1].startswith("🗑 Убрать «justhost VPN»?") and await billing.get(s.id)
     await screens.cb_rm(FakeCall(f"bill:rm:{s.id}"))
     assert await billing.get(s.id) is None
-    assert "💳 Оплата серверов — нет" in await settings_screen.hub_text()
+    assert "💳 Оплаты — нет" in await settings_screen.hub_text()
     gone = FakeCall(f"bill:show:{s.id}")
     await screens.cb_show(gone)
     assert gone.answers == ["Такой записи больше нет"]

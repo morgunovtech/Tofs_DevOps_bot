@@ -1,0 +1,270 @@
+"""🖥 Is a machine closed from the internet, as it should be? A site must be
+reachable from outside, a server must not: twice a day the bot, which lives
+elsewhere, tries the usual service ports of each of the owner's machines.
+
+Whose address: the host of the owner's own tcp:// and ping:// checks, and
+of a report marked as a server — the address its marks come from
+(note_address: only an authenticated mark, only a public address). Nothing
+else is ever tried: a laptop's report travels with it, and the network it
+is in today is not the owner's.
+
+A port the owner watches with a tcp:// check is open on purpose; so is one
+marked «Так и должно быть». A port counts as open only when it answered
+twice. Everything «open» at once is a middlebox answering for the machine,
+and a machine that leaves through another server's address (a VPN) would
+be judged by that server's ports: both are «не смог проверить», never ✅.
+
+The addresses are private: they live in bot_state («hb_from:<job>») and
+never reach a log, a screen or the copy sent to Telegram."""
+
+import asyncio
+import contextlib
+import hashlib
+import ipaddress
+import json
+import logging
+import socket
+from collections.abc import Iterable
+from datetime import timedelta
+from typing import NamedTuple
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from db.database import get_all_sites, get_state, set_state
+from services import heartbeats, notifier, servers, settings
+from services.notifier import Priority
+from utils.clock import utcnow
+from utils.i18n import t
+from utils.text import esc, parse_iso_utc
+from utils.urls import NAMES, display_host, host_of, is_server_check, port_of
+
+logger = logging.getLogger(__name__)
+
+STATE = "outside"
+_FROM = "hb_from:"
+PORTS = {21: "FTP", 22: "SSH", 23: "Telnet", 80: "HTTP", 111: "RPC", 139: "SMB", 443: "HTTPS", 445: "SMB",
+         548: "AFP", 1433: "MSSQL", 2049: "NFS", 2375: "Docker", 3306: "MySQL", 3389: "RDP", 5000: "NAS",
+         5432: "PostgreSQL", 5900: "VNC", 6379: "Redis", 8080: "HTTP", 8123: "Home Assistant", 8443: "HTTPS",
+         9000: "Portainer", 9090: "HTTP", 9200: "Elasticsearch", 27017: "MongoDB", 32400: "Plex"}
+_TIMEOUT = 4
+_AGAIN = 5                      # seconds before an open port is asked once more
+_ALL = len(PORTS) * 3 // 4      # as many open at once is a middlebox, not the machine
+STALE = timedelta(hours=36)
+# kind of a check that gave no verdict → words
+WHY = {"none": "ещё не знаю адреса — узнаю из следующего отчёта",
+       "ipv6": "выходит в сеть по IPv6 — отсюда такой адрес не проверить",
+       "shared": "выходит в сеть через другой сервер — свой адрес не виден",
+       "all": "за неё отвечает сетевое оборудование — порты не различить",
+       "dns": "адрес не определился"}
+
+
+class Target(NamedTuple):
+    key: str
+    name: str
+    address: str | None
+    watched: frozenset[int]         # ports with a tcp:// check: open on purpose
+
+
+class Verdict(NamedTuple):
+    icon: str
+    words: str
+    bad: list[int] = []             # open and nobody said it should be
+
+
+def _tag(key: str) -> str:
+    return hashlib.sha1(key.encode()).hexdigest()[:10]
+
+
+def host_key(host: str) -> str:
+    return f"host:{host}"
+
+
+def job_key(job: str) -> str:
+    return f"job:{job}"
+
+
+def key_of(s: servers.Server) -> str | None:
+    """Where the verdict of a server is kept; None for the bot's own host."""
+    if s.sites:
+        return host_key(host_of(s.sites[0]["url"]))
+    return job_key(s.job) if s.job else None
+
+
+async def note_address(job: str, raw: str | None):
+    """The address a mark of a server's report came from."""
+    try:
+        ip = ipaddress.ip_address((raw or "").strip())
+    except ValueError:
+        return
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    if ip.is_global and await get_state(f"{_FROM}{job}") != str(ip):
+        await set_state(f"{_FROM}{job}", str(ip))
+
+
+async def _load() -> dict[str, dict]:
+    try:
+        data = json.loads(await get_state(STATE) or "{}")
+    except ValueError:
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, dict)} if isinstance(data, dict) else {}
+
+
+async def _save(state: dict):
+    await set_state(STATE, json.dumps(state, ensure_ascii=False))
+
+
+async def targets() -> list[Target]:
+    hosts: dict[str, set[int]] = {}
+    for site in await get_all_sites():
+        if is_server_check(site["url"]):
+            ports = hosts.setdefault(host_of(site["url"]), set())
+            if port := port_of(site["url"]):
+                ports.add(port)
+    out = [Target(host_key(h), NAMES.get(h) or display_host(h), h, frozenset(ports)) for h, ports in hosts.items()]
+    for job in settings.heartbeat_jobs():
+        status = await heartbeats.job_status(job) or {}
+        if status.get("server") and status.get("host") not in hosts:
+            title = servers.plain_title(status.get("title") or job).split(" · ")[0]
+            out.append(Target(job_key(job), title, await get_state(f"{_FROM}{job}"), frozenset()))
+    return out
+
+
+async def _resolve(address: str) -> str | None:
+    """Its IPv4 address, else IPv6; None when the name gives nothing."""
+    with contextlib.suppress(ValueError):
+        return str(ipaddress.ip_address(address))
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(address, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return None
+    ips = sorted({f[4][0] for f in found}, key=lambda ip: ":" in ip)
+    return ips[0] if ips else None
+
+
+async def _is_open(ip: str, port: int) -> bool:
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), _TIMEOUT)
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    with contextlib.suppress(OSError, TimeoutError):
+        await asyncio.wait_for(writer.wait_closed(), 1)
+    return True
+
+
+async def _open_ports(ip: str, ports: Iterable[int]) -> list[int]:
+    ports = list(ports)
+    answers = await asyncio.gather(*(_is_open(ip, p) for p in ports))
+    return [p for p, answered in zip(ports, answers, strict=True) if answered]
+
+
+async def _probe(ip: str | None, others: set[str]) -> dict:
+    """{"open": […]} or {"why": kind} for one address."""
+    if ip is None:
+        return {"why": "dns"}
+    address = ipaddress.ip_address(ip)
+    if not address.is_global:
+        return {"open": [], "private": True}
+    if address.version == 6:
+        return {"why": "ipv6"}
+    if ip in others:
+        return {"why": "shared"}
+    found = await _open_ports(ip, PORTS)
+    if found:
+        await asyncio.sleep(_AGAIN)
+        found = await _open_ports(ip, found)
+    return {"why": "all"} if len(found) >= _ALL else {"open": found}
+
+
+async def run():
+    """Twice a day: every machine, one after another; a port that has just
+    turned up open is said once — then it waits in «📋 Дела»."""
+    before, now = await _load(), utcnow().isoformat(timespec="seconds")
+    known = await targets()
+    ips = {x.key: await _resolve(x.address) if x.address else None for x in known}
+    hosts = {ip for key, ip in ips.items() if ip and key.startswith("host:")}
+    after = {}
+    for x in known:
+        if x.address is None:
+            found = {"why": "none"}
+        else:
+            found = await _probe(ips[x.key], hosts if x.key.startswith("job:") else set())
+        old = before.get(x.key, {})
+        after[x.key] = {**found, "at": now, "watched": sorted(x.watched), "allowed": old.get("allowed", []),
+                        "told": old.get("told", [])}
+    # «Так и должно быть» pressed while the ports were being asked must not be lost.
+    for key, row in (await _load()).items():
+        if key in after:
+            after[key]["allowed"] = sorted({*after[key]["allowed"], *row.get("allowed", [])})
+    await _save(after)
+    for x in known:
+        row = after[x.key]
+        bad = _bad(row)
+        fresh = [p for p in bad if p not in row["told"]]
+        if fresh and not await notifier.send(alert_text(x.name, fresh), Priority.NORMAL,
+                                             reply_markup=allow_kb(x.key, fresh)):
+            continue            # not sent: owed at the next run
+        if "why" not in row and sorted(bad) != row["told"]:
+            state = await _load()
+            if x.key in state:
+                state[x.key]["told"] = sorted(bad)
+                await _save(state)
+
+
+def _bad(row: dict) -> list[int]:
+    return [p for p in row.get("open", []) if p not in row.get("watched", []) and p not in row.get("allowed", [])]
+
+
+def port_words(ports: list[int]) -> str:
+    return ", ".join(f"{p} ({PORTS[p]})" if p in PORTS else str(p) for p in ports)
+
+
+def alert_text(name: str, ports: list[int]) -> str:
+    return t("🟠 {name}: из интернета открыт порт {ports}.\nСервер должен быть закрыт снаружи. Если порт открыт не "
+             "нарочно — закрой его на сервере или в роутере.").format(name=esc(name), ports=port_words(ports))
+
+
+def allow_kb(key: str, ports: list[int]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[allow_button(key, ports, ":a")]])
+
+
+def allow_button(key: str, ports: list[int], tail: str = "") -> InlineKeyboardButton:
+    """Names the machine by a short hash and the ports it was shown for."""
+    return InlineKeyboardButton(text=t("👌 Так и должно быть"),
+                                callback_data=f"out:ok:{_tag(key)}:{'-'.join(map(str, ports[:6]))}{tail}")
+
+
+async def allow(tag: str, ports: list[int]) -> str | None:
+    """The key whose ports are now open on purpose; None when the machine is gone."""
+    state = await _load()
+    key = next((k for k in state if _tag(k) == tag), None)
+    if key is None:
+        return None
+    state[key]["allowed"] = sorted({*state[key].get("allowed", []), *(p for p in ports if p in PORTS)})
+    await _save(state)
+    return key
+
+
+async def verdicts() -> dict[str, Verdict]:
+    return {key: _verdict(row) for key, row in (await _load()).items()}
+
+
+def _verdict(row: dict) -> Verdict:
+    at = parse_iso_utc(row.get("at"))
+    if at is None or utcnow() - at > STALE:
+        return unknown()
+    if why := row.get("why"):
+        return Verdict("⏳" if why == "none" else "⚠️", t(WHY.get(why, WHY["dns"])))
+    if bad := _bad(row):
+        return Verdict("🟠", t("открыт порт {ports} — а должна быть закрыта").format(ports=port_words(bad)), bad)
+    if row.get("private"):
+        return Verdict("✅", t("адрес домашний, из интернета её не видно"))
+    meant = row.get("open", [])
+    if meant or row.get("watched"):
+        return Verdict("✅", t("открыто только нужное: {ports}").format(
+            ports=", ".join(map(str, sorted({*meant, *row.get("watched", [])})))))
+    return Verdict("✅", t("закрыто, как и должно быть"))
+
+
+def unknown() -> Verdict:
+    return Verdict("⏳", t("ещё не проверял"))

@@ -530,7 +530,7 @@ def format_compact_status_report(availability: list[AvailabilityResult],
         # and the indent only makes the wrap look crooked.
         lines += [f"{level_icon(inc.get('severity'))} {esc(incident_line(inc))}" for inc in shown]
         if more:
-            lines.append(t("… и ещё {n} — весь список: 🏠 Главная → «Что не так»").format(n=more))
+            lines.append(t("… и ещё {n} — весь список: 🏠 Главная → «📋 Дела»").format(n=more))
     if extras:
         lines += ["", *extras]
     return "\n".join(lines)

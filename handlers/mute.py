@@ -66,7 +66,7 @@ async def cb_mute_menu(call: CallbackQuery):
 
 
 def _back() -> list[InlineKeyboardButton]:
-    """The way back is home: «🔕 Помолчать…» lives on the main screen only."""
+    """The way back is home: «🔕 Помолчать» lives on the main screen only."""
     return [InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]
 
 

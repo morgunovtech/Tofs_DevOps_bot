@@ -13,6 +13,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from db.database import get_state
+from handlers import overview
 from handlers.common import (
     CANCEL,
     HEARTBEAT_SECRET_NOTE,
@@ -21,6 +22,7 @@ from handlers.common import (
     back_button,
     cancel_kb,
     cb_int,
+    mark,
     render,
 )
 from services import heartbeats, public_urls, settings
@@ -85,8 +87,40 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
         lines += ["", t("⚠️ Выходит на связь по старому адресу, общему для всех задач. Он работает, но лучше заменить его на собственный адрес задачи — он за кнопкой «🔗» ниже: тогда утечка одной строки не откроет остальные.")]
     rows.append([InlineKeyboardButton(text=t("🗑 Такой задачи нет — убрать") if job.icon not in ("✅", "🟠", "🔴")
                                       else t("🗑 Убрать"), callback_data=f"hb_del:{name}")])
-    rows.append([InlineKeyboardButton(text=t("← Боты и задачи"), callback_data="blk:bots")])
+    section = await overview.section_of(name)
+    rows.append([InlineKeyboardButton(text=t("📂 Раздел: {name}").format(name=t(SECTION_NAMES[section])),
+                                      callback_data=f"hs::{name}")])
+    back = overview.card_of(name) if job.icon != "⏳" else None
+    rows.append([InlineKeyboardButton(text=t("← Назад"), callback_data=back or SECTION_PAGES[section])])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+SECTION_NAMES = {"bots": "Боты", "machines": "Машины", "copies": "Копии"}
+SECTION_PAGES = {"bots": "blk:bots", "machines": "blk:servers", "copies": "blk:copies"}
+_SECTION_CODES = {"b": "bots", "m": "machines", "c": "copies"}
+
+
+@router.callback_query(F.data.startswith("hs:"))
+async def cb_section(call: CallbackQuery):
+    """hs::<job> — which section it belongs to; hs:<b|m|c>:<job> — the choice."""
+    _, code, name = call.data.split(":", 2)
+    if await _job_gone(call, name):
+        return
+    if code in _SECTION_CODES:
+        if not await ack(call):
+            await call.message.answer(t(STALE_TAP))
+            return
+        await overview.set_section(name, _SECTION_CODES[code])
+        if screen := await job_screen(name):
+            await render(call, *screen)
+        return
+    await ack(call)
+    now = await overview.section_of(name)
+    rows = [[InlineKeyboardButton(text=mark(s == now, t(SECTION_NAMES[s])), callback_data=f"hs:{c}:{name}")]
+            for c, s in _SECTION_CODES.items()]
+    rows.append([InlineKeyboardButton(text=t("← Назад"), callback_data=f"hb_show:{name}")])
+    await render(call, t("📂 Где показывать «{name}»?\n\nНа проверки это не влияет — только на то, в каком разделе искать.")
+                 .format(name=esc(name)), InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 def _url_line(name: str) -> str:
@@ -211,7 +245,7 @@ async def msg_hb_name(message: Message, state: FSMContext):
 
 @router.callback_query(F.data.startswith("hbint:"))
 async def cb_hb_interval(call: CallbackQuery, state: FSMContext):
-    again = t("Начни заново: 🏠 Главная → «🤖 Боты и задачи» → «➕ Бот или задача»")
+    again = t("Начни заново: 🏠 Главная → «🤖 Боты» → «➕ Бот или задача»")
     if await state.get_state() != AddHeartbeatForm.name.state:
         # A button from an old message: whatever is being typed now is not ours to drop.
         await ack(call, again, show_alert=True)

@@ -1,0 +1,204 @@
+"""📋 «Дела»: what waits for the owner, the three answers, what comes back
+and when, and the reminders of a payment switched off and on again."""
+
+import json
+from datetime import datetime, timedelta
+
+import pytest
+from conftest import FakeCall, buttons
+
+from db.database import get_state, set_state
+from handlers import billing as bill_screens
+from handlers import blocks, heartbeats, menu, overview, todo
+from services import billing, notifier, register, settings, sitestatus
+from services import heartbeats as jobs
+from services import todo as marks
+from utils.clock import utcnow
+
+
+async def reporting(job: str = "nas", *items: dict, **more):
+    await settings.add_heartbeat_job(job, 1440)
+    await jobs.save_status(job, jobs.parse_status({"title": "NAS", "items": list(items), **more}))
+
+
+def line(name: str, level: str = "warning", text: str = "88 %", **more) -> dict:
+    return {"name": name, "level": level, "text": text, **more}
+
+
+async def things():
+    return (await todo._now())[0]
+
+
+async def press(what: str, tag: str) -> FakeCall:
+    call = FakeCall(f"todo:{what}:{tag}" if what else f"todo:{tag}")
+    await (todo.cb_answer if what else todo.cb_card)(call)
+    return call
+
+
+async def test_the_list_is_worst_first_and_each_thing_has_a_card(bot, db):
+    text, kb = await todo.page()
+    assert "✅ Делать ничего не нужно." in text and buttons(kb) == ["🏠 Главная"]
+    await reporting("nas", line("Диск", until="2099-01-01", todo="удали старое"), line("RAID", "critical", "диск выпал"), line("Память", "ok"))
+    text, kb = await todo.page()
+    assert "1. 🔴 NAS: RAID — диск выпал\n2. 🟠 NAS: Диск — 88 %" in text and "Память" not in text
+    assert buttons(kb) == ["1. 🔴 NAS: RAID", "2. 🟠 NAS: Диск", "🏠 Главная"]
+    call = await press("", (await things())[1].tag)
+    assert call.message.texts[-1] == "🟠 <b>NAS: Диск</b>\n88 %\n\nЧто сделать: удали старое."
+    assert buttons(call.message.markups[-1]) == ["🔍 Подробно", "✅ Сделал", "🕘 Напомнить позже", "🚫 Не надо", "← Дела"]
+
+
+async def test_done_is_quiet_for_a_day_later_till_the_morning_never_till_it_is_worse(bot, db):
+    await reporting("nas", line("A"), line("B"), line("C"))
+    a, b, c = await things()
+    await press("done", a.tag)
+    call = await press("later", b.tag)
+    assert "Когда напомнить?" in call.message.texts[-1]
+    assert buttons(call.message.markups[-1]) == ["🕘 Завтра утром", "🗓 Через неделю", "📆 Через месяц", "← Назад"]
+    await press("d7", b.tag)
+    call = await press("never", c.tag)
+    assert "✅ Делать ничего не нужно." in call.message.texts[-1] and "💤 Отложено: 3" in buttons(call.message.markups[-1])
+    found = await marks.marks()
+    assert timedelta(hours=23) < datetime.fromisoformat(found[a.key]["until"]) - utcnow() <= timedelta(days=1)
+    back = datetime.fromisoformat(found[b.key]["until"])
+    assert (back.date(), back.hour, back.minute) == (billing.today() + timedelta(days=7), 0, 0)
+    assert found[c.key]["until"] is None
+    header, kb = await menu.build_main_menu()
+    assert header.startswith("✅ Новых дел нет · отложено: 3") and "💤 Отложено: 3" in buttons(kb)
+    text, _ = await todo.aside_page()
+    assert text.count("вернётся ") == 2 and "молчу, пока не станет хуже" in text
+
+    await reporting("nas", line("A"), line("B"), line("C", "critical"))
+    assert [x.title for x in await things()] == ["NAS: C"]              # worse than it was: back at once
+    call = FakeCall("todo:back")
+    await todo.cb_back(call)
+    assert len(await things()) == 3
+
+
+@pytest.mark.parametrize(("mark", "icon", "hidden"), [
+    (None, "🟠", False), ({"icon": "🟠", "until": None}, "🟠", True), ({"icon": "🟠", "until": None}, "🔴", False),
+    ({"icon": "🔴", "until": None}, "🟠", True), ({"icon": "🟠", "until": "2020-01-01T00:00:00+00:00"}, "🟠", False),
+    ({"icon": "🟠", "until": "2999-01-01T00:00:00+00:00"}, "🟠", True)])
+def test_what_an_answer_hides(mark, icon, hidden):
+    assert marks.hidden(mark, icon) is hidden
+
+
+async def test_an_answer_to_a_thing_that_is_gone(bot, db):
+    call = await press("done", "0" * 12)
+    assert call.answers and "✅ Делать ничего не нужно." in call.message.texts[-1] and await marks.marks() == {}
+
+
+async def test_a_site_that_breaks_otherwise_is_a_new_thing(bot, db):
+    """«Не надо» is said about one trouble, not about the site for ever; its numbers may change."""
+    assert todo._same("2 помехи в поиске") == todo._same("3 помехи в поиске") != todo._same("сертификат через 5 дн.")
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="down", ms=None, error="HTTP 502")
+    [x] = await things()
+    assert x.key == f"site:{sid}:🔴" and x.section == "sites" and x.callback == f"check_site:{sid}"
+
+
+async def test_the_answers_are_tidied_once_their_thing_is_long_gone(db):
+    await marks.hide("a", "🟠", None)
+    await marks.hide("b", "🟠", None)
+    await marks.hide("c", "🟠", utcnow() - timedelta(minutes=1))
+    await marks.remember([("a", "🟠"), ("x", "🟠")])
+    await marks.tidy(["a"])
+    assert set(await marks.marks()) == {"a", "b"}                       # «b» may be back in a day or two
+    assert await marks.new([("a", "🟠"), ("x", "🟠"), ("a", "🔴")]) == {"a", "x"}
+    found = await marks.marks()
+    found["b"]["seen"] = (utcnow() - timedelta(days=4)).isoformat()
+    await set_state(marks.MARKS, json.dumps(found))
+    await marks.tidy(["a"])
+    assert set(await marks.marks()) == {"a"}
+
+
+async def test_a_broken_state_is_an_empty_one(db):
+    for junk in ("{", "[]", '{"a": 1}'):
+        await set_state(marks.MARKS, junk)
+        assert await marks.marks() == {}
+
+
+async def test_the_list_turns_its_pages(bot, db):
+    await reporting("nas", *(line(f"L{i}") for i in range(todo.PER_PAGE + 2)))
+    text, kb = await todo.page()
+    assert f"{todo.PER_PAGE}. " in text and "▶" in buttons(kb) and "◀" not in buttons(kb)
+    call = FakeCall("todo:p:1")
+    await todo.cb_turn(call)
+    assert f"\n{todo.PER_PAGE + 1}. " in call.message.texts[-1] and "◀" in buttons(call.message.markups[-1])
+
+
+# ── Payments ─────────────────────────────────────────────────────────────────
+
+async def test_paid_from_the_list_moves_the_date(bot, db):
+    s = await billing.add("VPN", "$5", billing.today() + timedelta(days=2), 1, 1, None)
+    [x] = await things()
+    assert x.section == "ends" and "🔕 Не напоминать" in buttons(todo.card(x)[1])
+    call = await press("done", x.tag)
+    assert "«VPN»: записал. Следующее списание" in call.message.texts[-1]
+    assert (await billing.services())[0].due > s.due and await things() == []
+
+
+async def test_reminders_of_a_payment_go_off_and_on(bot, db):
+    await billing.add("VPN", "$5", billing.today() + timedelta(days=2), 1, 1, None)
+    [x] = await things()
+    await press("never", x.tag)
+    assert await things() == [] and await billing.quiet() == {billing.key("VPN")}
+    text, _ = await blocks.ends_page()
+    assert "🔕 " in text and "<b>VPN</b>" in text                        # still in the dates
+    bot.sent.clear()
+    await billing.run()
+    assert bot.sent == []
+
+    call = FakeCall("bill:bells")
+    await bill_screens.cb_bells(call)
+    assert buttons(call.message.markups[-1])[0] == "🔕 VPN"
+    data = call.message.markups[-1].inline_keyboard[0][0].callback_data
+    call = FakeCall(data)
+    await bill_screens.cb_bell(call)
+    assert buttons(call.message.markups[-1])[0] == "🔔 VPN" and await billing.quiet() == set()
+    assert len(await things()) == 1
+
+
+async def test_a_charge_of_the_file_is_said_once_and_can_be_silenced(bot, db, monkeypatch):
+    """remind = false: charged by itself. Three days before it is a thing, unless its bell is off."""
+    due = billing.today() + timedelta(days=2)
+    state = {"silent": [{"name": "Mail", "amount": "$4", "next": str(due), "months": 1}]}
+
+    async def cache():
+        return state
+    monkeypatch.setattr(register, "configured", lambda: True)
+    monkeypatch.setattr(register, "cache", cache)
+    [x] = [x for x in await things() if x.title == "Mail"]
+    assert x.todo.startswith("спишется само") and x.said
+    await press("never", x.tag)
+    assert [x for x in await things() if x.title == "Mail"] == []
+
+
+# ── Sections ─────────────────────────────────────────────────────────────────
+
+async def test_a_job_moves_to_another_section(bot, db):
+    await settings.add_heartbeat_job("archive", 1440)
+    assert await overview.section_of("archive") == "bots"
+    call = FakeCall("hs::archive")
+    await heartbeats.cb_section(call)
+    assert [b.split()[-1] for b in buttons(call.message.markups[-1])[:3]] == ["Боты", "Машины", "Копии"]
+    await heartbeats.cb_section(FakeCall("hs:c:archive"))
+    assert await overview.section_of("archive") == "copies"
+    assert "archive" in (await blocks.copies_page())[0] and "archive" not in (await blocks.bots_page())[0]
+    await overview.set_section("archive", "junk")
+    assert await get_state("hb_section:archive") is None
+
+
+@pytest.mark.parametrize(("item", "backup"), [
+    ({"name": "Копия B2"}, True), ({"name": "Time Machine Nastya"}, True), ({"name": "Backup"}, True),
+    ({"name": "Архив"}, True), ({"name": "Диск"}, False), ({"name": "Copyright"}, False),
+    ({"name": "Диск", "topic": "backup"}, True), ({}, False)])
+def test_which_line_is_a_copy(item, backup):
+    assert overview.is_backup(item) is backup
+
+
+async def test_home_goes_under_every_alert(bot, db):
+    await notifier.send("🟠 test", notifier.Priority.NORMAL)
+    assert bot.sent[-1]["home"] is True
+    call = FakeCall(notifier.HOME_NEW)
+    await menu.cb_home_below(call)
+    assert call.message.texts                                            # below: the alert itself stays

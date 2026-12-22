@@ -12,7 +12,7 @@ from aiogram.types import Chat, InaccessibleMessage
 from conftest import FakeCall, buttons
 from test_dispatcher import DP, GROUP, MockedSession, _callback, _message, _raw
 
-from handlers import about, alerts, common, heartbeats, mute, settings, site_settings, sites, start
+from handlers import about, alerts, common, heartbeats, mute, settings, site_settings, sites
 from handlers.common import LeanMemoryStorage, with_running_bar
 from monitors.base import AvailabilityResult
 from services import actions, maintenance, runtime, sitestatus
@@ -232,7 +232,7 @@ async def test_admin_text_outside_a_step_gets_an_answer(bot, db, monkeypatch):
     tg, session = await _bot()
     await DP.feed_raw_update(tg, _message(777, "https://example.com", 821))
     sent = [m for m in session.calls if isinstance(m, SendMessage)]
-    assert sent and "Не понял" in sent[-1].text and sent[-1].reply_markup == common.bottom()
+    assert sent and "Не понял" in sent[-1].text and buttons(sent[-1].reply_markup) == ["🏠 Главная"]
     monkeypatch.setattr(runtime, "_chat_id", str(GROUP["id"]))         # in the admin group: silence
     session.calls.clear()
     await DP.feed_raw_update(tg, _raw(777, "смотрю", 822, chat=GROUP))
@@ -240,20 +240,17 @@ async def test_admin_text_outside_a_step_gets_an_answer(bot, db, monkeypatch):
     await tg.session.close()
 
 
-async def test_help_names_the_commands_and_start_is_short_for_the_owner(bot, db):
-    assert "/menu" in start.HELP and "/help" in start.HELP and "🔧" in start.HELP
+async def test_start_is_short_for_the_owner(bot, db):
     await db.activate_or_create_site("https://seeded.test")
     tg, session = await _bot()
     await DP.feed_raw_update(tg, _message(777, "/start", 851))
     first = [m.text for m in session.calls if isinstance(m, SendMessage)]
     assert any(t.startswith("Ещё два шага") for t in first)                 # sites from SITES: the steps too
-    assert any(t == start.BOTTOM_NOTE for t in first)                      # the bottom buttons, once
     session.calls.clear()
     await DP.feed_raw_update(tg, _message(777, "/start", 852))
     again = [m.text for m in session.calls if isinstance(m, SendMessage)]
     assert not any("Привет" in t or "Как я работаю" in t or "Ещё два шага" in t for t in again)
-    assert not any(t == start.BOTTOM_NOTE for t in again)
-    assert any("seeded.test" in t for t in again)                          # the main screen
+    assert any("Сайты" in t for t in again)                                 # the main screen
     await tg.session.close()
 
 

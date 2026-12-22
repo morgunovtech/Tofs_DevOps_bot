@@ -1,0 +1,154 @@
+"""🖥 A machine must be closed from the internet: whose address is tried,
+what counts as open, what is said once, and that no address leaks."""
+
+import json
+import sqlite3
+from datetime import timedelta
+
+import pytest
+from conftest import FakeCall, buttons
+
+from db.database import get_state, set_state, shareable_copy
+from handlers import blocks, todo
+from services import heartbeats, outside, settings
+from utils.clock import utcnow
+
+IP, VPS = "8.8.4.4", "8.8.8.8"          # any public addresses: nothing is ever connected to
+
+
+@pytest.fixture
+def ports(monkeypatch):
+    """{ip: open ports} instead of the network."""
+    found: dict[str, set[int]] = {}
+
+    async def is_open(ip, port):
+        return port in found.get(ip, ())
+    monkeypatch.setattr(outside, "_is_open", is_open)
+    monkeypatch.setattr(outside, "_AGAIN", 0)
+    return found
+
+
+async def machine(job: str = "nas", server: bool = True, address: str | None = IP):
+    await settings.add_heartbeat_job(job, 1440)
+    await heartbeats.save_status(job, heartbeats.parse_status({"title": job.upper(), "kind": "server" if server else "bot", "items": [{"name": "Память", "level": "ok", "text": "ок"}]}))
+    if address:
+        await outside.note_address(job, address)
+
+
+async def test_only_the_owners_servers_are_tried(bot, db, ports):
+    await machine("nas")
+    await machine("laptop", server=False)
+    await db.activate_or_create_site("https://ex.test")
+    await db.activate_or_create_site(f"tcp://{VPS}:443")
+    assert {x.key: (x.address, set(x.watched)) for x in await outside.targets()} == {
+        "job:nas": (IP, set()), f"host:{VPS}": (VPS, {443})}
+
+
+@pytest.mark.parametrize("junk", [None, "", "x", "192.168.1.5", "127.0.0.1", "10.0.0.1", "100.64.0.1", "::1"])
+async def test_only_a_public_address_is_remembered(db, junk):
+    await outside.note_address("nas", junk)
+    assert await get_state("hb_from:nas") is None
+    await outside.note_address("nas", f"::ffff:{IP}")
+    assert await get_state("hb_from:nas") == IP
+
+
+async def test_an_open_port_is_said_once_and_waits_in_the_list(bot, db, ports):
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+    [sent] = bot.sent
+    assert sent["text"].startswith("🟠 NAS: из интернета открыт порт 445 (SMB).") and IP not in sent["text"]
+    await outside.run()
+    assert len(bot.sent) == 1
+    [x] = (await todo._now())[0]
+    assert x.title == "NAS" and "👌 Так и должно быть" in buttons(todo.card(x)[1])
+    ports[IP] = {445, 22}
+    await outside.run()
+    assert len(bot.sent) == 2 and "22 (SSH)" in bot.sent[-1]["text"] and "445" not in bot.sent[-1]["text"]
+    ports[IP] = set()
+    await outside.run()
+    assert (await todo._now())[0] == [] and (await outside.verdicts())["job:nas"].words == "закрыто, как и должно быть"
+    ports[IP] = {445}
+    await outside.run()
+    assert len(bot.sent) == 3                       # closed and open again is news again
+
+
+async def test_open_on_purpose(bot, db, ports):
+    await db.activate_or_create_site(f"tcp://{VPS}:443")
+    ports[VPS] = {22, 443}
+    await outside.run()
+    [sent] = bot.sent
+    assert "22 (SSH)" in sent["text"] and "443" not in sent["text"]           # watched by a check: meant
+    data = sent["reply_markup"].inline_keyboard[0][0].callback_data
+    assert len(data.encode()) <= 64 and VPS not in data
+    call = FakeCall(data)
+    await todo.cb_allow(call)
+    assert call.message.texts[-1].startswith("👌 Запомнил")
+    await outside.run()
+    assert len(bot.sent) == 1 and (await todo._now())[0] == []
+    assert (await outside.verdicts())[f"host:{VPS}"].words == "открыто только нужное: 22, 443"
+    call = FakeCall("out:ok:0000000000:22:a")
+    await todo.cb_allow(call)
+    assert call.message.texts[-1] == "Этого сервера уже нет в списке."
+
+
+async def test_a_message_that_did_not_go_is_owed(bot, db, ports, monkeypatch):
+    await machine()
+    ports[IP] = {23}
+    real = outside.notifier.send
+
+    async def refused(*args, **kwargs):
+        return False
+    monkeypatch.setattr(outside.notifier, "send", refused)
+    await outside.run()
+    monkeypatch.setattr(outside.notifier, "send", real)
+    await outside.run()
+    assert len(bot.sent) == 1
+
+
+async def test_what_cannot_be_judged_is_never_fine(bot, db, ports):
+    """Everything open is a middlebox; the VPN server's address is not the machine's own; no address yet."""
+    await machine("nas")
+    ports[IP] = set(outside.PORTS)
+    await machine("mini", address=VPS)
+    await machine("new", address=None)
+    await db.activate_or_create_site(f"tcp://{VPS}:443")
+    await outside.run()
+    v = await outside.verdicts()
+    assert {k: v[k].icon for k in ("job:nas", "job:mini", "job:new")} == {"job:nas": "⚠️", "job:mini": "⚠️", "job:new": "⏳"}
+    assert bot.sent == []
+    state = json.loads(await get_state(outside.STATE))
+    state["job:nas"] = {"open": [], "at": (utcnow() - timedelta(days=2)).isoformat()}
+    await set_state(outside.STATE, json.dumps(state))
+    assert (await outside.verdicts())["job:nas"].icon == "⏳"                  # an old answer is no answer
+    assert (await outside._probe("2001:4860:4860::8888", set()))["why"] == "ipv6"
+    assert await outside._probe("192.168.1.5", set()) == {"open": [], "private": True}
+
+
+async def test_a_port_that_answered_once_is_not_open(db, monkeypatch):
+    asked = []
+
+    async def once(ip, port):
+        asked.append(port)
+        return port == 22 and asked.count(22) == 1
+    monkeypatch.setattr(outside, "_is_open", once)
+    monkeypatch.setattr(outside, "_AGAIN", 0)
+    assert await outside._probe(IP, set()) == {"open": []}
+
+
+async def test_the_card_says_it_and_the_address_stays_inside(bot, db, ports, tmp_path):
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+    call = FakeCall("ent:j:nas")
+    await blocks.cb_entity(call)
+    card = call.message.texts[-1]
+    assert "🟠 <b>Снаружи</b> — открыт порт 445 (SMB) — а должна быть закрыта" in card and IP not in card
+    call = FakeCall(next(b.callback_data for row in call.message.markups[-1].inline_keyboard for b in row
+                         if b.callback_data.startswith("out:ok:")))
+    await todo.cb_allow(call)
+    assert "🖥 Машины" in call.message.texts[-1]
+    path = tmp_path / "copy.db"
+    await shareable_copy(str(path))
+    rows = sqlite3.connect(path).execute("SELECT key, value FROM bot_state").fetchall()
+    assert not [k for k, value in rows if IP in f"{k}{value}"]

@@ -118,8 +118,11 @@ async def test_reports_do_not_crash_on_empty_and_populated_db(bot, db, cfg, tmp_
     for name in ("check_all", "check_all_ssl", "check_all_domains"):
         monkeypatch.setattr(scheduler, name, no_checks)
     await scheduler.send_morning_report()
+    await scheduler.send_evening_report()                  # nothing new → nothing
+    assert bot.sent == []
+    await settings.set_digest_full(True)
+    await scheduler.send_morning_report()
     assert "Доброе утро" in bot.sent[-1]["text"]
-    await scheduler.send_evening_report()                  # no incidents → nothing
     sid = await db.get_or_create_site("https://ex.test")
     await db.save_check(sid, "availability", "ok", response_time_ms=100)
     await save_incident(sid, "links", "2 broken links")
@@ -287,6 +290,7 @@ async def test_morning_digest_says_each_thing_once(bot, db, monkeypatch):
         return "🌅 Доброе утро"
 
     monkeypatch.setattr(scheduler, "_status_snapshot", snapshot)
+    await settings.set_digest_full(True)
     # The short digest names the missing watchdog on Mondays only — and its
     # button comes with the line, never under a digest that does not say it.
     monkeypatch.setattr(scheduler, "now_local", lambda: datetime(2026, 11, 9, 9, 0, tzinfo=UTC))   # a Monday
@@ -302,10 +306,7 @@ async def test_morning_digest_says_each_thing_once(bot, db, monkeypatch):
     assert [b.callback_data for row in bot.sent[-1]["reply_markup"].inline_keyboard for b in row] == ["menu_incidents:a", "onb:watchdog"]
     monkeypatch.setattr(scheduler, "now_local", lambda: datetime(2026, 11, 10, 9, 0, tzinfo=UTC))  # a Tuesday
     assert not any(line.startswith("🛡") for line, _ in await scheduler._watch_lines(morning=True, short=True))
-    await scheduler.send_morning_report()
-    # No line about the watchdog: no button for it — only the way into the open problems.
-    assert [b.callback_data for row in bot.sent[-1]["reply_markup"].inline_keyboard for b in row] == ["menu_incidents:a"]
-    await settings.set_digest_full(True)                                # the full view says it every day
+    # The view with every site says it every day, and its button comes with the line.
     assert any(line.startswith("🛡") for line, _ in await scheduler._watch_lines(morning=True))
     await scheduler.send_morning_report()
     assert [b.callback_data for row in bot.sent[-1]["reply_markup"].inline_keyboard for b in row] == ["menu_incidents:a", "onb:watchdog"]
@@ -413,6 +414,7 @@ async def test_a_long_absence_is_said_and_the_missed_morning_comes_late(bot, db,
     async def snapshot(report_type, extras):
         return report_type
     monkeypatch.setattr(scheduler, "_status_snapshot", snapshot)
+    await settings.set_digest_full(True)
     await scheduler.send_morning_report(late=True)
     assert bot.sent[-1]["text"] == "morning_late"
 

@@ -257,7 +257,7 @@ def seo_text(url: str, snap: dict, *, google_on: bool | str = False, yandex_on: 
     if unseen:
         caption += (t(". ИИ-ассистентов robots.txt пускает, и запрос с их подписью проходит, но настоящих ботов Cloudflare узнаёт по адресу — пускает ли он их, видно только в его панели (кнопка ниже)"))
     if any(sev == "warning" for _, sev, _ in groups):
-        caption += t(". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь, в «Что не так» и в сводках")
+        caption += t(". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь и в «📋 Дела»")
     if not google_on and not yandex_on:   # the button to connect them is right below
         caption += t(". В индексе ли сайт, знают только Google и Яндекс")
     caption += "."

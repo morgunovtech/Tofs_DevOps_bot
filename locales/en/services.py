@@ -524,10 +524,7 @@ STRINGS: dict[str, str] = {
         "🟠 Branches are not deleted after merge: {listing} — Settings → General → «Automatically delete head branches».",
     "🟠 Dependabot видит уязвимости: {listing} — вкладка Security, обычно лечится обновлением пакета.":
         "🟠 Dependabot sees vulnerabilities: {listing} — the Security tab, usually fixed by updating the package.",
-    "  • и ещё {n} {words}: {items}{words2}": "  • and {n} more {words}: {items}{words2}",
     # ── services/updates.py ─────────────────────────────────────────────────
-    "🔄 Бот обновился:\n": "🔄 The bot updated:\n",
-    "🔄 Бот обновился: {old} → {new}": "🔄 The bot updated: {old} → {new}",
     "📄 Лог сборки": "📄 Build log",
     "🔗 Что в этой версии": "🔗 What is in this version",
     "🟠 Новая версия бота не запустилась\nХостинг не смог собрать «{title}» ({sha}). Я работаю на прежней версии ({app_commit}), но и следующие обновления не встанут, пока сборка падает.\n\nЧто делать: открой лог сборки — обычно там видно, какой пакет не поставился. Быстрый выход — откатить этот коммит в GitHub (Revert).":
@@ -657,7 +654,6 @@ STRINGS: dict[str, str] = {
     "закончится через {days} дн., {date}": "ends in {days} days, {date}",
     "Что сделать: {todo}.": "What to do: {todo}.",
     "🟠 Заканчиваются сроки: {n}": "🟠 Deadlines coming up: {n}",
-    "✅ ближайший — {name} · {date}": "✅ the nearest — {name} · {date}",
     "✅ {name}: продлено, теперь до {date}.": "✅ {name}: renewed, now until {date}.",
     "без напоминаний уже {silent} — больше не показываю": "{silent} entries without reminders already — I show no more",
     "⚠️ Файл не читается с {since}: {why}.": "⚠️ The file cannot be read since {since}: {why}.",
@@ -831,13 +827,34 @@ STRINGS: dict[str, str] = {
     "🔗 Открыть PR": "🔗 Open the PR",
     "🔗 Запуск на GitHub": "🔗 The run on GitHub",
     "🔗 PR #{n}": "🔗 PR #{n}",
+    # ── services/outside.py ───────────────────────────────────────────────────────
+    "закрыто, как и должно быть": "closed, as it should be",
+    "🟠 {name}: из интернета открыт порт {ports}.\nСервер должен быть закрыт снаружи. Если порт открыт не нарочно — закрой его на сервере или в роутере.":
+        "🟠 {name}: port {ports} is open from the internet.\nA server should be closed from outside. If it is not open on purpose, close it on the server or in the router.",
+    "👌 Так и должно быть": "👌 As it should be",
+    "адрес домашний, из интернета её не видно": "a home address, not seen from the internet",
+    "открыт порт {ports} — а должна быть закрыта": "port {ports} is open — it should be closed",
+    "открыто только нужное: {ports}": "only what is needed is open: {ports}",
+    "ещё не знаю адреса — узнаю из следующего отчёта": "no address yet — the next report will tell it",
+    "выходит в сеть по IPv6 — отсюда такой адрес не проверить": "goes online over IPv6 — such an address cannot be checked from here",
+    "выходит в сеть через другой сервер — свой адрес не виден": "goes online through another server — its own address is not seen",
+    "за неё отвечает сетевое оборудование — порты не различить": "network equipment answers for it — the ports cannot be told apart",
+    "адрес не определился": "the address did not resolve",
+    # ── services/billing.py, services/register.py, services/updates.py ────────────
+    "списание": "charge",
+    "спишется {amount}": "{amount} will be charged",
+    "🔕 Не напоминать: {name}": "🔕 Don't remind: {name}",
+    "🟠 Скоро спишется само:": "🟠 Soon to be charged by itself:",
+    "Ничего делать не нужно. Подписка больше не нужна — отмени её до этого дня.":
+        "Nothing to do. If you no longer need the subscription, cancel it before that day.",
+    "не знаю": "unknown",
+    "{version}, обновился {date}": "{version}, updated {date}",
 }
 
 # Russian singular → (English singular, English plural).
 PLURALS: dict[str, tuple[str, str]] = {
     "точки": ("node", "nodes"),
     "уязвимость": ("vulnerability", "vulnerabilities"),
-    "вспомогательный пакет": ("helper package", "helper packages"),
     "репозиторий": ("repository", "repositories"),
     "лишняя ветка": ("stray branch", "stray branches"),
     "раз": ("time", "times"),

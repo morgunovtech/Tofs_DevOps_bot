@@ -8,7 +8,7 @@ from aiohttp.test_utils import TestServer
 from conftest import FakeCall, buttons
 
 from db.database import get_active_incidents
-from handlers import menu, sites
+from handlers import overview, sites
 from handlers import seo as seo_screen
 from monitors import seo_checker
 from monitors.base import SeoProblem, SeoResult
@@ -93,7 +93,7 @@ async def test_closed_from_the_alert_then_quiet_then_open_again(bot, db, cfg, mo
         assert seo["status"] == "ok" and seo["closed"] == await search_closed.since(sid)
         assert {p["code"] for p in seo["hidden"]} == {"noindex_meta", "sitemap_missing"}
         assert sites._seo_lines(snap)[0] == "ℹ️ Поиск и ИИ: закрыт от поисковиков нарочно"
-        icon, words, _ = await menu.site_state(await db.get_site(sid))
+        icon, words, _ = await overview.site_state(await db.get_site(sid))
         assert "закрыт от поиска" not in words
         text = seo_screen.seo_text(url, snap)
         assert "ℹ️ <b>Сайт закрыт от поисковиков нарочно</b>" in text and "🔴" not in text
