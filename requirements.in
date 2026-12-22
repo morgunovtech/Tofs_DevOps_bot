@@ -14,4 +14,4 @@ idna==3.22
 # What this bot shares with SocialTracker (i18n, secret masking in logs, the notifier's
 # priorities): a package on PyPI, pinned like the rest — its hashes are in the lock.
 # A new version is a new number here, then regenerate the lock.
-morgunov-botkit==0.3.0
+morgunov-botkit==0.4.0
