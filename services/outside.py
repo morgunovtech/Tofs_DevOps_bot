@@ -212,13 +212,14 @@ async def _awake(x: Target) -> bool:
     """The machine is there now, so a port that is not open is closed: a check of
     its host, made this minute, passes — or a mark has just come. One that
     marks in rarely is looked at right after its next mark (run_again).
-    A ping is believed too, though a router may answer it for a machine that
-    is off: with nothing but a ping a closed port would stay in «📋 Дела» for
+    A ping is believed when there is no check of a port, though a router may
+    answer it for a machine that is off: with nothing but a ping a closed port would stay in «📋 Дела» for
     good, and one that was not closed is said again once the machine is back."""
     if x.key.startswith("job:"):
         return await _just_marked(x.key)
-    return any([(await check_availability(s["url"], manage=False)).status == "ok" for s in await get_all_sites()
-                if is_server_check(s["url"]) and host_of(s["url"]) == x.address])
+    urls = [s["url"] for s in await get_all_sites() if is_server_check(s["url"]) and host_of(s["url"]) == x.address]
+    urls = [u for u in urls if u.startswith("tcp://")] or urls
+    return any([(await check_availability(u, manage=False)).status == "ok" for u in urls])
 
 
 async def _probe(ip: str | None, others: set[str]) -> dict:

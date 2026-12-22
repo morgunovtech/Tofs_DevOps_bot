@@ -216,7 +216,9 @@ async def test_a_bounce_name_answers_for_its_mail(bot, db, cf, monkeypatch):
 
 @pytest.mark.parametrize("mx, spf", [
     ("mx.filter.example.org", "v=spf1 include:_spf.protonmail.ch ~all"), ("mail.protonmail.ch", "v=spf1 ip4:192.0.2.7 ~all"),
-    ("mail.protonmail.ch", "v=spf1 redirect=_spf.example.org"), ("mail.protonmail.ch", "no spf at all")])
+    ("mail.protonmail.ch", "v=spf1 redirect=_spf.example.org"), ("mail.protonmail.ch", "no spf at all"),
+    ("mail.protonmail.ch", "v=spf1 include:_spf.protonmail.ch a:relay.example.org ~all"),
+    ("mail.protonmail.ch", '"v=spf1 include:_spf.protonmail.ch " "include:icloud.com ~all"')])
 async def test_a_mail_service_out_of_sight_keeps_its_keys(bot, db, cf, mx, spf):
     cf["records"] = [{**r, "content": mx} if r["type"] == "MX" else {**r, "content": spf} if "v=spf1" in r["content"] else r
                      for r in cf["records"]]

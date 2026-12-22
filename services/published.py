@@ -34,6 +34,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -236,7 +237,7 @@ def _leftovers(read: Read, records: list[dict]):
         return
     mx = [str(r.get("content") or "").lower().rstrip(".") for r in records
           if r.get("type") == "MX" and str(r.get("name") or "").lower() == apex]
-    txt = [str(r.get("content") or "").strip().strip('"') for r in records
+    txt = [re.sub(r'"\s+"', "", str(r.get("content") or "").strip()).strip('"') for r in records      # one text in several strings
            if r.get("type") == "TXT" and str(r.get("name") or "").lower() == apex]
     used, spf = {provider_for([host]) for host in mx}, spf_records(txt)
     if None in used or not used or not spf:
@@ -245,7 +246,7 @@ def _leftovers(read: Read, records: list[dict]):
         kind, _, name = term.lstrip("+?~-").replace("=", ":", 1).partition(":")
         if kind in ("include", "redirect") and (p := provider_by_include(name)) is not None:
             used.add(p)
-        elif kind in ("include", "redirect", "ip4", "ip6", "exists"):
+        elif kind in ("include", "redirect", "ip4", "ip6", "exists", "ptr") or kind in ("a", "mx") and name:
             return
     for p in PROVIDERS:
         if p in used:

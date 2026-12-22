@@ -50,10 +50,11 @@ async def test_only_the_owners_servers_are_tried(bot, db, ports):
 
 async def test_a_refusal_for_a_host_is_believed_when_its_check_passes(bot, db, ports, monkeypatch):
     await db.activate_or_create_site(f"tcp://{VPS}:443")
+    await db.activate_or_create_site(f"ping://{VPS}")
     live = {"status": "down"}
 
-    async def check(url, manage=True):
-        return SimpleNamespace(**live)
+    async def check(url, manage=True):              # the router answers a ping for a machine that is off
+        return SimpleNamespace(**live) if url.startswith("tcp") else SimpleNamespace(status="ok")
     monkeypatch.setattr(outside, "check_availability", check)
     ports[VPS] = {445}
     await outside.run()
