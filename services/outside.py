@@ -211,7 +211,10 @@ async def _just_marked(key: str) -> bool:
 async def _awake(x: Target) -> bool:
     """The machine is there now, so a port that is not open is closed: a check of
     its host, made this minute, passes — or a mark has just come. One that
-    marks in rarely is looked at right after its next mark (run_again)."""
+    marks in rarely is looked at right after its next mark (run_again).
+    A ping is believed too, though a router may answer it for a machine that
+    is off: with nothing but a ping a closed port would stay in «📋 Дела» for
+    good, and one that was not closed is said again once the machine is back."""
     if x.key.startswith("job:"):
         return await _just_marked(x.key)
     return any([(await check_availability(s["url"], manage=False)).status == "ok" for s in await get_all_sites()
@@ -278,7 +281,7 @@ async def _look():
                 found = {"why": "net"}      # no way to this one alone
         old = await _before(before, known, x.key, ips[x.key])
         # Silent or refused: for a machine that is off the router may be the one who answers.
-        lost = [p for p in old.get("open", []) if "why" not in found and p not in found["open"]]
+        lost = [p for p in old.get("open", []) if not found.keys() & {"why", "private"} and p not in found["open"]]
         if lost and not await _awake(x):
             found |= {"open": sorted({*found["open"], *lost}), "unsure": True}
         if "why" in found:      # no verdict on this address: what was open is still said

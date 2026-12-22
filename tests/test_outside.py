@@ -65,6 +65,25 @@ async def test_a_refusal_for_a_host_is_believed_when_its_check_passes(bot, db, p
     assert (await outside.verdicts())[f"host:{VPS}"].bad == [] and len(bot.sent) == 2
 
 
+async def test_a_host_moved_to_a_home_address_has_no_open_ports(bot, db, ports, monkeypatch):
+    await db.activate_or_create_site("tcp://nas.example.com:443")
+    at = {"ip": VPS}
+
+    async def where(address):
+        return at["ip"]
+
+    async def down(url, manage=True):
+        return SimpleNamespace(status="down")
+    monkeypatch.setattr(outside, "_resolve", where)
+    monkeypatch.setattr(outside, "check_availability", down)
+    ports[VPS] = {445}
+    await outside.run()
+    assert (await outside.verdicts())["host:nas.example.com"].bad == [445]
+    at["ip"] = "192.168.1.5"
+    await outside.run()
+    assert (await outside.verdicts())["host:nas.example.com"].bad == []
+
+
 @pytest.mark.parametrize("junk", [None, "", "x", "192.168.1.5", "127.0.0.1", "10.0.0.1", "100.64.0.1", "::1"])
 async def test_only_a_public_address_is_remembered(db, junk):
     await outside.note_address("nas", junk)

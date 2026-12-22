@@ -238,11 +238,10 @@ def _leftovers(read: Read, records: list[dict]):
           if r.get("type") == "MX" and str(r.get("name") or "").lower() == apex]
     txt = [str(r.get("content") or "").strip().strip('"') for r in records
            if r.get("type") == "TXT" and str(r.get("name") or "").lower() == apex]
-    used: set[Provider] = set()
-    if (p := provider_for(mx)) is None:
+    used, spf = {provider_for([host]) for host in mx}, spf_records(txt)
+    if None in used or not used or not spf:
         return
-    used.add(p)
-    for term in " ".join(spf_records(txt)).lower().split():
+    for term in " ".join(spf).lower().split():
         kind, _, name = term.lstrip("+?~-").replace("=", ":", 1).partition(":")
         if kind in ("include", "redirect") and (p := provider_by_include(name)) is not None:
             used.add(p)
