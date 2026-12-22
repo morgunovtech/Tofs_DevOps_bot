@@ -84,6 +84,7 @@ from reports.scheduler import (  # noqa: E402
     setup_scheduler,
 )
 from services import (  # noqa: E402
+    findings,
     health,
     integrations,
     maintenance,
@@ -172,6 +173,7 @@ async def on_startup(bot: Bot):
     runtime.set_bot_username(username)
     logger.info("Bot started: @%s — TofsDevOps %s (commit %s) on duty 🐕",  # log-ok: the bot's own @username
                 username, config.app_version, config.app_commit or "unknown")
+    await _step("alerts already said", findings.read_alerts())
     # ☰ holds two doors, for the owner alone; typed /mute and /unmute still work.
     await _step("commands", publish_commands(bot))
     await _step("old keyboard", take_old_keyboard_away(bot))

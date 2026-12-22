@@ -95,7 +95,7 @@ async def hide(key: str, icon: str, until: datetime | None):
     found[key] = {"icon": icon, "until": until.isoformat() if until else None, "seen": utcnow().isoformat()}
     await set_state(MARKS, json.dumps(found, ensure_ascii=False))
     known = await _load(KNOWN)      # back in the list one day — then it is news again
-    left = {k: v for k, v in known.items() if not covers(k, key)}
+    left = _without(known, key)
     if left != known:
         await set_state(KNOWN, json.dumps(left, ensure_ascii=False))
 
@@ -126,11 +126,34 @@ def group(finding: str) -> str:
     return finding.rstrip("!").split(".")[0]
 
 
+def _in(finding: str, had: set[str]) -> bool:
+    """Among them: the same, or a milder one."""
+    return finding in had or f"{finding}!" in had or (finding[0] == "?" and finding[1:] in {group(h) for h in had})
+
+
 def covers(said: str, key: str) -> bool:
     """Said about the same thing, whose findings are now the same, fewer or milder."""
     (whose, had), (head, now) = _set(said), _set(key)
-    return whose == head and all(
-        k in had or f"{k}!" in had or (k[0] == "?" and k[1:] in {group(h) for h in had}) for k in now if k[0] != "~")
+    return whose == head and all(_in(k, had) for k in now if k[0] != "~")
+
+
+def concerns(said: str, key: str) -> bool:
+    """At least one of the findings it was said about is still there."""
+    (whose, had), (head, _) = _set(said), _set(key)
+    return whose == head and (not had or _narrowed(said, key) is not None)
+
+
+def _without(known: dict, key: str) -> dict:
+    """What has been seen, less this."""
+    head, gone = _set(key)
+    left = {}
+    for k, icon in known.items():
+        whose, had = _set(k)
+        if whose != head:
+            left[k] = icon
+        elif rest := {x for x in had if x.rstrip("!") not in {g.rstrip("!") for g in gone}}:
+            left[f"{head}:{'+'.join(sorted(rest))}"] = icon
+    return left
 
 
 def _narrowed(said: str, key: str) -> str | None:
@@ -185,7 +208,7 @@ async def tidy(present: Iterable[str]) -> set[str]:
     found, kept, back = await marks(), {}, set()
 
     def there(said: str) -> bool:
-        return any(covers(said, key) for key in present)
+        return any(concerns(said, key) for key in present)
     for key, mark in found.items():
         seen, until = parse_iso_utc(mark.get("seen")), parse_iso_utc(mark.get("until"))
         if until and until <= now:
@@ -207,31 +230,20 @@ async def tidy(present: Iterable[str]) -> set[str]:
 
 
 async def new(things: Iterable[tuple[str, str]]) -> set[str]:
-    """The keys, of (key, icon), the owner has not seen yet — or has seen milder."""
-    known = await _load(KNOWN)
-    return {key for key, icon in things
-            if RANK.get(icon, 9) < min((RANK.get(was, 9) for k, was in known.items() if covers(k, key)), default=9)}
-
-
-async def grown(keys: Iterable[str]) -> set[str]:
-    """The sites with one more finding of a kind the owner has seen: it joins
-    the open incident, and no message says so. (Security has a message for
-    each; a 🔴 where all was 🟠 is an alert too.)"""
-    seen: dict[str, set[str]] = {}
-    for key in (*await _load(KNOWN), *await marks()):
+    """The keys, of (key, icon), with something the owner has not seen yet,
+    or has seen milder. An answer counts as seen until its day comes."""
+    known, now = await _load(KNOWN), utcnow()
+    told: dict[str, set[str]] = {}
+    for key in (*known, *(k for k, m in (await marks()).items() if not m.get("until") or parse_iso_utc(m["until"]) > now)):
         head, had = _set(key)
-        seen.setdefault(head, set()).update(k for k in had if "." in k)
+        told.setdefault(head, set()).update(had)
 
-    def more(key: str) -> bool:
-        head, now = _set(key)
-        had = seen.get(head, set())
-        for k in now - had:
-            peers = [h for h in had if group(h) == group(k)]
-            rung = k.endswith("!") and not any(h.endswith("!") for h in peers)
-            if "." in k and peers and not rung and not k.startswith("security") and not {f"{k}!", k.rstrip("!")} & had:
-                return True
-        return False
-    return {key for key in keys if more(key)}
+    def fresh(key: str, icon: str) -> bool:
+        head, found = _set(key)
+        if found:
+            return any(not _in(k, told.get(head, set())) for k in found if k[0] != "~")
+        return RANK.get(icon, 9) < RANK.get(known.get(key), 9)
+    return {key for key, icon in things if fresh(key, icon)}
 
 
 async def remember(things: Iterable[tuple[str, str]]):

@@ -72,7 +72,7 @@ from db.database import (
     save_alert_details,
     set_state,
 )
-from services import health, helpers, maintenance, runtime, settings
+from services import health, helpers, maintenance, runtime, settings, todo
 from services.humanize import Brief
 from utils.clock import now_local, stamp, to_local
 from utils.i18n import plural, t
@@ -309,6 +309,13 @@ async def _hold(incident_id: int, site_id: int, text: str, reply_markup, priorit
         "at": datetime.now(UTC).isoformat()}))
 
 
+async def note_held(incident_id: int, about: tuple[str, str] | None):
+    """What the held alert is about, for «📋 Дела» to know once it is said."""
+    raw = await get_state(f"{HELD}{incident_id}")
+    if raw and about:
+        await set_state(f"{HELD}{incident_id}", json.dumps({**json.loads(raw), "about": about}))
+
+
 async def _forget_held(key: str):
     try:
         await set_state(key, None)
@@ -351,6 +358,8 @@ async def release_held():
         if sent:
             _released.add(incident_id)
             await _forget_held(key)
+            if item.get("about"):
+                await todo.remember([tuple(item["about"])])
 
 
 def _maybe_note() -> str:

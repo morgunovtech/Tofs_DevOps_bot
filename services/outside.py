@@ -227,7 +227,7 @@ async def run():
                     logger.warning("Open ports: my own way out has closed, nothing judged")
                     return
                 found = {"why": "net"}      # no way to this one alone
-        old = before.get(x.key, {})
+        old = before.get(x.key) or await _moved(before, known, ips[x.key])
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:
@@ -241,6 +241,8 @@ async def run():
     for key, row in (await _load()).items():
         if key in after:
             after[key]["allowed"] = sorted({*after[key]["allowed"], *row.get("allowed", [])})
+    # A machine out of the list for a while: what is open on purpose stays known.
+    after |= {key: {"allowed": row["allowed"]} for key, row in before.items() if key not in after and row.get("allowed")}
     await _save(after)
     for x in known:
         row = after[x.key]
@@ -254,6 +256,16 @@ async def run():
             if x.key in state:
                 state[x.key]["told"] = sorted(bad)
                 await _save(state)
+
+
+async def _moved(before: dict[str, dict], known: list[Target], ip: str | None) -> dict:
+    """The row of a machine known by its report until a check of its address was added."""
+    for key, row in before.items():
+        if ip and key.startswith("job:") and key not in {x.key for x in known}:
+            address = await get_state(f"{_FROM}{key.removeprefix('job:')}")
+            if address and await _resolve(address) == ip:
+                return row
+    return {}
 
 
 def _bad(row: dict) -> list[int]:

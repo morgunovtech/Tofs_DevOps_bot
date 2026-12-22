@@ -323,7 +323,8 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         if not fetched:
             r.status, r.error, r.transient = "error", "Could not fetch page", True
             await save_check(site_id, "links", "error", details=r.error)
-            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0)
+            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0,
+                                    **await sitestatus.known_marks(site_id, "links"))
             return r
         html, final_url = fetched
         # In the parse child, not the event loop: a 2 MB page is a second
@@ -334,7 +335,8 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
             logger.warning("links: could not parse %s: %s", url, e)
             r.status, r.error, r.transient = "error", "Could not parse page", True
             await save_check(site_id, "links", "error", details=r.error)
-            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0)
+            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0,
+                                    **await sitestatus.known_marks(site_id, "links"))
             return r
         # The links of /llms.txt are crawled the same way: an AI assistant
         # that reads it first meets the same dead end a visitor would.

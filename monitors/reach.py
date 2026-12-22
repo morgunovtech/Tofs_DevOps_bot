@@ -130,8 +130,10 @@ async def check_reach(url: str, countries: tuple[str, ...]) -> ReachResult:
     r.seen = await ask(url, countries)
     if not r.seen:
         return r      # no verdict: nothing opens, nothing closes
-    await sitestatus.update(site_id, "reach", seen={c: list(v) for c, v in r.seen.items()})
     down = {c: v for c, v in r.seen.items() if is_down(*v)}
+    silent = {c for c in (snap.get("reach") or {}).get("down") or [] if c in countries and c not in r.seen}
+    await sitestatus.update(site_id, "reach", seen={c: list(v) for c, v in r.seen.items()},
+                            down=sorted(silent | set(down)))      # a country that did not answer is as it was
     if down:
         r.status, r.error = "critical", message(down)
         previous = await get_recent_check_statuses(site_id, "reach", 1)

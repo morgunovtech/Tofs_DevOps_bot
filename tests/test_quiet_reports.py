@@ -109,7 +109,7 @@ async def test_the_morning_names_only_what_is_new_and_once(bot, db):
     told = await db.activate_or_create_site("https://told.test")
     await sitestatus.update(told, "avail", status="error", ms=None, error="HTTP 502")
     inc, _ = await save_incident(told, "availability", "Site down: HTTP 502", "critical")
-    await db.mark_incident_alerted(inc)
+    await scheduler._record_alert(inc, True)
     await scheduler.send_morning_report()
     [morning] = bot.sent
     assert morning["text"] == "🌅 Новое к утру: 1\n\n1. 🟠 a.test — 2 помехи в поиске" and morning["silent"]

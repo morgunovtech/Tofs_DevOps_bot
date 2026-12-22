@@ -39,14 +39,12 @@ def _same(words: str) -> str:
     return hashlib.sha1(stems.encode()).hexdigest()[:8]
 
 
-def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
-    """Every open incident behind the line has been announced. A 🟠 search
-    finding never is: its alerted_at means «decided not to write»."""
-    mine = [i for i in v.incidents if i["site_id"] == site_id and (i["check_type"] in MAIL_CHECKS) == mail]
-    return bool(mine) and all(i["alerted_at"] and (i["check_type"] != "seo" or i["severity"] == "critical") for i in mine)
+def _mail_said(v: View, site_id: int) -> bool:
+    mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] in MAIL_CHECKS]
+    return bool(mine) and all(i["alerted_at"] for i in mine)
 
 
-async def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
+async def _kinds(v: View, site_id: int, words: str, icon: str) -> tuple[str, int | None]:
     """(everything the site suffers from, the incident when it is down):
     «Не надо» to one trouble must not hide another (services.todo.covers) —
     nor the next fall of a site that got up."""
@@ -54,7 +52,7 @@ async def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
     down = next((i["id"] for i in mine if i["check_type"] == "availability"), None)
     url = next(s["url"] for s in v.sites if s["id"] == site_id)
     out = findings.of_site(url, await sitestatus.get(site_id), mine)
-    return "+".join(sorted(out)) or _same(words.replace(t("чинится, "), "")), down
+    return "+".join(sorted(out)) or _same(words.replace(t("чинится, "), "")) + "!" * (icon == "🔴"), down
 
 
 async def _mail_kinds(v: View, site_id: int, words: str) -> str:
@@ -71,11 +69,11 @@ async def _site_things(v: View) -> list[Thing]:
         if icon in PROBLEM_ICONS:
             page = is_web_page(site["url"], site.get("http_method"))
             section = "sites" if any(site is s for s, *_ in v.pages) or page else "machines"
-            kind, down = await _kinds(v, site["id"], words)
+            kind, down = await _kinds(v, site["id"], words, icon)
             out.append(Thing(f"site:{site['id']}:{kind}", icon, section, site_label(site["url"]), words, f"check_site:{site['id']}",
-                             incident=down, said=_said(v, site["id"])))
+                             incident=down))        # its alerts are told finding by finding (services.findings)
     out += [Thing(f"mail:{domain}:{await _mail_kinds(v, sid, words)}", icon, "sites", t("Почта {domain}").format(domain=domain), words,
-                  f"mail:{sid}", said=_said(v, sid, mail=True)) for icon, domain, words, sid in v.mail if icon in PROBLEM_ICONS]
+                  f"mail:{sid}", said=_mail_said(v, sid)) for icon, domain, words, sid in v.mail if icon in PROBLEM_ICONS]
     return out
 
 

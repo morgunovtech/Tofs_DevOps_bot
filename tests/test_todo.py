@@ -14,7 +14,7 @@ from handlers import about, blocks, heartbeats, menu, overview, todo
 from handlers import billing as bill_screens
 from monitors import reach
 from reports import scheduler
-from services import billing, deadlines, notifier, register, secrets, settings, sitestatus
+from services import billing, deadlines, maintenance, notifier, register, secrets, settings, sitestatus
 from services import heartbeats as jobs
 from services import todo as marks
 from utils.clock import utcnow
@@ -98,7 +98,7 @@ async def test_a_site_that_breaks_otherwise_is_a_new_thing(bot, db):
     sid = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(sid, "avail", status="down", ms=None, error="HTTP 502")
     [x] = await things()
-    assert x.key == f"site:{sid}:{todo._same(x.words)}" and x.section == "sites" and x.callback == f"check_site:{sid}"
+    assert x.key == f"site:{sid}:{todo._same(x.words)}!" and x.section == "sites" and x.callback == f"check_site:{sid}"
 
 
 async def test_the_answers_are_tidied_once_their_thing_is_long_gone(db):
@@ -342,7 +342,7 @@ async def test_a_quiet_search_finding_is_morning_news_once(bot, db):
     sid = await db.activate_or_create_site("https://ex.test")
     await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
     await db.save_incident(sid, "seo", "нет sitemap", "warning")
-    await db.mark_incident_alerted((await db.get_open_incident(sid, "seo"))["id"])
+    await scheduler._record_alert(alerted=True, incident_id=(await db.get_open_incident(sid, "seo"))["id"])
     [x] = await things()
     assert not x.said
     await marks.remember([(f"site:{sid}:seo1+ssl2", "🟠")])
@@ -419,7 +419,6 @@ async def test_a_repaired_finding_leaves_the_answer(bot, db):
     await press("never", x.tag)
     await db.save_incident(sid, "seo", "x", "warning")      # the first day is over: the same thing
     assert await look("no_https", "no_sitemap") == [] == await look("no_https")
-    await look(status="error")                              # a look that saw nothing repairs nothing
     assert await look("no_https") == []
     assert len(await look("no_https", "no_sitemap")) == 1   # repaired, then broken again
 
@@ -429,7 +428,7 @@ async def test_one_more_country_is_news(bot, db):
     await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
     await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [3, 3]})
     await db.save_incident(sid, "reach", "x", "critical")
-    await db.mark_incident_alerted((await db.get_open_incident(sid, "reach"))["id"])
+    await scheduler._record_alert(alerted=True, incident_id=(await db.get_open_incident(sid, "reach"))["id"])
     await scheduler._morning_news()
     assert bot.sent == []                                   # the alert has said it
     await press("never", (await things())[0].tag)
@@ -462,7 +461,7 @@ async def test_one_more_dead_link_is_morning_news(bot, db):
                                 marks=[u[-1] for u in urls], items=[])
         await db.save_incident(sid, "links", str(len(urls)), "warning")
     await links("https://a.test/1")
-    await db.mark_incident_alerted((await db.get_open_incident(sid, "links"))["id"])
+    await scheduler._record_alert(alerted=True, incident_id=(await db.get_open_incident(sid, "links"))["id"])
     await scheduler._morning_news()
     assert bot.sent == []                                   # the alert has said it
     await links("https://a.test/1", "https://a.test/2")
@@ -514,15 +513,25 @@ async def test_an_open_env_is_not_behind_an_open_git(bot, db):
     assert len(await things()) == 1
 
 
-async def test_silent_nodes_repair_nothing(bot, db):
+async def test_silent_nodes_repair_nothing(bot, db, monkeypatch):
     sid = await site(db)
-    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [3, 3]})
-    await db.save_incident(sid, "reach", reach.message({"ru": (0, 3)}), "critical")
-    await press("never", (await things())[0].tag)
-    await sitestatus.update(sid, "reach", seen={"kz": [3, 3]})
-    assert await things() == []
-    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [3, 3]})
-    assert await things() == []
+    answers = {}
+
+    async def ask(url, countries):
+        return answers
+    monkeypatch.setattr(reach, "ask", ask)
+    await sitestatus.update(sid, "avail", status="ok", ms=100, error=None)
+
+    async def look(**seen):
+        answers.clear()
+        answers.update(seen)
+        await reach.check_reach("https://ex.test", ("ru", "kz"))
+        return await things()
+    await look(ru=(0, 3), kz=(3, 3))
+    [x] = await look(ru=(0, 3), kz=(3, 3))
+    await press("never", x.tag)
+    assert await look(kz=(3, 3)) == [] == await look(ru=(0, 3), kz=(3, 3))
+    assert len(await look(ru=(0, 3), kz=(0, 3))) == 1
 
 
 async def test_a_country_that_joined_between_the_alert_and_the_morning(bot, db):
@@ -542,3 +551,63 @@ async def test_a_button_of_a_thing_that_has_changed(bot, db):
     await sitestatus.update(sid, "links", status="warning", broken=2, marks=["ab", "cd"], items=[])
     call = await press("never", tag)
     assert "ex.test" in call.message.texts[-1] and len(await things()) == 1 and await marks.marks() == {}
+
+
+async def test_an_audit_that_failed_forgets_nothing(bot, db):
+    sid = await site(db)
+    assert await sitestatus.known_marks(sid, "seo") == {}
+    await sitestatus.update(sid, "seo", status="warning", critical=0, improve=1, marks=["no_sitemap"], problems=[])
+    await press("never", (await things())[0].tag)
+    await db.save_incident(sid, "seo", "x", "warning")
+    await sitestatus.update(sid, "seo", status="warning", critical=0, improve=2, marks=["no_https", "no_sitemap"], problems=[])
+    assert len(await things()) == 1
+    await sitestatus.update(sid, "seo", status="error", problems=[], **await sitestatus.known_marks(sid, "seo"))
+    assert len(await things()) == 1                         # nobody has answered about https
+
+
+async def test_the_morning_tells_each_finding_once(bot, db):
+    sid = await site(db)
+    await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
+    await db.save_incident(sid, "links", "1", "warning")
+    await scheduler._record_alert((await db.get_open_incident(sid, "links"))["id"], True)
+    await scheduler._morning_news()
+    assert bot.sent == []
+    await sitestatus.update(sid, "seo", status="warning", critical=0, improve=1, marks=["no_sitemap"], problems=[])
+    await scheduler._morning_news()                         # the first day: no incident yet
+    assert len(bot.sent) == 1
+    await sitestatus.update(sid, "reach", seen={}, down=["ru"])
+    await db.save_incident(sid, "reach", "x", "critical")
+    await scheduler._record_alert((await db.get_open_incident(sid, "reach"))["id"], True)
+    await scheduler._morning_news()                         # said in the morning, and by an alert
+    assert len(bot.sent) == 1
+
+
+async def test_an_answer_outlives_another_trouble(bot, db):
+    sid = await site(db)
+    await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
+    [x] = await things()
+    await marks.hide(x.key, x.icon, None)
+    await sitestatus.update(sid, "seo", status="warning", critical=0, improve=1, marks=["no_sitemap"], problems=[])
+    found = await marks.marks()
+    await set_state(marks.MARKS, json.dumps({k: {**m, "seen": "2026-01-01T00:00:00+00:00"} for k, m in found.items()}))
+    await scheduler._morning_news()
+    await sitestatus.update(sid, "seo", status="ok", critical=0, improve=0, marks=[], problems=[])
+    assert await things() == []
+
+
+async def test_a_held_alert_remembers_what_it_was_about(bot, db, monkeypatch):
+    sid = await site(db)
+    await sitestatus.update(sid, "reach", seen={}, down=["ru"])
+    inc = (await db.save_incident(sid, "reach", "x", "critical"))[0]
+    quiet = True
+
+    async def paused(site_id):
+        return quiet
+    monkeypatch.setattr(maintenance, "is_paused", paused)
+    await scheduler._alert_once(inc, sid, "🔴 x", notifier.Priority.CRITICAL, None)
+    await sitestatus.update(sid, "reach", seen={}, down=["kz", "ru"])
+    quiet = False
+    await notifier.release_held()
+    assert len(bot.sent) == 1
+    await scheduler._morning_news()
+    assert len(bot.sent) == 2

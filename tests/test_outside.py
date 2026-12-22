@@ -252,3 +252,24 @@ async def test_an_open_port_outlives_an_address_that_cannot_be_judged(bot, db, p
     ports[IP] = set()
     await outside.run()
     assert (await outside.verdicts())["job:nas"].bad == []
+
+
+async def test_open_on_purpose_outlives_the_row(bot, db, ports):
+    """The machine gets a check of its address, and loses it for a while."""
+    await machine()
+    ports[IP] = {22}
+    await outside.run()
+    await outside.allow(outside._tag("job:nas"), [22])
+    status = heartbeats.parse_status({"title": "NAS", "kind": "server", "host": IP, "items": [{"name": "Память", "level": "ok", "text": "ок"}]})
+    await heartbeats.save_status("nas", status)
+    url = f"tcp://{IP}:443"
+    sid = await db.activate_or_create_site(url)
+    await outside.run()
+    assert f"host:{IP}" in await outside.verdicts() and len(bot.sent) == 1
+    await settings.remove_heartbeat_job("nas")
+    assert await db.deactivate_site(sid)
+    await outside.run()
+    assert not await outside.targets()
+    await db.activate_or_create_site(url)
+    await outside.run()
+    assert len(bot.sent) == 1
