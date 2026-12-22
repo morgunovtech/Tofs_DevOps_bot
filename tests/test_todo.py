@@ -274,7 +274,7 @@ async def test_an_answer_about_a_site_that_is_down(bot, db):
     assert await marks.tidy([f"site:{sid}:down{inc}"]) == set() and len(await marks.marks()) == 1
     await down(db, sid, "ssl")                              # one more is news
     assert [y.key for y in await things()] == [f"site:{sid}:down{inc}+ssl"]
-    await db.resolve_incident(sid, "ssl", "ok")
+    await db.resolve_incident(sid, "ssl")
     await db.resolve_incident_by_id(inc)
     again = await down(db, sid)                             # up and down again: another fall
     assert again != inc and [y.incident for y in await things()] == [again]

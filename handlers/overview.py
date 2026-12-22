@@ -364,7 +364,7 @@ class View:
     watchdog: Watchdog | None
     backup: tuple[str, str, str]
     deploy: bool
-    outside: dict[str, outside.Verdict] = field(default_factory=dict)     # services.outside.key_of → verdict
+    outside: "dict[str, outside.Verdict]" = field(default_factory=dict)     # services.outside.key_of → verdict
     server_jobs: frozenset[str] = frozenset()       # jobs whose report says "kind": "server"
     railway: bool = False                           # the bot runs on Railway
     disk: str | None = None                         # the icon of its own disk, when it is almost full
