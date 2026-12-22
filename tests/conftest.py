@@ -389,6 +389,8 @@ def _fresh_module_state(monkeypatch):
     monkeypatch.setattr(runtime, "_bot_username", "")
     scheduler._next_avail_check.clear()
     scheduler._failed_jobs.clear()
+    scheduler._job_told.clear()
+    scheduler._job_fails.clear()
     scheduler._slow_streak.clear()
     scheduler._fast_streak.clear()
     scheduler._ext_ok_noted.clear()
