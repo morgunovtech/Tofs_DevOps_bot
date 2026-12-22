@@ -39,7 +39,7 @@ from bs4 import BeautifulSoup
 from db.database import get_or_create_site, get_state, resolve_incident, save_check, save_incident, set_state
 from monitors import parse_worker
 from monitors.base import LinkCheck, LinksResult, decode_body, gather_checks, read_capped
-from services import sitestatus
+from services import sitestatus, todo
 from utils.net import CrawlResolver, owner_connector, refused_private
 from utils.text import parse_iso_utc
 from utils.urls import USER_AGENT, host_of, same_site
@@ -402,11 +402,13 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     details = r.error or (f"All {r.checked} of {r.total_links} links OK"
                           + (f" ({len(r.pending)} failed once, rechecking)" if r.pending else ""))
     await save_check(site_id, "links", r.status, details=details)
+    old = (await sitestatus.known_marks(site_id, "links")).get("marks", [])
     await sitestatus.update(site_id, "links", status=r.status, broken=len(r.broken),
                             pending=len(r.pending), total=r.total_links,
                             marks=marks(b.url for b in r.broken),
                             # the card lists them — no separate «🔗 Ссылки» screen to tap
                             items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]])
+    await todo.mended(site_id, "links", old, marks(b.url for b in r.broken))
     if not manage:
         # Read-only, with one exception (as for search): a clean check — no
         # dead link, nothing waiting for a recheck — closes the open links

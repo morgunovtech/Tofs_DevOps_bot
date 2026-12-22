@@ -69,9 +69,10 @@ async def test_an_open_port_is_said_once_and_waits_in_the_list(bot, db, ports):
     ports[IP] = set()
     await outside.run()
     assert (await todo._now())[0] == [] and (await outside.verdicts())["job:nas"].words == "закрыто, как и должно быть"
+    assert bot.sent[-1]["text"].startswith("✅ NAS: порт 22 (SSH), 445 (SMB) из интернета больше не открыт. Был открыт")
     ports[IP] = {445}
     await outside.run()
-    assert len(bot.sent) == 3                       # closed and open again is news again
+    assert len(bot.sent) == 4                       # closed and open again is news again
 
 
 async def test_open_on_purpose(bot, db, ports):
@@ -271,6 +272,13 @@ async def test_open_on_purpose_outlives_the_row(bot, db, ports):
     assert [x.key for x in await outside.targets()] == ["job:nas"] and len(bot.sent) == 1
     sid = await db.activate_or_create_site(url)
     await outside.run()
+    ports[IP] = {22, 445}
+    await outside.allow(outside._tag(f"host:{IP}"), [445])      # allowed under one name, known under the other
+    assert await db.deactivate_site(sid)
+    await outside.run()
+    assert len(bot.sent) == 1
+    sid = await db.activate_or_create_site(url)
+    await outside.run()
     await settings.remove_heartbeat_job("nas")
     assert await db.deactivate_site(sid)
     await outside.run()
@@ -278,3 +286,14 @@ async def test_open_on_purpose_outlives_the_row(bot, db, ports):
     await db.activate_or_create_site(url)
     await outside.run()
     assert len(bot.sent) == 1
+
+
+async def test_a_watched_port_is_watched_under_every_name(bot, db, ports, monkeypatch):
+    async def resolve(host):
+        return VPS
+    monkeypatch.setattr(outside, "_resolve", resolve)
+    await db.activate_or_create_site("tcp://vpn.example.com:443")
+    await db.activate_or_create_site(f"ping://{VPS}")
+    ports[VPS] = {443}
+    await outside.run()
+    assert bot.sent == []

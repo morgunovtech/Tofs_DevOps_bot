@@ -21,14 +21,15 @@ GONE = ("Кнопок под полем ввода больше нет: всё �
 
 
 async def publish_commands(bot: Bot):
-    """Telegram's ☰ menu, for the owner's chat alone — a stranger who finds
+    """Telegram's ☰ menu, for the owner's chats alone — a stranger who finds
     the bot is offered nothing. Sent again when the language changes."""
     await bot.delete_my_commands()
     if not runtime.admin_chat_id():
         return
-    await bot.set_my_commands([BotCommand(command="menu", description=t(HOME)),
-                               BotCommand(command="how", description=t(HOW))],
-                              scope=BotCommandScopeChat(chat_id=runtime.admin_chat_id()))
+    for chat_id in {runtime.admin_chat_id(), runtime.owner_private_chat()} - {None}:     # a group, and the owner's own chat
+        await bot.set_my_commands([BotCommand(command="menu", description=t(HOME)),
+                                   BotCommand(command="how", description=t(HOW))],
+                                  scope=BotCommandScopeChat(chat_id=chat_id))
     await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 

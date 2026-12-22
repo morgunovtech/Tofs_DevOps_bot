@@ -832,6 +832,8 @@ STRINGS: dict[str, str] = {
     "🟠 {name}: из интернета открыт порт {ports}.\nСервер должен быть закрыт снаружи. Если порт открыт не нарочно — закрой его на сервере или в роутере.":
         "🟠 {name}: port {ports} is open from the internet.\nA server should be closed from outside. If it is not open on purpose, close it on the server or in the router.",
     "👌 Так и должно быть": "👌 As it should be",
+    "✅ {name}: порт {ports} из интернета больше не открыт.": "✅ {name}: port {ports} is no longer open from the internet.",
+    " Был открыт {duration}.": " It was open for {duration}.",
     "адрес домашний, из интернета её не видно": "a home address, not seen from the internet",
     "открыт порт {ports} — а должна быть закрыта": "port {ports} is open — it should be closed",
     "открыто только нужное: {ports}": "only what is needed is open: {ports}",

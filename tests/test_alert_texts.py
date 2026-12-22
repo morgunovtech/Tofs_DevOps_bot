@@ -116,11 +116,11 @@ async def test_screen_buttons_on_alerts_answer_below(bot, db):
 
 async def test_ringing_promises_follow_the_setting(bot, db, monkeypatch):
     monkeypatch.setattr(settings, "ring_only_down", lambda: False)
-    assert "Звоню только по 🔴" not in about.how_text()
+    assert "только когда сайт не открывается: так ты выбрал" not in about.how_text()
     text = await mute._mute("8h")
     assert "Остальное пришлю потом одним сообщением" not in text and "снова открылся" in text
     monkeypatch.setattr(settings, "ring_only_down", lambda: True)
-    assert "только когда сайт лёг" in about.how_text()
+    assert "только когда сайт не открывается: так ты выбрал" in about.how_text()
     assert "снова открылся" not in await mute._mute("8h")
     await notifier.set_mute(None)
 

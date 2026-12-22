@@ -659,3 +659,28 @@ async def test_a_held_alert_remembers_what_it_was_about(bot, db, monkeypatch):
     assert len(bot.sent) == 1
     await scheduler._morning_news()
     assert len(bot.sent) == 2
+
+
+async def test_broken_again_between_two_looks_is_news(bot, db):
+    """Repaired and back while nobody looked at the list."""
+    sid = await site(db)
+    await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
+    await press("never", (await things())[0].tag)
+    assert await things() == []
+    await marks.mended(sid, "links", ["ab"], [])
+    assert len(await things()) == 1
+
+
+async def test_what_did_not_fit_the_morning_waits_for_the_next(bot, db, monkeypatch):
+    monkeypatch.setattr(scheduler, "MORNING_THINGS", 1)
+    for n in range(2):
+        sid = await db.activate_or_create_site(f"https://s{n}.test")
+        await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
+        await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
+    for _ in range(3):
+        await scheduler._morning_news()
+    assert len(bot.sent) == 2
+
+
+def test_a_long_week_is_cut_by_lines():
+    assert scheduler._fit(["a" * 10] * 5, 25) == ["a" * 10, "a" * 10, "… и ещё 3"]

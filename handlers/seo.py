@@ -425,6 +425,12 @@ async def cb_claude_fix(call: CallbackQuery):
         await call.message.answer(answer)
 
 
+def _marks_after(seo: dict, found: list[dict], kept: list[dict], on_purpose: bool) -> list[str]:
+    """What an incomplete audit could not read again is not in its problems: it stays."""
+    listed = {p.get("code") for p in found} | (search_closed.SEARCH_ONLY if on_purpose else set())
+    return sorted({*findings.seo_marks(kept), *(m for m in seo.get("marks") or [] if m.rstrip("!") not in listed)})
+
+
 async def apply_choice(site_id: int, on_purpose: bool) -> None:
     """«🙈 Закрыт от поиска нарочно» / «↩︎ Сайт должен быть в поиске»,
     applied at once to what the last audit saw — no new audit, so the
@@ -445,7 +451,7 @@ async def apply_choice(site_id: int, on_purpose: bool) -> None:
     found = sorted([*seo["problems"], *(seo.get("hidden") or [])], key=lambda p: p.get("severity") != "critical")
     kept, hidden = search_closed.split(found) if on_purpose else (found, [])
     critical = sum(p.get("severity") == "critical" for p in kept)
-    fields = {"problems": kept, "marks": findings.seo_marks(kept), "hidden": hidden, "closed": await search_closed.since(site_id),
+    fields = {"problems": kept, "marks": _marks_after(seo, found, kept, on_purpose), "hidden": hidden, "closed": await search_closed.since(site_id),
               "critical": critical, "improve": len(kept) - critical}
     if seo.get("status") != "error" or seo.get("incomplete"):     # «the site did not open» stays as it was
         fields["status"] = ("critical" if critical else "warning" if kept

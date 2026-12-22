@@ -321,8 +321,9 @@ async def _site_ends(states: list[tuple], now: date) -> list[End]:
 
 def _ends_on(snapshot: dict, now: date) -> date:
     """The day a certificate or a domain ends: named by the snapshot, else counted from the day it was taken."""
+    named = snapshot.get("not_after") or snapshot.get("expiration") or ""
     try:
-        return date.fromisoformat((snapshot.get("not_after") or snapshot.get("expiration") or "")[:10])
+        return date.fromisoformat(named) if len(named) == 10 else to_local(datetime.fromisoformat(named)).date()
     except ValueError:
         pass
     try:

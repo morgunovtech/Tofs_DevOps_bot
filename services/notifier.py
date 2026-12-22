@@ -630,8 +630,8 @@ async def send_document_to_owner(document, caption: str) -> str | None:
     if not chat_id:
         return t("не знаю твой личный чат со мной: укажи TELEGRAM_ADMIN_USER_ID в настройках сервера")
     try:
-        await _bot.send_document(chat_id=chat_id, document=document, caption=caption,
-                                 disable_notification=True)
+        await _bot.send_document(chat_id=chat_id, document=document, caption=caption, disable_notification=True,
+                                 reply_markup=with_home(None) if chat_id == runtime.admin_chat_id() else None)
         return None
     except (TelegramForbiddenError, TelegramBadRequest) as e:
         # A bot cannot write first: until the owner opens the private chat

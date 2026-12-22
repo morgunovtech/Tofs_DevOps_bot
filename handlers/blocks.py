@@ -162,18 +162,31 @@ async def cb_week(call: CallbackQuery):
 
 # ── The sections ─────────────────────────────────────────────────────────────
 
+def _job_icon(v: View, job: Job) -> str:
+    """The same as on its card: a mark in time says nothing of a 🔴 in the report."""
+    r = v.reports.get(job.name)
+    return servers.report_line(r)[0] if r else job.icon
+
+
+def _job_line(v: View, job: Job) -> str:
+    icon = _job_icon(v, job)
+    if icon == job.icon:
+        return heartbeats.digest_line(job)[0]
+    return f"{icon} {esc(job.name)} — {esc(servers.report_line(v.reports[job.name])[1])}"
+
+
 async def bots_page() -> tuple[str, InlineKeyboardMarkup]:
     v = await gather()
     jobs = v.in_section("bots")
     lines = [t("🤖 Боты"), ""]
     if jobs:
-        lines += [heartbeats.digest_line(j)[0] for j in jobs]
+        lines += [_job_line(v, j) for j in jobs]
     else:
         lines.append(t("Ботов и задач по расписанию пока нет. Добавь — и я скажу, если они замолчат."))
     lines += ["", heartbeats.watchdog_digest_line(v.watchdog)[0]]
     if v.deploy:
         lines.append(t("🟠 Новая версия бота не запустилась — работаю на прежней. Лог сборки — в сообщении «Новая версия бота не запустилась»."))
-    buttons = [b for j in jobs for b in _job_row(j.name, j.icon, j.name)]
+    buttons = [b for j in jobs for b in _job_row(j.name, _job_icon(v, j), j.name)]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     rows.append([InlineKeyboardButton(text=t("🛡 Подключить сторожа") if v.watchdog is None else t("🛡 Сторож"),
                                       callback_data="setup:watchdog")])

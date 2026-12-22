@@ -13,10 +13,10 @@ from typing import NamedTuple
 
 from services import humanize
 from services.heartbeats import Job
+from services.humanize import RANK
 from utils.i18n import plural, t
 from utils.urls import NAMES, display_host, host_of, is_server_check, port_of
 
-RANK = {"🔴": 0, "🟠": 1, "⚠️": 2, "🔧": 3, "⏳": 4, "✅": 5}
 PROBLEM_ICONS = ("🔴", "🟠", "⚠️")
 Item = tuple[str, str, str]      # (icon, name, text) of a report line
 

@@ -500,10 +500,14 @@ async def _remind_silent(now: datetime):
     if aside:
         told |= {_key(c.name): c.due.isoformat() for c in aside}
         await set_state(TOLD, json.dumps(told, ensure_ascii=False))
-    if not due:
-        return
-    kb = InlineKeyboardMarkup(inline_keyboard=[[billing.hush_button(c.name, ":a", named=True)] for c in due[:8]])
+    for i in range(0, len(due), 8):     # a message holds eight: neither its text nor its buttons are cut
+        await _say_charges(due[i:i + 8], soon, today)
+
+
+async def _say_charges(due: list[Charge], soon: list[Charge], today: date):
+    kb = InlineKeyboardMarkup(inline_keyboard=[[billing.hush_button(c.name, ":a", named=True)] for c in due])
     if await notifier.send(charge_text(due, today), notifier.Priority.NORMAL, reply_markup=kb):
+        told = await _told()
         kept = {_key(c.name): told[_key(c.name)] for c in soon if _key(c.name) in told}
         await set_state(TOLD, json.dumps(kept | {_key(c.name): c.due.isoformat() for c in due}, ensure_ascii=False))
 

@@ -43,7 +43,7 @@ from monitors import parse_worker
 from monitors.base import SeoProblem, SeoResult, decode_body, gather_checks, read_capped
 from monitors.security_checker import plain_http_opens
 from monitors.sitemap import pick_sample, scan_sitemap
-from services import cloudflare, search_closed, seo_fixes, settings, sitestatus
+from services import cloudflare, search_closed, seo_fixes, settings, sitestatus, todo
 from utils import text as _text
 from utils.i18n import plural, t
 from utils.net import owner_connector
@@ -593,9 +593,10 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
     shown = r.status
     if not complete and before and rank.get(before["severity"], 0) > rank.get(shown, 0):
         shown = before["severity"]
+    old = (await sitestatus.known_marks(site_id, "seo")).get("marks", [])
     marks = {p.code + "!" * (p.severity == "critical") for p in problems}
     if not complete:        # what this audit could not read is not repaired by it
-        marks |= {m for m in (await sitestatus.known_marks(site_id, "seo")).get("marks", []) if f"{m}!" not in marks}
+        marks |= {m for m in old if f"{m}!" not in marks}
         marks -= {m.rstrip("!") for m in marks if m.endswith("!")}
     await sitestatus.update(site_id, "seo", status=shown,
                             critical=sum(p.severity == "critical" for p in problems),
@@ -604,6 +605,7 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
                             marks=sorted(marks),
                             pages=r.pages_checked, no_js_chars=r.no_js_chars, incomplete=not complete,
                             cf_ai=cf_ai, closed=marked, hidden=[p.as_dict() for p in hidden[:12]])
+    await todo.mended(site_id, "seo", old, marks)
     if not manage:
         return r
     # An incomplete audit may open or raise an incident, never lower it:

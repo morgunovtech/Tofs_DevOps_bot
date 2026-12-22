@@ -17,20 +17,34 @@ the same trouble after a recovery is a new one. The names of things may be the o
 (subscriptions), so both rows stay out of the copy sent to Telegram
 (db.database._PRIVATE_STATE)."""
 
+import asyncio
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta
+from functools import wraps
 from typing import NamedTuple
 
 from db.database import get_state, set_state
-from services.servers import RANK
+from services.humanize import RANK
 from utils.clock import utcnow
 from utils.text import esc, parse_iso_utc
 
 MARKS, KNOWN = "todo_marks", "todo_known"
 GONE_DAYS = 3
 SEVERAL = ("site", "mail", "open")      # one thing, several troubles: covers()
+
+
+_turn = asyncio.Lock()
+
+
+def _alone(fn):
+    """The rows are read, changed and written back: one change at a time."""
+    @wraps(fn)
+    async def run(*args):
+        async with _turn:
+            return await fn(*args)
+    return run
 
 
 class Thing(NamedTuple):
@@ -89,6 +103,7 @@ async def marks() -> dict[str, dict]:
     return {k: v for k, v in (await _load(MARKS)).items() if isinstance(v, dict)}
 
 
+@_alone
 async def hide(key: str, icon: str, until: datetime | None):
     """until=None — while the problem lasts."""
     found = await marks()
@@ -100,6 +115,7 @@ async def hide(key: str, icon: str, until: datetime | None):
         await set_state(KNOWN, json.dumps(left, ensure_ascii=False))
 
 
+@_alone
 async def show(keys: Iterable[str]):
     """Take the answers back."""
     found = await marks()
@@ -169,6 +185,7 @@ def _narrowed(said: str, key: str) -> str | None:
     return f"{head}:{'+'.join(sorted(left))}" if left else None
 
 
+@_alone
 async def narrow(present: Iterable[str]):
     """A finding that is no longer there leaves the answers and the list of
     what has been seen."""
@@ -183,11 +200,31 @@ async def narrow(present: Iterable[str]):
             await set_state(state, json.dumps(left, ensure_ascii=False) if left else None)
 
 
+@_alone
+async def mended(site_id: int, kind: str, old: Iterable[str], now: Iterable[str]):
+    """A check has seen these findings repaired: broken again, they are news,
+    even when nobody looked in between. «?kind» keeps the answer for an
+    incident that waits for its full round."""
+    head, now = f"site:{site_id}", set(now)
+    gone = {f"{kind}.{m}": f"{kind}.{m.rstrip('!')}" if m.rstrip("!") in now else f"?{kind}" for m in old if m not in now}
+    if not gone:
+        return
+    for row in (MARKS, KNOWN):
+        found = await _load(row)
+        left = {}
+        for key, value in found.items():
+            whose, had = _set(key)
+            left[f"{head}:{'+'.join(sorted({gone.get(k, k) for k in had}))}" if whose == head else key] = value
+        if left != found:
+            await set_state(row, json.dumps(left, ensure_ascii=False))
+
+
+@_alone
 async def healed(is_fine: Callable[[str], bool]):
     """These are in order again: what was said about them, and that they were
     seen, is over — broken once more, they are news."""
     if over := [key for key in await marks() if is_fine(key)]:
-        await show(over)
+        await show.__wrapped__(over)
     known = await _load(KNOWN)
     left = {k: v for k, v in known.items() if not is_fine(k)}
     if left != known:
@@ -199,6 +236,7 @@ def hiding(found: dict[str, dict], key: str, icon: str) -> str | None:
     return next((said for said, mark in found.items() if covers(said, key) and hidden(mark, icon)), None)
 
 
+@_alone
 async def tidy(present: Iterable[str]) -> set[str]:
     """Once a day (the morning run): drops the answers whose thing is long
     gone and the names of things that are no longer there. Returns the
@@ -246,6 +284,7 @@ async def new(things: Iterable[tuple[str, str]]) -> set[str]:
     return {key for key, icon in things if fresh(key, icon)}
 
 
+@_alone
 async def remember(things: Iterable[tuple[str, str]]):
     """The owner has seen them: a screen or a message showed them."""
     known = await _load(KNOWN)

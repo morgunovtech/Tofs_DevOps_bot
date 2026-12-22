@@ -534,13 +534,16 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
     try:
         if incident_id is not None:
             await _record_alert(incident_id, False)
-        paused = await maintenance.is_paused(site_id)
+        paused, about = await maintenance.is_paused(site_id), None
+        if incident_id is not None:
+            with _isolated("What the alert is about"):      # as the text has it: a check may come while it is being sent
+                about = await findings.about(incident_id)
         sent = await notifier.send(text, priority, site_id=site_id, reply_markup=kb, always_ring=always_ring,
                                    to_helpers=to_helpers, helper_text=helper_text, announces=incident_id)
         if paused:
             if incident_id is not None:
                 with _isolated("What the held alert is about"):
-                    await notifier.note_held(incident_id, await findings.about(incident_id))
+                    await notifier.note_held(incident_id, about)
             return None
         if incident_id is not None:
             # Only a message that is out (delivered, queued or in the outbox)
@@ -548,7 +551,7 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
             # happened — no admin yet, the bot blocked, a text Telegram will
             # never take — and the incident stays for deliver_missed_alerts.
             if sent:
-                await _record_alert(incident_id, True)
+                await _record_alert(incident_id, True, about)
                 _refused.pop(incident_id, None)
             else:
                 _refused[incident_id] = time.monotonic()
@@ -558,7 +561,7 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
             _in_flight.discard(incident_id)
 
 
-async def _record_alert(incident_id: int, alerted: bool):
+async def _record_alert(incident_id: int, alerted: bool, about: tuple[str, str] | None = None):
     """The mark must never cost the alert itself: a DB that refuses writes
     is logged, and a sent alert is remembered in memory instead."""
     try:
@@ -571,7 +574,7 @@ async def _record_alert(incident_id: int, alerted: bool):
         return
     if alerted:
         with _isolated("What the alert was about"):
-            await findings.alerted(incident_id)
+            await (todo.remember([about]) if about else findings.alerted(incident_id))
 
 
 def _missed_alert_text(inc: dict, label: str | None = None) -> str:
@@ -2975,8 +2978,10 @@ async def _morning_news(only_back: bool = False):
         lines.append(t("… и ещё {n}").format(n=len(news) - MORNING_THINGS))
     kb = InlineKeyboardMarkup(inline_keyboard=[[_todo_button(things[0].icon, len(things))]])
     if await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=kb):
-        await todo.remember(todo.seen(news))
-        await todo.show(back)
+        said = news[:MORNING_THINGS]        # the rest is news still, until seen
+        await todo.remember(todo.seen(said))
+        unsaid = [x.key for x in news[MORNING_THINGS:]]
+        await todo.show(b for b in back if not any(todo.concerns(b, key) for key in unsaid))
 
 
 async def _full_digest(late: bool):
@@ -3020,11 +3025,25 @@ async def send_evening_report():
     await notifier.send(parts[-1], Priority.DIGEST, reply_markup=_with_rows(None, await _problems_row()))
 
 
+WEEK_CHARS = 2500       # the rest of the message is for what waits under the summary
+
+
+def _fit(lines: list[str], limit: int) -> list[str]:
+    """Whole lines within the limit; the count of the rest instead of them."""
+    out, size = [], 0
+    for i, line in enumerate(lines):
+        size += len(line) + 1
+        if size > limit:
+            return [*out, t("… и ещё {n}").format(n=len(lines) - i)]
+        out.append(line)
+    return out
+
+
 async def _send_week():
     """One message: how the sites did and how much waits for the owner; the
     whole report — search, incidents, speed, GitHub — is behind a button."""
     things, _ = await todo.waiting()
-    lines = [await build_weekly_summary()]
+    lines = _fit((await build_weekly_summary()).split("\n"), WEEK_CHARS)
     rows = [[InlineKeyboardButton(text=t("📊 Подробно"), callback_data="weekly:full:a")]]
     if things:
         lines += ["", t("{icon} В «📋 Дела» ждёт: {n}").format(icon=things[0].icon, n=len(things))]

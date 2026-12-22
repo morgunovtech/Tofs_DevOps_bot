@@ -40,7 +40,7 @@ from db.database import get_all_sites, get_state, set_state
 from services import heartbeats, notifier, servers, settings
 from services.notifier import Priority
 from utils.clock import stamp, utcnow
-from utils.i18n import t
+from utils.i18n import fmt_duration, t
 from utils.text import esc, parse_iso_utc
 from utils.urls import NAMES, display_host, host_of, is_server_check, port_of
 
@@ -70,6 +70,9 @@ _OWN_TROUBLE = {errno.ENETUNREACH, errno.ENETDOWN, errno.EMFILE, errno.ENFILE, e
                 errno.EADDRNOTAVAIL}
 # Open to everyone, and not a web port: asked before and after the machines.
 _CONTROL = (("github.com", 22), ("gitlab.com", 22))
+
+
+_turn = asyncio.Lock()          # the row is read, changed and written back: one at a time
 
 
 class CannotSee(Exception):
@@ -216,6 +219,8 @@ async def run():
     ips = {x.key: await _resolve(x.address) if x.address else None for x in known}
     hosts = {ip for key, ip in ips.items() if ip and key.startswith("host:")}
     twice = {ip for ip, n in Counter(ip for key, ip in ips.items() if ip and key.startswith("job:")).items() if n > 1}
+    # One machine under two names: a port watched under either is watched.
+    watched = {ip: frozenset().union(*(x.watched for x in known if ip and ips[x.key] == ip)) for ip in ips.values()}
     after = {}
     for x in known:
         if x.address is None:
@@ -228,47 +233,53 @@ async def run():
                     logger.warning("Open ports: my own way out has closed, nothing judged")
                     return
                 found = {"why": "net"}      # no way to this one alone
-        old = before.get(x.key) or await _moved(before, known, ips[x.key])
+        old = await _before(before, known, x.key, ips[x.key])
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:
             found["looked"] = now
-        after[x.key] = {**found, "at": now, "watched": sorted(x.watched), "allowed": old.get("allowed", []),
-                        "told": old.get("told", [])}
+        after[x.key] = {**found, "at": now, "watched": sorted(watched[ips[x.key]] | x.watched), "allowed": old.get("allowed", []),
+                        "told": old.get("told", []), "since": old.get("since")}
     if not await _can_see():        # lost on the way: silence was not «closed»
         logger.warning("Open ports: my own way out closed on the way, nothing judged")
         return
     # «Так и должно быть» pressed while the ports were being asked must not be lost.
-    for key, row in (await _load()).items():
-        if key in after:
-            after[key]["allowed"] = sorted({*after[key]["allowed"], *row.get("allowed", [])})
-    # A machine out of the list for a while: what is open on purpose stays known.
-    after |= {key: {"allowed": row["allowed"]} for key, row in before.items() if key not in after and row.get("allowed")}
-    await _save(after)
+    async with _turn:
+        for key, row in (await _load()).items():
+            if key in after:
+                after[key]["allowed"] = sorted({*after[key]["allowed"], *row.get("allowed", [])})
+            elif row.get("allowed"):        # out of the list for a while: what is open on purpose stays known
+                after[key] = {"allowed": row["allowed"]}
+        await _save(after)
     for x in known:
         row = after[x.key]
-        bad = _bad(row)
-        fresh = [p for p in bad if p not in row["told"]]
+        bad, told = _bad(row), row["told"]
+        fresh, shut = [p for p in bad if p not in told], [p for p in told if p not in row["open"]]
         if fresh and not await notifier.send(alert_text(x.name, fresh), Priority.NORMAL,
                                              reply_markup=allow_kb(x.key, fresh)):
-            continue            # not sent: owed at the next run
-        if sorted(bad) != row["told"]:
-            state = await _load()
-            if x.key in state:
-                state[x.key]["told"] = sorted(bad)
-                await _save(state)
+            bad = [p for p in bad if p in told]         # not sent: owed at the next run
+        if shut and not await notifier.send(shut_text(x.name, shut, row["since"]), Priority.NORMAL):
+            bad += shut
+        if sorted(bad) != told:
+            async with _turn:
+                state = await _load()
+                if x.key in state:
+                    state[x.key] |= {"told": sorted(bad), "since": (row["since"] or now) if bad else None}
+                    await _save(state)
 
 
-async def _moved(before: dict[str, dict], known: list[Target], ip: str | None) -> dict:
-    """The row of the same address under another name: a machine known by its
-    report got a check of its address, or lost it."""
-    for key, row in before.items():
-        if ip and key not in {x.key for x in known}:
-            kind, _, name = key.partition(":")
+async def _before(before: dict[str, dict], known: list[Target], key: str, ip: str | None) -> dict:
+    """What was known of the machine, under its other name too: one known by
+    its report got a check of its address, or lost it."""
+    rows = [before[key]] if key in before else []
+    for other, row in before.items():
+        if ip and other not in {x.key for x in known}:
+            kind, _, name = other.partition(":")
             address = await get_state(f"{_FROM}{name}") if kind == "job" else name
             if address and await _resolve(address) == ip:
-                return row
-    return {}
+                rows.append(row)
+    whole = next((r for r in rows if "at" in r), {})        # the others hold only what is allowed
+    return {**whole, "allowed": sorted({p for r in rows for p in r.get("allowed", [])})}
 
 
 def _bad(row: dict) -> list[int]:
@@ -282,6 +293,12 @@ def port_words(ports: list[int]) -> str:
 def alert_text(name: str, ports: list[int]) -> str:
     return t("🟠 {name}: из интернета открыт порт {ports}.\nСервер должен быть закрыт снаружи. Если порт открыт не "
              "нарочно — закрой его на сервере или в роутере.").format(name=esc(name), ports=port_words(ports))
+
+
+def shut_text(name: str, ports: list[int], since: str | None) -> str:
+    at = parse_iso_utc(since)
+    was = t(" Был открыт {duration}.").format(duration=fmt_duration(int((utcnow() - at).total_seconds() // 60))) if at else ""
+    return t("✅ {name}: порт {ports} из интернета больше не открыт.").format(name=esc(name), ports=port_words(ports)) + was
 
 
 def allow_kb(key: str, ports: list[int]) -> InlineKeyboardMarkup:
@@ -309,12 +326,12 @@ def unpack(mask: str) -> list[int]:
 
 async def allow(tag: str, ports: list[int]) -> str | None:
     """The key whose ports are now open on purpose; None when the machine is gone."""
-    state = await _load()
-    key = next((k for k in state if _tag(k) == tag), None)
-    if key is None:
-        return None
-    state[key]["allowed"] = sorted({*state[key].get("allowed", []), *(p for p in ports if p in PORTS)})
-    await _save(state)
+    async with _turn:
+        state = await _load()
+        key = next((k for k in state if _tag(k) == tag), None)
+        if key is not None:
+            state[key]["allowed"] = sorted({*state[key].get("allowed", []), *(p for p in ports if p in PORTS)})
+            await _save(state)
     return key
 
 

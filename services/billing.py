@@ -393,16 +393,16 @@ async def tied_labels(s: Service) -> list[str]:
 
 # ── The scheduled run ────────────────────────────────────────────────────────
 
-async def _renewed(s: Service, now: date) -> bool:
+async def _renewed(s: Service, now: date, silent: bool) -> bool:
     """After the charge day every tied check answers — a verdict of the day
     after, not one from before the charge: the period is paid. The date
-    moves past today, one line says so."""
+    moves past today, one line says so (silent — its reminders are off)."""
     tied, after = await _tied(s), datetime.combine(s.due_date + timedelta(days=1), time(), local_tz())
     if s.due_date >= now or not tied or not all([await _answers(sid, after) for sid in tied.values()]):
         return False
     was = s.due_date
     s, moved = await _pay(s, now)
-    if not moved:
+    if not moved or silent:
         return True         # paid or removed in the chat this very moment: nothing left to say about that charge
     words = (t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
                "Следующее — {next}, {amount}.") if s.amount else
@@ -429,7 +429,7 @@ async def run(now: datetime | None = None):
     for sid in [s.id for s in await services()]:
         try:
             # Read here, not once for all: the reminders before this one took their time to send.
-            if (s := await get(sid)) is None or await _renewed(s, now.date()):
+            if (s := await get(sid)) is None or await _renewed(s, now.date(), key(s.name) in hushed):
                 continue
             if key(s.name) in hushed:
                 if s.due_date < now.date():     # nobody will press «✅ Оплачено»: the date moves by itself
