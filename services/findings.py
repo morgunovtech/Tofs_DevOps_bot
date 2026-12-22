@@ -9,16 +9,22 @@ that failed changes nothing: the snapshot carries the last known findings on
 «?links» — mended, the incident waits for a full round; «~deep7» — the pages
 are a sample, fewer of them repairs nothing."""
 
-from db.database import get_active_incidents, get_state, set_state
-from monitors import domain_checker, ssl_checker
+import json
+
+from db.database import get_active_incidents, get_all_sites, get_state, set_state
+from monitors import domain_checker, links_checker, ssl_checker
 from monitors.mail_checker import MAIL_CHECKS
-from monitors.reach import is_down
+from monitors.reach import countries_in, is_down
 from services import humanize, sitestatus, todo
 from utils.urls import ssl_applies
 
 LOOKS = ("seo", "links")
 PAGES = (1, 2, 4, 8, 16, 32)
 ALERTS_READ = "todo_alerts_read"
+
+
+def seo_marks(problems: list[dict]) -> list[str]:
+    return sorted({f"{p.get('code') or '?'}{_red(p.get('severity') == 'critical')}" for p in problems})
 
 
 def _red(critical: bool) -> str:
@@ -36,7 +42,7 @@ def _of_look(kind: str, status: dict, incident: dict | None) -> set[str]:
         return {f"{kind}.{x}" for x in look["marks"]}
     if incident is None:
         return set()
-    return {f"?{kind}" if "marks" in look and look.get("status") != "error" else _name(incident)}
+    return {f"?{kind}" if "marks" in look else _name(incident)}
 
 
 def _of_incident(i: dict, status: dict) -> set[str]:
@@ -85,8 +91,10 @@ async def about(incident_id: int) -> tuple[str, str] | None:
     inc = next((i for i in await get_active_incidents() if i["id"] == incident_id), None)
     if inc is None or inc["check_type"] in MAIL_CHECKS:
         return None
-    kind = inc["check_type"]
-    found = {k for k in of_site(inc["url"], await sitestatus.get(inc["site_id"]), [inc])
+    kind, status = inc["check_type"], await sitestatus.get(inc["site_id"])
+    if kind == "reach" and (named := [c for c, *_ in countries_in(inc["message"])]):
+        status["reach"] = {"down": named}       # a country silent just then was not in the message
+    found = {k for k in of_site(inc["url"], status, [inc])
              if k[0] not in "?~" and todo.group(k) in (kind, f"{kind}{incident_id}") and (kind != "seo" or k.endswith("!"))}
     return (f"site:{inc['site_id']}:{'+'.join(sorted(found))}", humanize.level_icon(inc["severity"])) if found else None
 
@@ -100,6 +108,13 @@ async def read_alerts():
     """Once, after the update to 4.0: what was announced before it is not news."""
     if await get_state(ALERTS_READ):
         return
+    for site in await get_all_sites():      # the snapshots of 3.x have no marks
+        status = await sitestatus.get(site["id"])
+        if "problems" in (seo := status.get("seo") or {}) and "marks" not in seo:
+            await sitestatus.patch(site["id"], "seo", marks=seo_marks(seo["problems"]))
+        broken = await get_state(f"links_broken:{site['id']}")
+        if broken and "marks" not in (status.get("links") or {}):
+            await sitestatus.patch(site["id"], "links", marks=links_checker.marks(json.loads(broken)))
     for i in await get_active_incidents():
         if i["alerted_at"]:
             await alerted(i["id"])

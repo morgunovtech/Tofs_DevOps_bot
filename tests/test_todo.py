@@ -10,11 +10,21 @@ from aiohttp.test_utils import TestClient, TestServer
 from conftest import FakeCall, buttons
 
 from db.database import get_state, set_state
-from handlers import about, blocks, heartbeats, menu, overview, todo
+from handlers import about, blocks, heartbeats, menu, overview, seo, todo
 from handlers import billing as bill_screens
-from monitors import reach
+from monitors import links_checker, reach
 from reports import scheduler
-from services import billing, deadlines, maintenance, notifier, register, secrets, settings, sitestatus
+from services import (
+    billing,
+    deadlines,
+    findings,
+    maintenance,
+    notifier,
+    register,
+    secrets,
+    settings,
+    sitestatus,
+)
 from services import heartbeats as jobs
 from services import todo as marks
 from utils.clock import utcnow
@@ -490,6 +500,8 @@ async def test_what_an_answer_does_not_hide(bot, db):
     assert await hides()
     await sitestatus.update(sid, "links", status="ok", broken=0, marks=[], items=[])
     assert await hides()                                    # mended; the incident waits for the full round
+    await sitestatus.update(sid, "links", status="error", broken=0, marks=[])
+    assert await hides()
     await sitestatus.update(sid, "seo", status="error", marks=[], problems=[])
     assert await hides()                                    # nothing known, nothing open
     await db.save_incident(sid, "seo", "x", "warning")
@@ -542,6 +554,42 @@ async def test_a_country_that_joined_between_the_alert_and_the_morning(bot, db):
     await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [0, 3]})
     await scheduler._morning_news()
     assert len(bot.sent) == 1
+
+
+async def test_an_alert_tells_only_the_countries_it_named(bot, db):
+    sid = await site(db)
+    await sitestatus.update(sid, "reach", seen={"kz": [0, 3]}, down=["kz", "ru"])         # ru was silent just then
+    await db.save_incident(sid, "reach", reach.message({"kz": (0, 3)}), "critical")
+    await scheduler._record_alert((await db.get_open_incident(sid, "reach"))["id"], True)
+    await scheduler._morning_news()
+    assert len(bot.sent) == 1
+
+
+async def test_what_3x_has_announced_is_not_news(bot, db):
+    sid = await site(db)
+    await set_state(f"links_broken:{sid}", json.dumps(["https://x.test/a"]))
+    await sitestatus.update(sid, "links", status="warning", broken=1, items=[])
+    await sitestatus.update(sid, "seo", status="critical", critical=1, improve=0, problems=[{"code": "noindex", "severity": "critical", "message": "x"}])
+    for kind, severity in (("links", "warning"), ("seo", "critical")):
+        await db.save_incident(sid, kind, "x", severity)
+        await db.mark_incident_alerted((await db.get_open_incident(sid, kind))["id"])
+    await findings.read_alerts()
+    await sitestatus.update(sid, "links", status="warning", broken=1, items=[], marks=links_checker.marks(["https://x.test/a"]))
+    await scheduler._morning_news()
+    assert bot.sent == []
+
+
+async def test_closed_on_purpose_leaves_the_key_at_once(bot, db):
+    sid = await site(db)
+    await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
+    await press("never", (await things())[0].tag)
+    noindex = {"code": "canonical_bad", "severity": "critical", "message": "x"}
+    await sitestatus.update(sid, "seo", status="critical", critical=1, improve=0, problems=[noindex], marks=["canonical_bad!"])
+    assert len(await things()) == 1
+    await seo.apply_choice(sid, True)
+    assert await things() == []
+    await seo.apply_choice(sid, False)
+    assert len(await things()) == 1
 
 
 async def test_a_button_of_a_thing_that_has_changed(bot, db):

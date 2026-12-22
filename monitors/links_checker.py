@@ -29,6 +29,7 @@ import json
 import logging
 import re
 import socket
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urldefrag, urljoin, urlparse
 
@@ -403,7 +404,7 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     await save_check(site_id, "links", r.status, details=details)
     await sitestatus.update(site_id, "links", status=r.status, broken=len(r.broken),
                             pending=len(r.pending), total=r.total_links,
-                            marks=sorted(hashlib.sha1(b.url.encode()).hexdigest()[:8] for b in r.broken),
+                            marks=marks(b.url for b in r.broken),
                             # the card lists them — no separate «🔗 Ссылки» screen to tap
                             items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]])
     if not manage:
@@ -420,6 +421,11 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         closed = await resolve_incident(site_id, "links")
         r.recovered, r.resolved_incident = closed is not None, closed
     return r
+
+
+def marks(urls: Iterable[str]) -> list[str]:
+    """A short name for each dead link (services.findings)."""
+    return sorted(hashlib.sha1(u.encode()).hexdigest()[:8] for u in urls)
 
 
 def _count(raw: str | None) -> int:

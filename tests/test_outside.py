@@ -266,6 +266,11 @@ async def test_open_on_purpose_outlives_the_row(bot, db, ports):
     sid = await db.activate_or_create_site(url)
     await outside.run()
     assert f"host:{IP}" in await outside.verdicts() and len(bot.sent) == 1
+    assert await db.deactivate_site(sid)                    # known by its report alone again
+    await outside.run()
+    assert [x.key for x in await outside.targets()] == ["job:nas"] and len(bot.sent) == 1
+    sid = await db.activate_or_create_site(url)
+    await outside.run()
     await settings.remove_heartbeat_job("nas")
     assert await db.deactivate_site(sid)
     await outside.run()

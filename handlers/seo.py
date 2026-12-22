@@ -18,7 +18,7 @@ from handlers.common import STALE_TAP, ack, render, site_by_cb, with_running_bar
 from monitors.base import SeoProblem
 from monitors.seo_checker import check_all_seo, incident_message
 from reports.scheduler import tell_search_reopened
-from services import bing, claude_fix, index_status, notifier, search_closed, seo_fixes, sitestatus
+from services import bing, claude_fix, findings, index_status, notifier, search_closed, seo_fixes, sitestatus
 from services import hosting as hosting_svc
 from services.actions import closed_on_purpose_button, seo_fix_keyboard
 from services.humanize import level_icon
@@ -445,7 +445,7 @@ async def apply_choice(site_id: int, on_purpose: bool) -> None:
     found = sorted([*seo["problems"], *(seo.get("hidden") or [])], key=lambda p: p.get("severity") != "critical")
     kept, hidden = search_closed.split(found) if on_purpose else (found, [])
     critical = sum(p.get("severity") == "critical" for p in kept)
-    fields = {"problems": kept, "hidden": hidden, "closed": await search_closed.since(site_id),
+    fields = {"problems": kept, "marks": findings.seo_marks(kept), "hidden": hidden, "closed": await search_closed.since(site_id),
               "critical": critical, "improve": len(kept) - critical}
     if seo.get("status") != "error" or seo.get("incomplete"):     # «the site did not open» stays as it was
         fields["status"] = ("critical" if critical else "warning" if kept

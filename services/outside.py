@@ -17,8 +17,9 @@ told apart: all are «не смог проверить», never ✅. Nor is anyt
 while the bot's own way out is closed (_can_see). A port found open stays
 open until a look says otherwise: no failed or old look clears it.
 
-The addresses are private: they live in bot_state («hb_from:<job>») and
-never reach a log, a screen or the copy sent to Telegram."""
+The address a machine's marks come from is private: it lives in bot_state
+(«hb_from:<job>») and never reaches a log, a screen or the copy sent to
+Telegram. The host of a check is the owner's own text, shown like any check."""
 
 import asyncio
 import contextlib
@@ -259,10 +260,12 @@ async def run():
 
 
 async def _moved(before: dict[str, dict], known: list[Target], ip: str | None) -> dict:
-    """The row of a machine known by its report until a check of its address was added."""
+    """The row of the same address under another name: a machine known by its
+    report got a check of its address, or lost it."""
     for key, row in before.items():
-        if ip and key.startswith("job:") and key not in {x.key for x in known}:
-            address = await get_state(f"{_FROM}{key.removeprefix('job:')}")
+        if ip and key not in {x.key for x in known}:
+            kind, _, name = key.partition(":")
+            address = await get_state(f"{_FROM}{name}") if kind == "job" else name
             if address and await _resolve(address) == ip:
                 return row
     return {}
