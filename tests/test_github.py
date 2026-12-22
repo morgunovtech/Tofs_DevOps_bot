@@ -124,6 +124,41 @@ async def test_weekly_watch_end_to_end(bot, db, monkeypatch):
         assert "Dependabot" not in "\n".join(github.summary_lines(await github.last_report()))
 
 
+async def test_what_could_not_be_read_is_not_mended(bot, db, monkeypatch):
+    red = [repo("bot", ci="FAILURE", prs=((7, OLD, "old-work"),)), repo("site")]
+    state = {"repos": red, "alerts": {"me/site": 2}}
+
+    async def waits():
+        report = await github.last_report()
+        assert "unread" not in report
+        return [kind for kind, _ in github.waiting(report)]
+    async with await _github(state) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        await integrations.set_value("github_token", "github_pat_" + "d" * 40)
+        await github.run_watch()
+        everything = ["red_ci", "vulns", "stale_prs"]
+        assert await waits() == everything
+        state["status"] = 502
+        await github.run_watch()                       # a silent Sunday: said, and nothing is forgotten
+        assert await waits() == everything and (await github.last_report())["error"]
+        state.update(status=200, repos=[None, repo("site")])
+        await github.refresh()                         # asked again; one repository was not read
+        assert await waits() == everything and "error" not in await github.last_report()
+        real = github._alerts
+
+        async def silent(session, owner):
+            return {}
+        monkeypatch.setattr(github, "_alerts", silent)
+        for ci in ("PENDING", None):                   # the fix is pushed, its checks still run
+            state["repos"] = [repo("bot", ci=ci), repo("site")]
+            await github.refresh()
+            assert await waits() == ["red_ci", "vulns"]
+        monkeypatch.setattr(github, "_alerts", real)
+        state.update(repos=TIDY, alerts={})
+        await github.refresh()
+        assert await waits() == []
+
+
 async def test_a_hole_in_the_answer_is_not_a_gone_repository(bot, db, monkeypatch):
     state = {"repos": [repo("bot"), repo("site")], "alerts": None}
     async with await _github(state) as server:
