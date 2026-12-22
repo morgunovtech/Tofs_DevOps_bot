@@ -2976,23 +2976,24 @@ async def send_morning_report(late: bool = False):
     # (health says so), not a broken report.
     try:
         if full:
-            await _morning_news(only_back=True)
+            await _morning_news(after_digest=True)
         await set_state("morning_sent_at", datetime.now(UTC).isoformat(timespec="seconds"))
     except sqlite3.OperationalError as e:
         health.db_write_failed(e)
 
 
 MORNING_THINGS = 8
+_IN_DIGEST = ("site:", "mail:", "report:", "stale:", "job:")      # what the full digest has a line for
 
 
 def _todo_button(icon: str, n: int) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=t("{icon} Разобрать дела ({n})").format(icon=icon, n=n), callback_data="todo:a")
 
 
-async def _morning_news(only_back: bool = False):
+async def _morning_news(after_digest: bool = False):
     """Only what is new in «📋 Дела» and has had no message of its own, and
     what the owner put off until today; nothing of the kind — nothing is
-    sent. only_back: the full digest has said the rest."""
+    sent. after_digest: less what the full digest has just said."""
     things, aside = await todo.waiting()
     back = await todo.tidy([x.key for x in (*things, *aside)])
     for s in await get_all_sites():     # its first audit is among the things now
@@ -3000,7 +3001,7 @@ async def _morning_news(only_back: bool = False):
     new = await todo.new(todo.seen(things))
     owed = {x.key for x in things if any(todo.concerns(b, x.key) for b in back)}
     await todo.remember((x.key, x.icon) for x in things if x.said and x.key not in owed)   # a message of its own has said it
-    news = [x for x in things if x.key in new and (x.key in owed or not (x.said or only_back))]
+    news = [x for x in things if x.key in new and (x.key in owed or not (x.said or after_digest and x.key.startswith(_IN_DIGEST)))]
     if not news:
         await todo.show(back)       # seen on a screen since
         return

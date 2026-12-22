@@ -240,12 +240,21 @@ async def test_what_was_put_off_is_said_in_the_morning(bot, db, monkeypatch, ful
         return False
     real = notifier.send
     monkeypatch.setattr(notifier, "send", refused)
-    await scheduler._morning_news(only_back=full)               # did not go: owed
+    await scheduler._morning_news(after_digest=full)               # did not go: owed
     monkeypatch.setattr(notifier, "send", real)
-    await scheduler._morning_news(only_back=full)
+    await scheduler._morning_news(after_digest=full)
     assert len(bot.sent) == 1 and "Новое к утру: 1" in bot.sent[0]["text"] and "Hetzner" in bot.sent[0]["text"]
-    await scheduler._morning_news(only_back=full)
+    await scheduler._morning_news(after_digest=full)
     assert len(bot.sent) == 1 and await marks.marks() == {}
+
+
+async def test_the_full_digest_leaves_nothing_unsaid(bot, db, monkeypatch):
+    monkeypatch.setattr(todo.github, "available", lambda: True)
+    await set_state("gh:last_report", json.dumps({"owner": "me", "vulns": {"me/bot": 1}}))
+    await reporting("nas", line("Диск"))
+    await scheduler._morning_news(after_digest=True)
+    [sent] = bot.sent
+    assert "Новое к утру: 1" in sent["text"] and "уязвимые пакеты" in sent["text"]       # the disk is a line of the digest
 
 
 async def test_no_answer_outlives_its_trouble_in_the_full_digest(bot, db, monkeypatch):

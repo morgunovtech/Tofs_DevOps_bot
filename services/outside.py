@@ -13,9 +13,12 @@ marked «Так и должно быть». A port counts as open only when it a
 twice. Everything «open» at once is a middlebox answering for the machine,
 and a machine that leaves through another server's address (a VPN) would
 be judged by that server's ports, so two machines behind one address are not
-told apart: all are «не смог проверить», never ✅. Nor is anything judged
+told apart: all are «не смог проверить», never ✅. A VPN the bot does not
+watch cannot be told from a home address: a verdict by the marks' address
+says that it is one. Nor is anything judged
 while the bot's own way out is closed (_can_see). A port found open stays
-open until a look says otherwise: no failed or old look clears it.
+open until a look says otherwise: no failed or old look clears it, nor
+does the silence of a machine that may be off (_awake).
 
 The address a machine's marks come from is private: it lives in bot_state
 («hb_from:<job>») and never reaches a log, a screen or the copy sent to
@@ -31,13 +34,13 @@ import logging
 import socket
 from collections import Counter
 from collections.abc import Iterable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from db.database import get_all_sites, get_state, set_state
-from services import heartbeats, notifier, servers, settings
+from services import heartbeats, notifier, servers, settings, sitestatus
 from services.notifier import Priority
 from utils.clock import stamp, utcnow
 from utils.i18n import fmt_duration, t
@@ -169,13 +172,14 @@ async def _resolve(address: str) -> str | None:
     return ips[0] if ips else None
 
 
-async def _is_open(ip: str, port: int) -> bool:
+async def _is_open(ip: str, port: int) -> bool | None:
+    """False — refused; None — silence: a firewall, or a machine that is off."""
     try:
         _, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), _TIMEOUT)
     except (OSError, TimeoutError) as e:
         if getattr(e, "errno", None) in _OWN_TROUBLE:
             raise CannotSee from e
-        return False
+        return False if isinstance(e, ConnectionRefusedError) else None
     writer.close()
     with contextlib.suppress(OSError, TimeoutError):
         await asyncio.wait_for(writer.wait_closed(), 1)
@@ -191,14 +195,24 @@ async def _can_see() -> bool:
         return False
 
 
-async def _open_ports(ip: str, ports: Iterable[int]) -> list[int]:
+async def _knock(ip: str, ports: Iterable[int]) -> dict[int, bool | None]:
     ports = list(ports)
-    answers = await asyncio.gather(*(_is_open(ip, p) for p in ports))
-    return [p for p, answered in zip(ports, answers, strict=True) if answered]
+    return dict(zip(ports, await asyncio.gather(*(_is_open(ip, p) for p in ports)), strict=True))
+
+
+async def _awake(x: Target, since: datetime | None) -> bool:
+    """The machine was there lately, so its silence is a closed port: a check
+    of its host passes, or a mark has come since the last look."""
+    if x.key.startswith("job:"):
+        at = parse_iso_utc((await get_state(f"{_FROM}{x.key.removeprefix('job:')}") or "").partition(" ")[2])
+        return bool(at and since and at > since)
+    return any([((await sitestatus.get(s["id"])).get("avail") or {}).get("status") == "ok" for s in await get_all_sites()
+                if is_server_check(s["url"]) and host_of(s["url"]) == x.address])
 
 
 async def _probe(ip: str | None, others: set[str]) -> dict:
-    """{"open": […]} or {"why": kind} for one address."""
+    """{"open": […]} — and "silent", the ports that gave no answer at all —
+    or {"why": kind} for one address."""
     if ip is None:
         return {"why": "dns"}
     address = ipaddress.ip_address(ip)
@@ -208,11 +222,14 @@ async def _probe(ip: str | None, others: set[str]) -> dict:
         return {"why": "ipv6"}
     if ip in others:
         return {"why": "shared"}
-    found = await _open_ports(ip, PORTS)
-    if found:
+    said = await _knock(ip, PORTS)
+    if found := [p for p, answer in said.items() if answer]:
         await asyncio.sleep(_AGAIN)
-        found = await _open_ports(ip, found)
-    return {"why": "all"} if len(found) >= _ALL else {"open": found}
+        said |= await _knock(ip, found)
+    found, silent = [p for p, answer in said.items() if answer], [p for p, answer in said.items() if answer is None]
+    if len(found) >= _ALL:
+        return {"why": "all"}
+    return {"open": found, "silent": silent} if silent else {"open": found}
 
 
 async def run():
@@ -241,6 +258,9 @@ async def run():
                     return
                 found = {"why": "net"}      # no way to this one alone
         old = await _before(before, known, x.key, ips[x.key])
+        lost = [p for p in old.get("open", []) if p in found.pop("silent", [])]
+        if lost and not await _awake(x, parse_iso_utc(old.get("at"))):
+            found["open"] = sorted({*found["open"], *lost})
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:
@@ -343,10 +363,10 @@ async def allow(tag: str, ports: list[int]) -> str | None:
 
 
 async def verdicts() -> dict[str, Verdict]:
-    return {key: _verdict(row) for key, row in (await _load()).items()}
+    return {key: _verdict(row, by_mark=key.startswith("job:")) for key, row in (await _load()).items()}
 
 
-def _verdict(row: dict) -> Verdict:
+def _verdict(row: dict, by_mark: bool = False) -> Verdict:
     at, why = parse_iso_utc(row.get("at")), row.get("why")
     old = at is None or utcnow() - at > STALE
     if bad := _bad(row):
@@ -363,7 +383,7 @@ def _verdict(row: dict) -> Verdict:
     if meant or row.get("watched"):
         return Verdict("✅", t("открыто только нужное: {ports}").format(
             ports=", ".join(map(str, sorted({*meant, *row.get("watched", [])})))))
-    return Verdict("✅", t("закрыто, как и должно быть"))
+    return Verdict("✅", t("закрыто — смотрел адрес, с которого приходят отчёты") if by_mark else t("закрыто, как и должно быть"))
 
 
 def unknown() -> Verdict:

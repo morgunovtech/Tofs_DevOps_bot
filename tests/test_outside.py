@@ -11,7 +11,7 @@ from conftest import FakeCall, buttons
 
 from db.database import get_state, set_state, shareable_copy
 from handlers import blocks, overview, todo
-from services import heartbeats, outside, settings
+from services import heartbeats, outside, settings, sitestatus
 from utils.clock import utcnow
 
 IP, VPS = "8.8.4.4", "8.8.8.8"          # any public addresses: nothing is ever connected to
@@ -19,10 +19,12 @@ IP, VPS = "8.8.4.4", "8.8.8.8"          # any public addresses: nothing is ever 
 
 @pytest.fixture
 def ports(monkeypatch):
-    """{ip: open ports} instead of the network."""
+    """{ip: open ports} instead of the network; "off" — the addresses that are silent."""
     found: dict = {}
 
     async def is_open(ip, port):
+        if ip in found.get("off", ()):
+            return None
         return port in found.get(ip, ()) or (ip, port) in outside._CONTROL[:found.get("control", 1)]
     monkeypatch.setattr(outside, "_is_open", is_open)
     monkeypatch.setattr(outside, "_AGAIN", 0)
@@ -70,7 +72,7 @@ async def test_an_open_port_is_said_once_and_waits_in_the_list(bot, db, ports):
     assert len(bot.sent) == 2 and "22 (SSH)" in bot.sent[-1]["text"] and "445" not in bot.sent[-1]["text"]
     ports[IP] = set()
     await outside.run()
-    assert (await todo._now())[0] == [] and (await outside.verdicts())["job:nas"].words == "закрыто, как и должно быть"
+    assert (await todo._now())[0] == [] and (await outside.verdicts())["job:nas"].words.startswith("закрыто — смотрел адрес")
     assert bot.sent[-1]["text"].startswith("✅ NAS: порт 22 (SSH), 445 (SMB) из интернета больше не открыт. Был открыт")
     ports[IP] = {445}
     await outside.run()
@@ -194,7 +196,27 @@ async def test_the_bots_own_trouble_is_not_a_closed_port(monkeypatch, error, own
         with pytest.raises(outside.CannotSee):
             await outside._is_open(IP, 22)
     else:
-        assert await outside._is_open(IP, 22) is False
+        assert await outside._is_open(IP, 22) is (False if error else None)       # refused; silent
+
+
+async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db, ports):
+    await machine()
+    sid = await db.activate_or_create_site(f"tcp://{VPS}:443")
+    ports |= {IP: {445}, VPS: {22}}
+    await outside.run()
+    assert len(bot.sent) == 2
+
+    async def bad():
+        v = await outside.verdicts()
+        return v["job:nas"].bad, v[f"host:{VPS}"].bad
+    ports["off"] = {IP, VPS}
+    await set_state("hb_from:nas", f"{IP} {(utcnow() - timedelta(hours=9)).isoformat()}")
+    await outside.run()
+    assert await bad() == ([445], [22]) and len(bot.sent) == 2
+    await set_state("hb_from:nas", f"{IP} {(utcnow() + timedelta(minutes=1)).isoformat()}")     # it is there: a firewall now
+    await sitestatus.update(sid, "avail", status="ok", ms=5, error=None)
+    await outside.run()
+    assert await bad() == ([], []) and len(bot.sent) == 4
 
 
 async def test_two_machines_behind_one_address_are_not_told_apart(bot, db, ports):

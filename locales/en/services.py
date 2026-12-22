@@ -828,6 +828,7 @@ STRINGS: dict[str, str] = {
     "🔗 Запуск на GitHub": "🔗 The run on GitHub",
     "🔗 PR #{n}": "🔗 PR #{n}",
     # ── services/outside.py ───────────────────────────────────────────────────────
+    "закрыто — смотрел адрес, с которого приходят отчёты": "closed — I looked at the address the reports come from",
     "закрыто, как и должно быть": "closed, as it should be",
     "🟠 {name}: из интернета открыт порт {ports}.\nСервер должен быть закрыт снаружи. Если порт открыт не нарочно — закрой его на сервере или в роутере.":
         "🟠 {name}: port {ports} is open from the internet.\nA server should be closed from outside. If it is not open on purpose, close it on the server or in the router.",
