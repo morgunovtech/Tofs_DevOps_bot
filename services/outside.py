@@ -118,8 +118,15 @@ async def note_address(job: str, raw: str | None):
     except ValueError:
         return
     ip = getattr(ip, "ipv4_mapped", None) or ip
-    if ip.is_global and await get_state(f"{_FROM}{job}") != str(ip):
-        await set_state(f"{_FROM}{job}", str(ip))
+    if ip.is_global:
+        await set_state(f"{_FROM}{job}", f"{ip} {utcnow().isoformat(timespec='seconds')}")
+
+
+async def _address(job: str) -> str | None:
+    """Only a fresh one: a home address changes hands once the machine is off."""
+    ip, _, at = (await get_state(f"{_FROM}{job}") or "").partition(" ")
+    seen = parse_iso_utc(at)
+    return ip if seen and utcnow() - seen <= STALE else None
 
 
 async def _load() -> dict[str, dict]:
@@ -146,7 +153,7 @@ async def targets() -> list[Target]:
         status = await heartbeats.job_status(job) or {}
         if status.get("server") and status.get("host") not in hosts:
             title = servers.plain_title(status.get("title") or job).split(" · ")[0]
-            out.append(Target(job_key(job), title, await get_state(f"{_FROM}{job}"), frozenset()))
+            out.append(Target(job_key(job), title, await _address(job), frozenset()))
     return out
 
 
@@ -275,7 +282,7 @@ async def _before(before: dict[str, dict], known: list[Target], key: str, ip: st
     for other, row in before.items():
         if ip and other not in {x.key for x in known}:
             kind, _, name = other.partition(":")
-            address = await get_state(f"{_FROM}{name}") if kind == "job" else name
+            address = await _address(name) if kind == "job" else name
             if address and await _resolve(address) == ip:
                 rows.append(row)
     whole = next((r for r in rows if "at" in r), {})        # the others hold only what is allowed

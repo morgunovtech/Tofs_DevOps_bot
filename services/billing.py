@@ -432,7 +432,9 @@ async def run(now: datetime | None = None):
             if (s := await get(sid)) is None or await _renewed(s, now.date(), key(s.name) in hushed):
                 continue
             if key(s.name) in hushed:
-                if s.due_date < now.date():     # nobody will press «✅ Оплачено»: the date moves by itself
+                # Nobody will press «✅ Оплачено»: the date moves by itself — unless its server
+                # does not answer: then the charge is the cause to name (unpaid_line).
+                if s.due_date < now.date() and not await _tied(s):
                     await _pay(s, now.date())
                 continue
             step = step_to_say((s.due_date - now.date()).days, s.said, STEPS)

@@ -65,7 +65,12 @@ async def read_json(request: web.Request) -> tuple[object, web.Response | None]:
 def _caller(request: web.Request) -> str | None:
     """The address a request came from. Railway's edge names it in X-Real-IP
     and overwrites what the client sent; anywhere else a header is only the
-    client's word."""
+    client's word. None behind another proxy (Cloudflare, the owner's nginx):
+    the address would be the proxy's, somebody else's machine."""
+    proxied = ("CF-Ray", "CF-Connecting-IP") if config.on_railway else (
+        "CF-Ray", "CF-Connecting-IP", "Via", "Forwarded", "X-Forwarded-For", "X-Real-IP")
+    if any(h in request.headers for h in proxied):
+        return None
     return (request.headers.get("X-Real-IP") if config.on_railway else None) or request.remote
 
 

@@ -5,25 +5,43 @@ in it. A thing opens as a card: what it is, the way to its own screen and
 three answers — «Сделал», «Напомнить позже», «Не надо» (services.todo)."""
 
 import hashlib
+import json
 import re
 from datetime import UTC, date, datetime, time, timedelta
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
+from config import config
 from db.database import get_state, set_state
 from handlers.blocks import machines_page
 from handlers.common import STALE_TAP, ack, cb_int, render, show
 from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
 from monitors.mail_checker import MAIL_CHECKS
 from reports.scheduler import ACK_UNTIL_UP
-from services import billing, deadlines, findings, heartbeats, outside, register, sitestatus, todo
+from services import (
+    billing,
+    bing,
+    deadlines,
+    findings,
+    gsc,
+    heartbeats,
+    humanize,
+    index_status,
+    integrations,
+    outside,
+    register,
+    search_closed,
+    sitestatus,
+    todo,
+    yandex_webmaster,
+)
 from services import servers as servers_mod
 from services.todo import Thing
 from utils.clock import local_tz, stamp, utcnow
 from utils.i18n import t
 from utils.text import day_words, esc
-from utils.urls import is_web_page, site_label
+from utils.urls import host_of, is_web_page, short_host, site_label
 
 router = Router(name="todo")
 
@@ -138,7 +156,78 @@ async def _end_things(v: View) -> list[Thing]:
                   d.todo, d.url, said=True)
             for d in await deadlines.known() if d.days(now) <= deadlines.SOON and d.marked_by not in touch]
     if state and (why := register.fail_words(state)):
-        out.append(Thing("own:payments", "⚠️", "ends", t("Файл оплат"), why[0], "bill:reg", why[1]))
+        out.append(Thing("own:payments", "⚠️", "ends", t("Файл оплат"), why[0], "bill:reg",
+                         t("открой «🔍 Подробно»: там написано, что исправить, и есть нужные кнопки")))
+    return out
+
+
+BING_SAYS = {"unverified": "не подтверждён в Bing Webmaster", "index_told": "Bing не держит сайт в индексе",
+             "issues": "Bing видит ошибки обхода", "bad_feeds": "Bing не может прочитать sitemap"}
+
+
+async def _state(key: str) -> dict:
+    try:
+        data = json.loads(await get_state(key) or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def _said_things(v: View) -> list[Thing]:
+    """What had one message of its own and is not mended yet: a service that
+    refuses the key, a container, what the search engines say."""
+    out = []
+
+    def add(key: str, title: str, words: str, callback: str | None, icon: str = "🟠", section: str = "bots", do: str = ""):
+        out.append(Thing(f"own:{key}", icon, section, title, words, callback, do, said=True))
+    for name, (title, _, setup) in integrations.HEALTH.items():
+        h = await integrations.health(name)
+        if h.get("told") and integrations.is_broken(h):
+            add(f"conn:{name}", t(title), t(h["reason"]) if h.get("reason") else t("не работает"), setup,
+                do="" if setup else t("подожди: сервис чужой, ключа у него нет — скажу, когда заработает"))
+    if await get_state("docker_api_down"):
+        add("docker", t("Docker на сервере бота"), t("не отвечает — контейнеры не перезапускаю"), None,
+            do=t("перезапусти контейнер бота: docker compose up -d"))
+    for name in config.autorestart_containers:
+        if await get_state(f"container_missing:{name}"):
+            add(f"container:{name}", name, t("не найден в Docker"), None, do=t("проверь имя контейнера: docker ps -a"))
+        elif await get_state(f"container_gave_up:{name}") or await get_state(f"container_alerted:{name}"):
+            add(f"container:{name}", name, t("контейнер не работает, перезапуск не помог"), None, "🔴",
+                do=t("посмотри лог контейнера: docker logs {name}").format(name=name))
+    out += await _search_things(v)
+    return out
+
+
+def _short(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()[:8]
+
+
+async def _search_things(v: View) -> list[Thing]:
+    """What Google, Bing and Yandex say of the sites; one that is not connected any more says nothing."""
+    out, hosts = [], set()
+    for site in v.sites:
+        sid, host, found = site["id"], host_of(site["url"]), []
+        closed = await search_closed.since(sid)
+        if gsc.available():
+            if (await _state(f"gsc_idx:{sid}")).get("told") and not closed:
+                found.append(("google", "🔴", t("Google не показывает сайт в поиске")))
+            if await get_state(f"gsc_canon:{sid}"):
+                found.append(("canon", "🟠", t("Google считает главной копией другой адрес")))
+            if rich := (await _state(f"gsc_rich:{sid}")).get("told"):
+                found.append((f"rich:{_short(''.join(map(str, rich)))}", "🟠", t("Google нашёл замечания к разметке")))
+        if host not in hosts:
+            hosts.add(host)
+            said = await _state(f"bing:{host}") if bing.available() else {}
+            found += [(f"bing:{kind}", "🟠", t(words)) for kind, words in BING_SAYS.items()
+                      if said.get(kind) and not (closed and kind == "index_told")]
+            if yandex_webmaster.available():
+                if await get_state(f"yx_unverified:{short_host(site['url'])}"):
+                    found.append(("yandex", "🟠", t("не подтверждён в Яндекс.Вебмастере")))
+                if not closed and (codes := await get_state(f"yx_problems:{short_host(site['url'])}")):
+                    level = index_status.yandex_problem_level(dict.fromkeys(codes.split(",")))
+                    found.append((f"yx:{_short(codes)}", humanize.level_icon(level), t("Яндекс видит проблемы на сайте")))
+        out += [Thing(f"own:search:{sid}:{kind}", icon, "sites", site_label(site["url"]), words, f"seo_site:{sid}", said=True)
+                for kind, icon, words in found]
     return out
 
 
@@ -158,7 +247,7 @@ def _outside_things(v: View) -> list[Thing]:
 
 async def collect(v: View) -> list[Thing]:
     """Everything that is not in order, the worst first — hidden things included."""
-    out = [*await _site_things(v), *await _job_things(v), *await _own_things(v), *_outside_things(v), *await _end_things(v)]
+    out = [*await _site_things(v), *await _job_things(v), *await _own_things(v), *await _said_things(v), *_outside_things(v), *await _end_things(v)]
     return sorted(out, key=lambda x: servers_mod.RANK.get(x.icon, 9))
 
 

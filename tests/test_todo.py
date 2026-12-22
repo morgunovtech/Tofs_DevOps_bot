@@ -1,6 +1,7 @@
 """📋 «Дела»: what waits for the owner, the three answers, what comes back
 and when, and the reminders of a payment switched off and on again."""
 
+import dataclasses
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -675,7 +676,7 @@ async def test_what_did_not_fit_the_morning_waits_for_the_next(bot, db, monkeypa
     monkeypatch.setattr(scheduler, "MORNING_THINGS", 1)
     for n in range(2):
         sid = await db.activate_or_create_site(f"https://s{n}.test")
-        await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
+        await sitestatus.update(sid, "avail", status="ok", ms=100, error=None)
         await sitestatus.update(sid, "links", status="warning", broken=1, marks=["ab"], items=[])
     for _ in range(3):
         await scheduler._morning_news()
@@ -684,3 +685,34 @@ async def test_what_did_not_fit_the_morning_waits_for_the_next(bot, db, monkeypa
 
 def test_a_long_week_is_cut_by_lines():
     assert scheduler._fit(["a" * 10] * 5, 25) == ["a" * 10, "a" * 10, "… и ещё 3"]
+
+
+async def test_what_was_said_once_waits_in_the_list(bot, db, monkeypatch):
+    """A refused key, a dead container, a search engine: «Всё в порядке» is not true while they last."""
+    monkeypatch.setattr(todo.gsc, "available", lambda: True)
+    monkeypatch.setattr(todo, "config", dataclasses.replace(todo.config, autorestart_containers=("web",)))
+    sid = await site(db, status="ok")
+    await set_state(f"gsc_idx:{sid}", json.dumps({"verdict": "FAIL", "told": True}))
+    await set_state("container_gave_up:web", "1")
+    await set_state("int_health:github", json.dumps({"fail_since": "2026-01-01T00:00:00+00:00", "refused": True, "told": True}))
+    found = await things()
+    assert sorted(x.key for x in found) == ["own:conn:github", "own:container:web", f"own:search:{sid}:google"]
+    await scheduler._morning_news()
+    assert bot.sent == []                   # each has had its own message
+    await set_state("container_gave_up:web", None)
+    assert len(await things()) == 2
+
+
+async def test_the_evening_respects_never(bot, db, monkeypatch):
+    async def snapshot(*_, **__):
+        return "🌙"
+    monkeypatch.setattr(scheduler, "_status_snapshot", snapshot)
+    monkeypatch.setattr(scheduler.settings, "evening_hour", lambda: 20)
+    sid = await site(db, status="error", error="x")
+    await db.save_incident(sid, "availability", "x", "critical")
+    await scheduler.send_evening_report()
+    assert len(bot.sent) == 1
+    for x in await things():
+        await press("never", x.tag)
+    await scheduler.send_evening_report()
+    assert len(bot.sent) == 1

@@ -115,3 +115,19 @@ async def test_card_picture_is_served_on_a_signed_address(bot, db, cfg, tmp_path
         assert r.status == 200 and r.content_type == "image/png" and await r.read() == b"\x89PNG fake"
         assert (await c.get(f"/shot/{'0' * 16}/{sid}")).status == 404
         assert (await c.get(f"/shot/{good}/{sid + 1}")).status == 404
+
+
+async def test_the_address_of_a_proxy_is_nobodys(db, monkeypatch):
+    """Behind Cloudflare the caller is Cloudflare: not a machine to look at."""
+    seen = []
+
+    async def note(job, address):
+        seen.append(address)
+    monkeypatch.setattr("web.webhook.outside.note_address", note)
+    await settings.add_heartbeat_job("nas", 60)
+    async with TestClient(TestServer(create_app())) as client:
+        url = f"/api/heartbeat/{secrets.heartbeat_token('nas')}/nas"
+        body = {"title": "NAS", "kind": "server", "items": [{"name": "x", "level": "ok", "text": "ok"}]}
+        await client.post(url, json=body)
+        await client.post(url, json=body, headers={"CF-Ray": "1"})
+    assert seen == ["127.0.0.1", None]

@@ -50,7 +50,9 @@ async def test_only_a_public_address_is_remembered(db, junk):
     await outside.note_address("nas", junk)
     assert await get_state("hb_from:nas") is None
     await outside.note_address("nas", f"::ffff:{IP}")
-    assert await get_state("hb_from:nas") == IP
+    assert await outside._address("nas") == IP
+    await set_state("hb_from:nas", f"{IP} {(utcnow() - timedelta(days=2)).isoformat()}")
+    assert await outside._address("nas") is None            # the provider may have given it to somebody else
 
 
 async def test_an_open_port_is_said_once_and_waits_in_the_list(bot, db, ports):

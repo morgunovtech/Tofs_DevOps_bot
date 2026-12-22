@@ -161,6 +161,9 @@ async def test_a_dark_server_or_none_tied_keeps_the_date(bot, db):
     await _down(ids[1:])
     await billing.run(_at(due + timedelta(days=2)))
     assert (await billing.get(s.id)).due == "2027-01-06"           # one port is down: not renewed
+    await billing.set_quiet(s.name, True)                          # reminders off: the cause is still to be named
+    await billing.run(_at(due + timedelta(days=2)))
+    assert (await billing.get(s.id)).due == "2027-01-06"
     bare = await billing.add("VPS без проверок", "$5", due, due.day, 1, None)
     await billing.run(_at(due + timedelta(days=2)))
     assert (await billing.get(bare.id)).due == "2027-01-06"        # nothing to tell by

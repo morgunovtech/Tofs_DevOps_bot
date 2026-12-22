@@ -409,6 +409,7 @@ async def _note_cannot_check(url: str, site_id: int, reason: str | None):
             label=esc(site_label(url)), why=esc(reason or t("неизвестная причина"))), Priority.NORMAL, site_id=site_id)
     if sent:
         _cannot_check_noted.add(site_id)
+        await todo.remember([(f"site:{site_id}:blind", "⚠️")])
 
 
 # ── Alert delivery: at least once ────────────────────────────────────────────
@@ -3017,7 +3018,10 @@ async def send_evening_report():
     news = [i for i in await get_active_incidents()
             if i["severity"] == "critical" or since is None
             or (parse_sqlite_utc(i["created_at"]) or since) >= since.replace(microsecond=0)]
-    if not news:
+    things, aside = await todo.waiting()
+    open_ = {x.key.split(":")[1] for x in things if x.key.startswith("site:")}
+    put_off = {x.key.split(":")[1] for x in aside if x.key.startswith("site:")} - open_
+    if all(str(i["site_id"]) in put_off for i in news):         # «молчу, пока не станет хуже»
         return
     parts = chunks(await _status_snapshot("evening", extras=False))
     for part in parts[:-1]:
