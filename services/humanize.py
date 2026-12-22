@@ -24,6 +24,8 @@ from utils.i18n import fmt_duration, language, plural, t
 # operation carry no icon at all: they live in captions and digests.
 
 LEVEL_ICONS = {"critical": "🔴", "warning": "🟠"}
+# The worst first.
+RANK = {"🔴": 0, "🟠": 1, "⚠️": 2, "🔧": 3, "⏳": 4, "✅": 5}
 UNCHECKED = "⚠️"
 
 

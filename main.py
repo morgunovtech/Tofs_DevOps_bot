@@ -59,7 +59,6 @@ from aiogram.client.session.aiohttp import AiohttpSession  # noqa: E402
 from aiogram.client.telegram import TelegramAPIServer  # noqa: E402
 from aiogram.enums import ParseMode  # noqa: E402
 from aiogram.exceptions import TelegramUnauthorizedError  # noqa: E402
-from aiogram.types import MenuButtonDefault  # noqa: E402
 from aiogram.utils.token import TokenValidationError, validate_token  # noqa: E402
 
 from config import config  # noqa: E402
@@ -72,6 +71,7 @@ from db.database import (  # noqa: E402
 )
 from db.migrations import StartRefused  # noqa: E402
 from handlers import behavior, router  # noqa: E402
+from handlers.commands import publish_commands, take_old_keyboard_away  # noqa: E402
 from handlers.common import MAX_SITES, LeanMemoryStorage  # noqa: E402
 from handlers.sites import parse_site_input  # noqa: E402
 from monitors import parse_worker  # noqa: E402
@@ -84,6 +84,7 @@ from reports.scheduler import (  # noqa: E402
     setup_scheduler,
 )
 from services import (  # noqa: E402
+    findings,
     health,
     integrations,
     maintenance,
@@ -172,14 +173,13 @@ async def on_startup(bot: Bot):
     runtime.set_bot_username(username)
     logger.info("Bot started: @%s — TofsDevOps %s (commit %s) on duty 🐕",  # log-ok: the bot's own @username
                 username, config.app_version, config.app_commit or "unknown")
-    # No ☰ menu: its doors are the buttons under the input field. The
-    # commands are not registered with Telegram either — typed /menu, /help,
-    # /mute and /unmute still work, and the help («❓ Значки») names them.
-    await _step("delete_my_commands", bot.delete_my_commands())
-    await _step("set_chat_menu_button", bot.set_chat_menu_button(menu_button=MenuButtonDefault()))
+    await _step("alerts already said", findings.read_alerts())
+    # ☰ holds two doors, for the owner alone; typed /mute and /unmute still work.
+    await _step("commands", publish_commands(bot))
+    await _step("old keyboard", take_old_keyboard_away(bot))
     # No «I'm up» ping — silence is the default. A start speaks only when
-    # something changed («I got updated») or when the bot was gone long
-    # enough that its silence meant nothing («Меня не было …»).
+    # the bot was gone long enough that its silence meant nothing («Меня не
+    # было …»); what version runs is a line in «⚙️ Настройки».
     if runtime.db_on_persistent_disk() is False:
         logger.warning("The database is not on a persistent disk — it is wiped on every deploy")
         await _step("volume warning", notifier.send(t(runtime.NO_VOLUME)))

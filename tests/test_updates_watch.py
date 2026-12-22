@@ -68,11 +68,10 @@ async def test_a_new_build_without_new_versions_is_not_a_message(bot, cfg, caplo
     snap["packages"]["yarl"] = "0.0.1"
     await set_state("deps:snapshot", json.dumps(snap))
     await updates.report_startup_changes()
-    text = bot.sent[-1]["text"]
-    assert text.startswith("🔄 Бот обновился:") and "вспомогательный пакет: yarl" in text and "сборка" not in text
+    assert bot.sent == [] and "yarl 0.0.1 → " in caplog.records[-1].getMessage()
 
 
-async def test_a_direct_package_is_named_and_an_old_snapshot_still_reads(bot, cfg):
+async def test_a_direct_package_is_named_and_an_old_snapshot_still_reads(bot, cfg, caplog):
     """A snapshot written before this change holds 8 packages under their
     PyPI names; «APScheduler» there is «apscheduler» now."""
     cfg(app_commit="313e13b0c0de", dependency_watch=True)
@@ -80,10 +79,10 @@ async def test_a_direct_package_is_named_and_an_old_snapshot_still_reads(bot, cf
     snap = json.loads(await get_state("deps:snapshot"))
     snap["packages"] = {"aiohttp": "3.10.11", "APScheduler": "0.1", "aiosqlite": snap["packages"]["aiosqlite"]}
     await set_state("deps:snapshot", json.dumps(snap))
+    caplog.set_level(logging.INFO, logger="services.updates")
     assert await updates.report_startup_changes() is True
-    text = bot.sent[-1]["text"]
-    assert "  • aiohttp 3.10.11 → " in text and "  • apscheduler 0.1 → " in text and "aiosqlite" not in text
-    assert text.index("aiohttp") < text.index("apscheduler")   # in the order of PACKAGES, not of the snapshot
+    text = caplog.records[-1].getMessage()
+    assert "aiohttp 3.10.11 → " in text and "apscheduler 0.1 → " in text and "aiosqlite" not in text and bot.sent == []
 
 
 def test_a_group_pr_is_read_by_its_text():

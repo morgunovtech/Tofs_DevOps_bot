@@ -24,10 +24,12 @@ have gone a full round without one.
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import re
 import socket
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urldefrag, urljoin, urlparse
 
@@ -37,7 +39,7 @@ from bs4 import BeautifulSoup
 from db.database import get_or_create_site, get_state, resolve_incident, save_check, save_incident, set_state
 from monitors import parse_worker
 from monitors.base import LinkCheck, LinksResult, decode_body, gather_checks, read_capped
-from services import sitestatus
+from services import sitestatus, todo
 from utils.net import CrawlResolver, owner_connector, refused_private
 from utils.text import parse_iso_utc
 from utils.urls import USER_AGENT, host_of, same_site
@@ -322,7 +324,8 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         if not fetched:
             r.status, r.error, r.transient = "error", "Could not fetch page", True
             await save_check(site_id, "links", "error", details=r.error)
-            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0)
+            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0,
+                                    **await sitestatus.known_marks(site_id, "links"))
             return r
         html, final_url = fetched
         # In the parse child, not the event loop: a 2 MB page is a second
@@ -333,7 +336,8 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
             logger.warning("links: could not parse %s: %s", url, e)
             r.status, r.error, r.transient = "error", "Could not parse page", True
             await save_check(site_id, "links", "error", details=r.error)
-            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0)
+            await sitestatus.update(site_id, "links", status="error", broken=0, pending=0,
+                                    **await sitestatus.known_marks(site_id, "links"))
             return r
         # The links of /llms.txt are crawled the same way: an AI assistant
         # that reads it first meets the same dead end a visitor would.
@@ -398,10 +402,13 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     details = r.error or (f"All {r.checked} of {r.total_links} links OK"
                           + (f" ({len(r.pending)} failed once, rechecking)" if r.pending else ""))
     await save_check(site_id, "links", r.status, details=details)
+    old = (await sitestatus.known_marks(site_id, "links")).get("marks", [])
     await sitestatus.update(site_id, "links", status=r.status, broken=len(r.broken),
                             pending=len(r.pending), total=r.total_links,
+                            marks=marks(b.url for b in r.broken),
                             # the card lists them — no separate «🔗 Ссылки» screen to tap
                             items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]])
+    await todo.mended(site_id, "links", old, marks(b.url for b in r.broken))
     if not manage:
         # Read-only, with one exception (as for search): a clean check — no
         # dead link, nothing waiting for a recheck — closes the open links
@@ -416,6 +423,11 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         closed = await resolve_incident(site_id, "links")
         r.recovered, r.resolved_incident = closed is not None, closed
     return r
+
+
+def marks(urls: Iterable[str]) -> list[str]:
+    """A short name for each dead link (services.findings)."""
+    return sorted(hashlib.sha1(u.encode()).hexdigest()[:8] for u in urls)
 
 
 def _count(raw: str | None) -> int:

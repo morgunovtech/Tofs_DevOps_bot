@@ -1,13 +1,15 @@
-"""The bottom buttons (no ☰ menu) and «📖 Что я умею»: what the bot does
+"""«📖 Как я работаю», Telegram's ☰ menu, the row of buttons that is gone,
 and what each connection gives — and who needs it."""
 
 import pathlib
 
+from aiogram.types import ReplyKeyboardRemove
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
 import handlers
-from handlers import about, bottom
-from services import integrations
+from db.database import set_state
+from handlers import about, bottom, commands
+from services import integrations, runtime
 
 
 def test_bottom_buttons_win_over_any_pending_input():
@@ -16,30 +18,65 @@ def test_bottom_buttons_win_over_any_pending_input():
     assert handlers.admin.sub_routers[0] is bottom.router
 
 
-async def test_bottom_buttons(bot, db):
+async def test_the_old_row_answers_and_goes_away(bot, db):
+    """A phone may still show the row of 3.x: a tap works and takes it away."""
     state = FakeState()
     await state.set_state("SiteForm:url")
     msg = FakeMessage("🏠 Главная")
     await bottom.on_home(msg, state)
-    assert state.state is None and msg.texts                      # the main screen, input aborted
-
-    msg = FakeMessage("📖 Что я умею")
-    await bottom.on_about(msg, FakeState())
-    assert msg.texts[-1].startswith("📖 <b>Что я умею — сам, без настроек</b>")
-    assert "🔌 Что можно подключить" in buttons(msg.reply_markup)
-
+    assert state.state is None and isinstance(msg.markups[0], ReplyKeyboardRemove)
+    assert "Пока ни за чем не слежу" in msg.texts[-1]                 # the main screen, input aborted
     msg = FakeMessage("❓ Значки")
-    await bottom.on_icons(msg, FakeState())
-    assert "Что значат значки" in msg.texts[-1] and "кнопка под полем ввода" in msg.texts[-1]
+    await bottom.on_help(msg, FakeState())
+    assert isinstance(msg.markups[0], ReplyKeyboardRemove) and msg.texts[-1] == about.how_text()
+    assert buttons(msg.reply_markup) == ["🔌 Что можно подключить", "🏠 Главная"]
 
 
-def test_every_function_is_said_as_what_it_does_and_what_you_get():
-    text = about.features_text()
-    assert len(text) < 4096
-    for group, items in about._features():
-        assert group in text
-        for what, gain in items:
-            assert f"• {what} → <i>{gain}</i>" in text
+async def test_the_row_is_taken_away_once_at_the_first_start(bot, db, monkeypatch):
+    monkeypatch.setattr(runtime, "_chat_id", "777")
+    await commands.take_old_keyboard_away(bot)
+    assert bot.sent == []                                             # never had one
+    await set_state(commands.BOTTOM_SHOWN, "1")
+    await commands.take_old_keyboard_away(bot)
+    await commands.take_old_keyboard_away(bot)
+    [said] = bot.sent
+    assert isinstance(said["reply_markup"], ReplyKeyboardRemove) and "☰ Меню" in said["text"] and said["silent"]
+
+
+async def test_the_menu_button_has_two_doors_for_the_owner_alone(monkeypatch):
+    calls = []
+
+    class Tg:
+        async def delete_my_commands(self):
+            calls.append("deleted for everyone")
+
+        async def set_my_commands(self, commands, scope):
+            calls.append(([c.command for c in commands], scope.chat_id))
+
+        async def set_chat_menu_button(self, menu_button):
+            calls.append(menu_button.type)
+
+    monkeypatch.setattr(runtime, "_chat_id", None)
+    await commands.publish_commands(Tg())
+    assert calls == ["deleted for everyone"]
+    monkeypatch.setattr(runtime, "_chat_id", "777")
+    await commands.publish_commands(Tg())
+    assert calls[2:] == ["commands", (["menu", "how"], "777")]
+
+
+def test_how_i_work_names_the_levels_the_sections_and_the_silences(cfg):
+    """The one text the owner reads: when it writes, where things are, what the icons mean."""
+    text = about.how_text()
+    assert len(text) < 3500
+    for section in ("📋 Дела", "🌐 Сайты", "🤖 Боты", "🖥 Машины", "💾 Копии", "📅 Сроки", "⚙️ Настройки"):
+        assert f"\n{section} — " in text
+    for icon in ("🔴 ", "🟠 ", "✅ ", "⚠️ ", "⏳ ", "🔧 ", "🔕 ", "ℹ️ "):
+        assert icon in text.split("<b>Значки</b>")[1]
+    for silence in ("🔕 Помолчать", "🔧 Я чиню", "🗓 Плановые работы", "👀 Не напоминать", "⏸ Не пересобирать сам"):
+        assert silence in text
+    # Plain words: the owner is not expected to know the jargon.
+    for word in ("алерт", "дашборд", "mute", "дайджест", "noindex", "NS"):
+        assert word not in text
 
 
 async def test_connections_say_what_they_give_and_who_needs_them(bot, db, monkeypatch):

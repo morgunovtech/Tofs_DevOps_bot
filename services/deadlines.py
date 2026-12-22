@@ -16,7 +16,7 @@ takes: there is no «done» button to forget."""
 import json
 import logging
 from collections import Counter
-from collections.abc import Callable, Container
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
 
@@ -25,7 +25,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from db.database import get_state, set_state
 from monitors.ladder import current_threshold, step_to_say
-from services import cloudflare, heartbeats, integrations, notifier, register, servers, settings
+from services import cloudflare, heartbeats, integrations, notifier, register, servers, settings, todo
 from services.notifier import Priority
 from utils.clock import now_local, to_local
 from utils.i18n import t
@@ -38,7 +38,6 @@ STEPS = [0, 1, 3, 7, 14]
 SOON = STEPS[-1]
 _SAID = "deadlines_said"        # {key: [the step already said, the day the date was last seen]}
 FORGET_DAYS = 60                # a date gone from its source: what was said about it is kept this long
-MAIN_ENDS = 5                   # as many dates on the main screen, the rest on the page
 _ROOM = 3500                    # of one message, for the dates in it
 _CF_ASKED = "deadlines_cf"      # «<day> <mark of the token>»: when Cloudflare was last asked, and about which token
 _REFUSED = " refused"           # …after them: it would not say when the token ends
@@ -59,6 +58,8 @@ class Deadline(NamedTuple):
     todo: str = ""
     url: str | None = None
     marked_by: str | None = None        # the job whose report has this line not ✅ already
+    job: str | None = None              # the job whose report named the date
+    line: str | None = None             # and what its line is known by (heartbeats.line_names)
 
     def days(self, now: date) -> int:
         return (self.until - now).days
@@ -72,11 +73,13 @@ async def _from_reports() -> list[Deadline]:
         status = await heartbeats.job_status(job) or {}
         title = servers.plain_title(status.get("title") or job).split(" · ")[0]
         names = Counter()       # two lines of a report may share a name: each keeps its own steps
-        for item in status.get("items", []):
+        items = status.get("items", [])
+        for item, line in zip(items, heartbeats.line_names(items), strict=True):
             name = item["name"]
             if until := _day(item.get("until")):
                 out.append(Deadline(f"report:{job}:{names[name]}:{name}", f"{title} · {name}", until,
-                                    item.get("todo") or "", marked_by=job if item["level"] != "ok" else None))
+                                    item.get("todo") or "", marked_by=job if item["level"] != "ok" else None,
+                                    job=job, line=line))
             names[name] += 1        # a line without its date this time keeps its number too
     return out
 
@@ -124,7 +127,7 @@ def ends_words(d: Deadline, now: date) -> str:
     return t("закончится через {days} дн., {date}").format(days=days, date=day_words(d.until))
 
 
-def _groups(items: list, words: Callable[..., str]) -> list[list]:
+def groups(items: list, words: Callable[..., str]) -> list[list]:
     """The items in runs that fit one message each: none is cut or lost."""
     out, size = [], 0
     for item in items:
@@ -161,7 +164,7 @@ def _links(due: list[Deadline]) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
-async def _unknown() -> list[str]:
+async def unknown() -> list[str]:
     """The end of the Cloudflare token, when Cloudflare refused to name it."""
     token = integrations.cf_api_token()
     if not token or await integrations.token_end("cloudflare") \
@@ -169,29 +172,6 @@ async def _unknown() -> list[str]:
         return []
     return [t("⚠️ {name} — Cloudflare не сказал, когда он закончится. Посмотри сам в списке токенов.").format(
         name=t(TOKENS["cloudflare"][0]))]
-
-
-async def main_block(now: date, in_touch: Container[str] = ()) -> tuple[list[str], list[str]]:
-    """(lines, problems) for the main screen: what ends within two weeks —
-    the first MAIN_ENDS of it — else the nearest date alone, and that
-    Cloudflare would not name its own (said, but not a problem). `in_touch`:
-    the jobs whose reports the headline counts line by line — a date on a
-    line that is not ✅ there is not counted again."""
-    found = await known()
-    soon = [d for d in found if d.days(now) <= SOON]
-    lines = [f"{icon(d, now)} {esc(d.name)} · {ends_words(d, now)}" for d in soon[:MAIN_ENDS]] or \
-            [t("✅ ближайший — {name} · {date}").format(name=esc(d.name), date=day_words(d.until, year=True))
-             for d in found[:1]]
-    if len(soon) > MAIN_ENDS:
-        lines.append(t("… и ещё {n}").format(n=len(soon) - MAIN_ENDS))
-    return lines + await _unknown(), [icon(d, now) for d in soon if d.marked_by not in in_touch]
-
-
-async def pages(now: date) -> list[list[str]]:
-    """Every date with what to do about the near ones, in pages of one message each."""
-    dates = ["\n   ↳ ".join([f"{icon(d, now)} {esc(d.name)} — {day_words(d.until, year=True)}",
-                             *(_todo(d) if d.days(now) <= SOON else [])]) for d in await known()]
-    return _groups(dates + await _unknown(), str)
 
 
 # ── The scheduled run ────────────────────────────────────────────────────────
@@ -230,6 +210,11 @@ async def _ask_cloudflare(now: date):
     await set_state(_CF_ASKED, asked)
 
 
+def _things(d: Deadline) -> list[str]:
+    """How «📋 Дела» may call it: as a date, or as the line of the report that is not ✅ any more."""
+    return [f"end:{d.key}", *([f"report:{d.marked_by}:{d.line}"] if d.marked_by else [])]
+
+
 async def _said() -> dict[str, tuple[int, str]]:
     try:
         return {k: (int(step), str(seen)) for k, (step, seen) in json.loads(await get_state(_SAID) or "{}").items()}
@@ -250,13 +235,17 @@ async def run(now: datetime | None = None):
     was, found = await _said(), await known()
     before = {key: step for key, (step, _) in was.items()}
     steps = {d.key: current_threshold(d.days(today), STEPS) for d in found}
-    due = [d for d in found if step_to_say(d.days(today), before.get(d.key), STEPS) is not None]
+    marks = await todo.marks()      # put aside in «📋 Дела»: counts as said
+    due = [d for d in found if step_to_say(d.days(today), before.get(d.key), STEPS) is not None
+           and not any(todo.hidden(marks.get(key), icon(d, today)) for key in _things(d))]
     renewed = [d for d in found if d.key in before and steps[d.key] is None]
     said = dict(steps)
-    for group in _groups(due, lambda d: _due_words(d, today)):
+    for group in groups(due, lambda d: _due_words(d, today)):
         if not await notifier.send(reminder_text(group, today), Priority.NORMAL, reply_markup=_links(group)):
             said |= {d.key: before.get(d.key) for d in group}
-    for group in _groups(renewed, _renewed_words):
+        else:                       # said: the morning message does not repeat it
+            await todo.remember((key, icon(d, today)) for d in group for key in _things(d))
+    for group in groups(renewed, _renewed_words):
         if not await notifier.send("\n".join(map(_renewed_words, group)), Priority.NORMAL):
             said |= {d.key: before[d.key] for d in group}
     # A line may miss one report (a check that timed out): its step is kept, or it would be said again.

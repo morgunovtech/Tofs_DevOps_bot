@@ -467,7 +467,7 @@ async def test_the_limit_holds_when_the_form_and_the_file_add_at_once(hub):
     await screens.cb_skip_panel(call, state)
     assert len(await billing.services()) == billing.MAX_SERVICES and "One <more>" not in await _named()
     assert call.message.texts[-1].startswith("Не записал «One &lt;more&gt;» (9 янв 2027, $7): оплат с напоминанием уже 10")
-    assert buttons(call.message.markups[-1]) == ["← Оплата серверов"] and state.state is None
+    assert buttons(call.message.markups[-1]) == ["← Оплаты"] and state.state is None
     assert await billing.add("Eleventh", "$5", date(2027, 1, 6), 6, 1, None) is None
 
     # …and truly at once: one free place, the file and two adds reach for it.
@@ -594,18 +594,19 @@ async def test_the_screen_has_both_groups(hub, bot, monkeypatch):
     await billing.add("Hand", "$5", date(2026, 12, 13), 13, 1, None)
     await register.sync()
     text, kb = await screens.list_screen()
-    assert text == ("💳 Оплата серверов\n\n"
+    assert text == ("💳 Оплаты\n\n"
                     "<b>С напоминанием</b>\n"
                     "🟠 Hand — 13 дек 2026, $5\n"
                     "✅ Example VPS — 6 янв 2027, €5.00\n\n"
-                    "<b>Списываются сами</b> — без напоминаний\n"
+                    "<b>Списываются сами</b> — скажу один раз, за 3 дня\n"
                     "• Example Cloud — $2.99, каждый месяц, 14 дек 2026\n"
                     "• Example Domain — €12, раз в год, 3 мар 2027\n"
                     "• Example Mail — каждый месяц\n\n"
                     f"📄 Из файла <code>{ADDR}</code>, прочитан 11 дек 09:00.")
-    assert buttons(kb) == ["⚙️ Hand", "⚙️ Example VPS", "➕ Сервер или подписка", "📄 Список из GitHub", "← Настройки"]
+    assert buttons(kb) == ["⚙️ Hand", "⚙️ Example VPS", "➕ Сервер или подписка", "🔔 О чём напоминать", "📄 Список из GitHub",
+                           "← Сроки", "← Настройки"]
     assert await screens.summary() == "Hand — 13 дек и ещё 1"                 # the hub counts the reminded ones only
-    assert "💳 Оплата серверов — Hand — 13 дек и ещё 1" in await settings_screen.hub_text()
+    assert "💳 Оплаты — Hand — 13 дек и ещё 1" in await settings_screen.hub_text()
     # A year on, the charged-by-themselves entries show their next charge, not the anchor of the file.
     assert register.silent_lines({"silent": [{"amount": "$1"}, {"name": "X", "next": "soon"}, "junk"]}, NOW) == []
     assert register.silent_lines(await register.cache(), date(2027, 12, 1)) == [
@@ -616,8 +617,8 @@ async def test_the_screen_has_both_groups(hub, bot, monkeypatch):
 
 async def test_without_a_file_the_screen_is_as_it_was(db):
     text, kb = await screens.list_screen()
-    assert text == "💳 Оплата серверов\n\n" + screens.INTRO
-    assert buttons(kb) == ["➕ Сервер или подписка", "📄 Список из GitHub", "← Настройки"]
+    assert text == "💳 Оплаты\n\n" + screens.INTRO
+    assert buttons(kb) == ["➕ Сервер или подписка", "📄 Список из GitHub", "← Сроки", "← Настройки"]
     await billing.add("Hand", "$5", date(2027, 1, 6), 6, 1, None)
     text, _ = await screens.list_screen()
     assert text.endswith("Hand — 6 янв 2027, $5") and "📄" not in text and "<b>" not in text
@@ -639,7 +640,7 @@ async def test_ten_reminded_and_thirty_silent_fit_one_message(hub):
     await screens.cb_list(call)
     (text,) = call.message.texts
     assert len(text) <= 4096 and text.count("\n• ") < 30 and "… и ещё " in text and "⚠️" in text and "🟠 Пропущено" in text
-    assert len(buttons(call.message.markups[0])) == 12
+    assert len(buttons(call.message.markups[0])) == 14
 
     hub.status, hub.text = 200, (
         "".join(_block(f"Hosting number {n}", amount="€12.50", next_charge=date(2027, 1, n)) for n in range(1, 11))
@@ -659,7 +660,7 @@ async def test_the_card_of_an_entry_of_the_file(hub):
     await screens.cb_show(call)
     text, kb = call.message.texts[-1], call.message.markups[-1]
     assert buttons(kb) == ["↗️ panel.example.com", "✅ Оплачено — следующее 6 фев", "🔗 Проверки сервера",
-                           "↗️ Файл на GitHub", "← Оплата серверов"]
+                           "↗️ Файл на GitHub", "🔕 Не напоминать", "← Оплаты"]
     assert kb.inline_keyboard[1][1].url == "https://github.com/someone/notes/blob/HEAD/money/payments.toml"
     assert "📝 the VPN lives here" in text
     assert f"📄 Запись из файла <code>{ADDR}</code> — название, сумма, период и ссылка меняются там." in text
@@ -702,7 +703,7 @@ async def test_the_file_is_set_read_and_switched_off_in_the_chat(hub, monkeypatc
     call, state = FakeCall("bill:reg"), FakeState()
     await screens.cb_file(call)
     assert "[[subscription]]" in call.message.texts[-1] and "доступ на чтение Contents" in call.message.texts[-1]
-    assert buttons(call.message.markups[-1]) == ["📄 Указать файл", "← Оплата серверов"]
+    assert buttons(call.message.markups[-1]) == ["📄 Указать файл", "← Оплаты"]
     await screens.cb_file_set(call, state)
     assert await state.get_state() == "RegisterForm:address" and "владелец/репозиторий:путь/к/файлу.toml" in call.message.texts[-1]
 
@@ -721,7 +722,7 @@ async def test_the_file_is_set_read_and_switched_off_in_the_chat(hub, monkeypatc
                          "двигаю сам — по «✅ Оплачено» и когда сервер отвечает после списания; из файла беру её, "
                          "когда она там изменилась."]
     assert buttons(msg.markups[0]) == ["🔄 Прочитать снова", "↗️ Файл на GitHub", "✏️ Другой файл", "🗑 Отключить",
-                                       "← Оплата серверов"]
+                                       "← Оплаты"]
     assert [s.name for s in await billing.services()] == ["Example VPS"]
 
     hub.status, hub.repo_status = 404, 404                      # the token cannot see the repository
@@ -761,7 +762,7 @@ async def test_a_file_from_env_can_be_switched_off_and_taken_back(hub, cfg):
     await screens.cb_file_off(call)
     assert not register.configured() and integrations.source("billing_register") == "off"
     assert "Отключено здесь — значение из .env не использую." in call.message.texts[-1]
-    assert buttons(call.message.markups[-1]) == ["📄 Указать файл", "↩️ Брать из .env", "← Оплата серверов"]
+    assert buttons(call.message.markups[-1]) == ["📄 Указать файл", "↩️ Брать из .env", "← Оплаты"]
     assert (await billing.services())[0].source == ""
     call = FakeCall("bill:reg:env")
     await screens.cb_file_env(call)

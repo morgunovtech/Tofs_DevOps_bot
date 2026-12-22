@@ -32,12 +32,13 @@ import json
 import logging
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from html import unescape
 
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from db.database import get_state, set_state
-from services import cloudflare, integrations, notifier
+from services import cloudflare, integrations, notifier, todo
 from services.cloudflare import CloudflareError
 from services.notifier import Priority
 from utils.clock import to_local
@@ -300,8 +301,14 @@ def alert_keyboard(key: str, account: str) -> InlineKeyboardMarkup:
 async def _ring(danger: list[Change], account: str) -> bool:
     key = _key(danger)
     await set_state(ALERT.format(key), json.dumps(sorted({c.ip for c in danger if c.ip})))
-    return bool(await notifier.send(alert_text(danger), Priority.CRITICAL,
-                                    reply_markup=alert_keyboard(key, account)))
+    if not await notifier.send(alert_text(danger), Priority.CRITICAL, reply_markup=alert_keyboard(key, account)):
+        return False
+    words = unescape(_danger_words(danger[0]))
+    await todo.happened(
+        f"cf:{key}", icon="🔴", section="sites", title="Cloudflare", callback="cfa:list", ips=sorted({c.ip for c in danger}),
+        words=words if len(danger) == 1 else t("{what} и ещё {n}").format(what=words, n=len(danger) - 1),
+        todo=t("это ты — нажми «✅ Это я» под моим сообщением; не ты — смени пароль Cloudflare и удали лишние токены"))
+    return True
 
 
 async def confirm(key: str) -> list[str]:
@@ -310,8 +317,10 @@ async def confirm(key: str) -> list[str]:
     ips = await _load(ALERT.format(key), [])
     ips = [ip for ip in ips if isinstance(ip, str)]
     if ips:
-        await set_state(KNOWN, json.dumps(_remember(await _load(KNOWN, []), ips)))
+        known = _remember(await _load(KNOWN, []), ips)
+        await set_state(KNOWN, json.dumps(known))
         await set_state(ALERT.format(key), None)
+        await todo.close([k for k, e in (await todo.events()).items() if k.startswith("cf:") and set(e["ips"]) <= set(known)])
     return ips
 
 

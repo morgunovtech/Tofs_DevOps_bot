@@ -16,6 +16,7 @@ from handlers import (
     links,
     maintenance,
     menu,
+    overview,
     seo,
     settings,
     site_settings,
@@ -44,18 +45,18 @@ async def test_main_menu_header_states(bot, db):
     header, kb = await menu.build_main_menu()
     first = header.split("\n")[0]
     # The worst level first, the problems counted as the screen shows them, one time for all.
-    assert first.startswith("🟠 1 проблема · проверено в ")
-    assert "🟠 ex.test · чинится, expiring" in header               # on its site's line, said once
+    assert first.startswith("🟠 Нужно от тебя: 1 · проверено в ")
+    assert "\n1. 🟠 ex.test — чинится, expiring\n" in header and "\n🟠 Сайты · требует внимания: 1\n" in header
     labels = [b.text for row in kb.inline_keyboard for b in row]
-    # «Что не так» first, then a button per block — not one per site.
-    assert labels == ["🟠 Что не так", "🌐 Сайты", "🤖 Боты и задачи", "💳 Оплаты", "⚙️ Настройки", "🔕 Помолчать…"]
+    # What waits for the owner first, then a button per section — not one per site.
+    assert labels == ["🟠 Разобрать дела (1)", "🌐 Сайты", "🤖 Боты", "💾 Копии", "📅 Сроки", "🔕 Помолчать", "⚙️ Настройки"]
     assert kb.inline_keyboard[1][0].callback_data == "blk:sites"
     await maint_service.pause_site(sid, None)
     await save_incident(sid, "availability", "Site down: HTTP 502", "critical")
     await sitestatus.update(sid, "avail", status="error", ms=None, error="HTTP 502")
     header, kb = await menu.build_main_menu()
-    assert header.startswith("🔴 1 проблема") and "🔴 ex.test · хостинг отвечает ошибкой 502" in header
-    assert "🔴 Что не так" in [b.text for row in kb.inline_keyboard for b in row]
+    assert header.startswith("🔴 Нужно от тебя: 1") and "🔴 ex.test — хостинг отвечает ошибкой 502" in header
+    assert "🔴 Разобрать дела (1)" in [b.text for row in kb.inline_keyboard for b in row]
 
 
 async def test_main_menu_site_line_takes_the_worst_level(bot, db):
@@ -65,12 +66,12 @@ async def test_main_menu_site_line_takes_the_worst_level(bot, db):
     await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
     await sitestatus.update(sid, "ssl", days_left=10, issuer="LE", not_after=None, error=None)
     await sitestatus.update(sid, "seo", status="warning", critical=0, improve=3, problems=[])
-    icon, state, _ = await menu.site_state(await db.get_site(sid))
+    icon, state, _ = await overview.site_state(await db.get_site(sid))
     assert icon == "🟠" and state == "сертификат через 10 дн., 3 помехи в поиске"
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🟠 1 проблема")
+    assert header.startswith("🟠 Нужно от тебя: 1")
     await sitestatus.update(sid, "seo", status="critical", critical=1, improve=0, problems=[])
-    icon, state, _ = await menu.site_state(await db.get_site(sid))
+    icon, state, _ = await overview.site_state(await db.get_site(sid))
     assert icon == "🔴" and state.endswith("закрыт от поиска")
 
 
@@ -154,7 +155,7 @@ async def test_incidents_settings_maintenance_heartbeats_screens(bot, db):
     assert "👥 Помощники — нет" in text and "🔌 Подключения — " in text and "🌍 Для посетителей — " in text
     labels = [b.text for row in call.message.reply_markup.inline_keyboard for b in row]
     assert labels == ["🔔 Когда писать", "🔕 Тишина", "👥 Помощники", "🔌 Подключения", "🌍 Для посетителей",
-                      "💾 Копия базы", "🕐 Часовой пояс", "🛠 Тонкие настройки", "💳 Оплата серверов", "🏠 Главная"]
+                      "💾 Копия базы", "🕐 Часовой пояс", "🛠 Тонкие настройки", "💳 Оплаты", "📖 Как я работаю", "🏠 Главная"]
     assert "🛠 Тонкие настройки — проверка раз в 5 мин · «медленно» от 3 с · напоминание через 30 мин" in text and ".env" not in text
     assert "🔕 Тишина — тихих часов нет" in text and "💾 Копия базы — " in text
     call = FakeCall("menu_reports")                                   # the digests, the ring and the test alert
@@ -189,7 +190,7 @@ async def test_incidents_settings_maintenance_heartbeats_screens(bot, db):
     assert text.startswith("🤖 backup\n⏳ Пока не выходит на связь · жду раз в сутки")
     assert text.endswith("Что такое «backup» у тебя?") and "curl" not in text and "secret" not in text
     assert [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row] == [
-        "hb_bot:backup", "hb_cron:backup", "hb_del:backup", "blk:bots"]
+        "hb_bot:backup", "hb_cron:backup", "hb_del:backup", "hs::backup", "blk:bots"]
     call = FakeCall("hb_bot:backup")
     await heartbeats.cb_hb_bot(call)
     assert f"{secrets.heartbeat_token('backup')}/backup</code>" in call.message.texts[-1]
@@ -227,15 +228,15 @@ async def test_main_menu_header_is_short_when_all_is_well(bot, db):
     lines = header.split("\n")
     # One time for the whole screen: «проверено в», not «2 мин назад» that goes stale in the chat.
     assert lines[0].startswith("✅ Всё в порядке · проверено в ")
-    # No count in the block title (the ✅ under it say it); the number, not «быстро».
-    assert lines[1:6] == ["", "<b>Сайты</b>", "✅ ok0.test · 0.09 с", "✅ ok1.test · 0.09 с", "✅ ok2.test · 0.09 с"]
-    assert "<b>Боты и задачи</b>" in header and "резервная копия" in header
+    # A line per section, the same five every day; no names of what is fine.
+    assert lines[1:] == ["", "✅ Сайты · 3 открываются", "✅ Боты · пока нет", "⏳ Копии · жду первой проверки",
+                         "✅ Сроки · пока нет"]
     assert not any(e in header for e in ("🌐", "<b>🤖", "📣"))      # status icons only
     labels = [b.text for row in kb.inline_keyboard for b in row]
-    # A button per block, not per site; no «Что не так» on a good day, no
+    # A button per section, not per site; no «Разобрать дела» on a good day, no
     # «Проверить всё сейчас» — the screen is never older than a minute or two.
-    assert labels == ["🌐 Сайты", "🤖 Боты и задачи", "💳 Оплаты", "⚙️ Настройки", "🔕 Помолчать…"]
-    assert [len(row) for row in kb.inline_keyboard] == [3, 2]       # blocks; settings + mute
+    assert labels == ["🌐 Сайты", "🤖 Боты", "💾 Копии", "📅 Сроки", "🔕 Помолчать", "⚙️ Настройки"]
+    assert [len(row) for row in kb.inline_keyboard] == [2, 2, 2]
 
 
 async def _long_standing(*jobs):
@@ -254,22 +255,22 @@ async def test_tasks_and_bots_sit_on_the_main_screen(bot, db):
     await settings_service.add_heartbeat_job("socialbot", 1440)
     await _long_standing("socialbot")
     header, kb = await menu.build_main_menu()
-    lines = header.split("\n")
     # Not marked yet and not alerted: waiting, not counted, not a problem.
-    assert lines[0].startswith("✅ Всё в порядке") and "<b>Боты и задачи</b>\n⏳ socialbot · пока не выходит на связь" in header
+    assert header.startswith("✅ Всё в порядке") and "\n⏳ Боты · жду первой проверки\n" in header
     call = FakeCall("blk:bots")                                       # its card: one tap from the bots page
     await blocks.cb_bots(call)
-    assert "hb_show:socialbot" in [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row]
+    assert "ent:j:socialbot" in [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row]
+    assert "⏳ socialbot" in call.message.texts[-1]
 
     await db.heartbeat_ping("socialbot")
     header, kb = await menu.build_main_menu()
-    assert header.startswith("✅ Всё в порядке") and "\n✅ socialbot\n" in header    # on time: just its name
+    assert header.startswith("✅ Всё в порядке") and "\n✅ Боты · 1 на связи\n" in header
 
     conn = await db.get_db()
     await conn.execute("UPDATE heartbeats SET last_ping = datetime('now', '-31 hours') WHERE job = 'socialbot'")
     await conn.commit()
     header, kb = await menu.build_main_menu()
-    assert header.startswith("🟠 1 проблема") and "🟠 socialbot · молчит 1 дн 7 ч" in header   # late: the time
+    assert header.startswith("🟠 Нужно от тебя: 1") and "🟠 socialbot — молчит 1 дн 7 ч" in header   # late: the time
     call = FakeCall("hb_show:socialbot")
     await heartbeats.cb_hb_show(call)
     assert "🟠 Молчит 1 дн 7 ч, а выходит на связь раз в сутки." in call.message.texts[-1]
@@ -277,33 +278,33 @@ async def test_tasks_and_bots_sit_on_the_main_screen(bot, db):
     await settings_service.add_heartbeat_job("backup", 60)
     await db.set_state("hb_alerted:backup", NOW)                 # the watch already said «never marked»
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🟠 2 проблемы") and "⚠️ backup · так и не выходит на связь" in header
+    assert header.startswith("🟠 Нужно от тебя: 2") and "⚠️ backup — так и не выходит на связь" in header
 
     # Only tasks, no sites: still a dashboard, not the «add your first site» greeting.
     await db.deactivate_site(sid)
     header, kb = await menu.build_main_menu()
-    assert "Пока ни за чем не слежу" not in header and "<b>Боты и задачи</b>" in header
-    assert "<b>Сайты</b>" not in header
-    assert buttons(kb) == ["➕ Сайт", "🤖 Боты и задачи", "💳 Оплаты", "⚙️ Настройки", "🔕 Помолчать…"]
+    assert "Пока ни за чем не слежу" not in header and "🟠 Боты · требует внимания: 2" in header
+    assert "Сайты" not in header
+    assert buttons(kb)[1:] == ["➕ Сайт", "🤖 Боты", "💾 Копии", "📅 Сроки", "🔕 Помолчать", "⚙️ Настройки"]
 
 
 async def test_main_screen_shows_the_watchdog(bot, db, monkeypatch):
-    """The watchdog closes the «🤖 Боты и задачи» block; one that does not
-    take the marks spoils the headline like a silent task."""
+    """A watchdog that does not take the marks is a thing to do, like a silent
+    task; one that is not there is a line of «🤖 Боты», not a problem."""
     sid = await db.activate_or_create_site("https://a.test")
     await sitestatus.update(sid, "avail", status="ok", ms=100)
     header, _ = await menu.build_main_menu()
-    assert "\nВнешнего сторожа нет · подключи в «🤖 Боты и задачи»" in header   # not a problem, not hidden
     assert header.startswith("✅ Всё в порядке")
+    assert "сторожа нет" in (await blocks.bots_page())[0]                  # not a problem, not hidden
     await integrations.set_value("self_heartbeat_url", "https://hc-ping.com/abc")
     await heartbeats_service.record_watchdog(None)
     header, _ = await menu.build_main_menu()
-    assert header.startswith("✅ Всё в порядке") and "<b>Боты и задачи</b>\n✅ сторож healthchecks.io\n" in header
+    assert header.startswith("✅ Всё в порядке")
     await db.set_state("watchdog", json.dumps({"ok_at": NOW, "error": "отвечает ошибкой 404",
                                                "fail_since": (datetime.now(UTC) - timedelta(minutes=40)).isoformat()}))
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🟠 1 проблема")
-    assert "🟠 сторож healthchecks.io · не на связи 40 мин (отвечает ошибкой 404)" in header
+    assert header.startswith("🟠 Нужно от тебя: 1")
+    assert "🟠 Сторож healthchecks.io — не на связи 40 мин (отвечает ошибкой 404)" in header
     await integrations.set_value("self_heartbeat_url", None)
 
 
@@ -381,7 +382,7 @@ async def test_seo_screen_from_snapshot_with_fix_steps(bot, db):
     assert any(line.startswith("    1. 🟠 ИИ-ассистенты") for line in lines)
     assert any(line.startswith("    4. 🟠 Нет картинки для превью") for line in lines)
     await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
-    _, state, _ = await menu.site_state(await db.get_site(sid))
+    _, state, _ = await overview.site_state(await db.get_site(sid))
     assert "4 помехи в поиске" in state                                # the main screen counts the same
 
 
@@ -589,7 +590,7 @@ async def test_a_task_from_the_server_variable_can_be_removed_in_the_bot(bot, db
 
 
 async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
-    """«Соцсети живы, подписчики подписываются» under «Боты и задачи»: one
+    """«Соцсети живы, подписчики подписываются» under «🤖 Боты»: one
     line per reporting bot, its bad lines under it; a problem line spoils
     the headline; a silent bot is its silence, not its old lines."""
     sid = await db.activate_or_create_site("https://a.test")
@@ -602,13 +603,16 @@ async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
         "items": [{"name": "Telegram-канал", "level": "ok", "text": "12 340, +18 за сутки"},
                   {"name": "LinkedIn", "level": "warning", "text": "cookie истекает через 3 дн."}]}))
     header, _ = await menu.build_main_menu()
-    assert header.startswith("🟠 1 проблема")
-    # The block title as words: another bot's emoji does not reach the screen;
-    # a line that is fine stays in the card.
-    assert ("<b>Боты и задачи</b>\n🟠 Соцсети · 1 из 2 в порядке\n"
-            "   ↳ 🟠 LinkedIn · cookie истекает через 3 дн.") in header
+    # The title as words: another bot's emoji does not reach the screen; a line that is fine stays in the card.
+    assert header.startswith("🟠 Нужно от тебя: 1")
+    assert "\n1. 🟠 Соцсети: LinkedIn — cookie истекает через 3 дн.\n" in header
     assert "Telegram-канал" not in header
-    assert "blk:seen:socialtracker" in [b.callback_data for row in _.inline_keyboard for b in row]
+    call = FakeCall("ent:j:socialtracker")                          # its card: the same rows as everywhere
+    await blocks.cb_entity(call)
+    card = call.message.texts[-1]
+    assert card.startswith("🤖 <b>Соцсети</b>\n\n🟠 <b>Работает</b> — ")
+    assert "\n    🟠 LinkedIn — cookie истекает через 3 дн.\n" in card and "<b>Копия</b>" in card and "<b>Сроки</b>" in card
+    assert "blk:seen:socialtracker" in [b.callback_data for row in call.message.reply_markup.inline_keyboard for b in row]
     call = FakeCall("blk:seen:socialtracker")
     await blocks.cb_seen(call)
     text = call.message.texts[-1]
@@ -627,13 +631,13 @@ async def test_what_a_bot_sees_is_on_the_main_screen_card_and_digest(bot, db):
     await conn.commit()
     # Its report still comes, the daily mark does not: in touch, the work stopped finishing.
     header, _ = await menu.build_main_menu()
-    assert "\n🟠 Соцсети · на связи, но работа не завершалась 3 дн\n" in header and "LinkedIn" in header
+    assert "🟠 Соцсети — на связи, но работа не завершалась 3 дн\n" in header and "LinkedIn" in header
     # Neither comes: silent — and its old lines say nothing about now.
     status = json.loads(await db.get_state("hb_status:socialtracker"))
     await db.set_state("hb_status:socialtracker", json.dumps(
         {**status, "at": (datetime.now(UTC) - timedelta(days=3)).isoformat()}, ensure_ascii=False))
     header, _ = await menu.build_main_menu()
-    assert "\n🟠 Соцсети · молчит" in header and "LinkedIn" not in header
+    assert "🟠 Соцсети — молчит" in header and "LinkedIn" not in header
 
     call = FakeCall("hb_del_ok:socialtracker")
     await heartbeats.cb_hb_del_ok(call)
@@ -667,16 +671,18 @@ async def test_bots_page_says_everything_and_hands_out_a_backup(bot, db, cfg, tm
     await settings_service.add_heartbeat_job("socialbot", 1440)
     await db.heartbeat_ping("socialbot")
     text, kb = await blocks.bots_page()
-    assert text.startswith("🤖 Боты и задачи\n\n✅ socialbot — на связи, только что (выходит на связь раз в сутки)")
-    assert "🛡 Внешнего сторожа нет — если я упаду, никто не напишет.\n" in text and "⏳ Резервная копия базы — первую сделаю сегодня ночью." in text
-    assert buttons(kb) == ["⚙️ socialbot", "🛡 Подключить сторожа", "💾 Скачать копию базы",
-                           "➕ Бот или задача", "🏠 Главная"]
+    assert text.startswith("🤖 Боты\n\n✅ socialbot — на связи, только что (выходит на связь раз в сутки)")
+    assert "🛡 Внешнего сторожа нет — если я упаду, никто не напишет.\n" in text + "\n"
+    assert buttons(kb) == ["✅ socialbot", "🛡 Подключить сторожа", "➕ Бот или задача", "🏠 Главная"]
+    text, kb = await blocks.copies_page()
+    assert text.startswith("💾 Копии\n\n⏳ <b>База этого бота</b> — первая — сегодня ночью")
+    assert buttons(kb) == ["💾 Скачать копию базы", "🏠 Главная"]
     call = FakeCall("sys:backup")
     await blocks.cb_backup_now(call)
     assert bot.sent[-1]["chat_id"] == "777" and "секретов в ней нет" in bot.sent[-1]["caption"]
     assert call.message.texts[-1] == "💾 Прислал копию тебе в личку."
-    text, _ = await blocks.bots_page()
-    assert "⏳ Резервная копия базы — первую сделаю сегодня ночью." in text   # a manual copy is not a nightly one
+    text, _ = await blocks.copies_page()
+    assert "первая — сегодня ночью" in text   # a manual copy is not a nightly one
 
 
 async def test_old_check_everything_button_lands_on_main(bot, db):
@@ -865,10 +871,10 @@ async def test_the_silence_screen_names_what_is_quiet_and_lifts_it(bot, db):
     assert "🔕 Помолчать: молчу до " in text and "🔧 Я чиню: fix.test" in text
     assert labels[0] == "🔔 Снова писать" and "✅ Починил fix.test, пиши снова" in labels
     header, kb = await menu.build_main_menu()
-    assert buttons(kb)[-1] == "🔔 Снова писать"                          # the main screen too, while it lasts
+    assert buttons(kb)[-2] == "🔔 Снова писать"                          # the main screen too, while it lasts
 
 
-async def test_a_fine_backup_is_not_on_the_main_screen(bot, db, monkeypatch):
+async def test_a_stale_backup_is_a_thing_to_do(bot, db, monkeypatch):
     await db.activate_or_create_site("https://a.test")
     async def fine():
         return "✅", "сегодня 03:00", ""
@@ -876,7 +882,7 @@ async def test_a_fine_backup_is_not_on_the_main_screen(bot, db, monkeypatch):
     async def stale():
         return "🟠", "последняя 1 дек 03:00", ""
 
-    monkeypatch.setattr(menu, "backup_state", fine)
-    assert "резервная копия" not in (await menu.build_main_menu())[0]
-    monkeypatch.setattr(menu, "backup_state", stale)
-    assert "\n🟠 резервная копия · последняя 1 дек 03:00" in (await menu.build_main_menu())[0]
+    monkeypatch.setattr(overview, "backup_state", fine)
+    assert "\n✅ Копии · все свежие\n" in (await menu.build_main_menu())[0]
+    monkeypatch.setattr(overview, "backup_state", stale)
+    assert "\n1. 🟠 База этого бота — последняя 1 дек 03:00\n" in (await menu.build_main_menu())[0]

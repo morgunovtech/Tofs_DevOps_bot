@@ -524,16 +524,13 @@ STRINGS: dict[str, str] = {
         "🟠 Branches are not deleted after merge: {listing} — Settings → General → «Automatically delete head branches».",
     "🟠 Dependabot видит уязвимости: {listing} — вкладка Security, обычно лечится обновлением пакета.":
         "🟠 Dependabot sees vulnerabilities: {listing} — the Security tab, usually fixed by updating the package.",
-    "  • и ещё {n} {words}: {items}{words2}": "  • and {n} more {words}: {items}{words2}",
     # ── services/updates.py ─────────────────────────────────────────────────
-    "🔄 Бот обновился:\n": "🔄 The bot updated:\n",
-    "🔄 Бот обновился: {old} → {new}": "🔄 The bot updated: {old} → {new}",
     "📄 Лог сборки": "📄 Build log",
     "🔗 Что в этой версии": "🔗 What is in this version",
     "🟠 Новая версия бота не запустилась\nХостинг не смог собрать «{title}» ({sha}). Я работаю на прежней версии ({app_commit}), но и следующие обновления не встанут, пока сборка падает.\n\nЧто делать: открой лог сборки — обычно там видно, какой пакет не поставился. Быстрый выход — откатить этот коммит в GitHub (Revert).":
         "🟠 The new bot version did not start\nThe hosting could not build «{title}» ({sha}). I run the previous version ({app_commit}), but the next updates will not land either while the build fails.\n\nWhat to do: open the build log — it usually shows which package failed to install. The quick way out is to revert this commit on GitHub (Revert).",
     "🛡 В зависимостях бота нашлись известные уязвимости:\n": "🛡 Known vulnerabilities were found in the bot's dependencies:\n",
-    "\n\nDependabot откроет PR с обновлением; после мержа и редеплоя я сообщу, что обновился.": "\n\nDependabot will open a PR with the update; after the merge and redeploy I will say I have updated.",
+    "\n\nDependabot откроет PR с обновлением; после мержа и редеплоя оно встанет само. Когда уязвимостей не останется — напишу.": "\n\nDependabot will open a PR with the update; after the merge and redeploy it is in place. I will write when no vulnerabilities are left.",
     "✅ Уязвимых зависимостей больше нет.": "✅ No vulnerable dependencies any more.",
     ", последняя проверка {date}": ", last check {date}",
     "⚠️ Уязвимости: база OSV не ответила{when} — повторю через неделю": "⚠️ Vulnerabilities: the OSV database did not answer{when} — I will retry in a week",
@@ -657,7 +654,6 @@ STRINGS: dict[str, str] = {
     "закончится через {days} дн., {date}": "ends in {days} days, {date}",
     "Что сделать: {todo}.": "What to do: {todo}.",
     "🟠 Заканчиваются сроки: {n}": "🟠 Deadlines coming up: {n}",
-    "✅ ближайший — {name} · {date}": "✅ the nearest — {name} · {date}",
     "✅ {name}: продлено, теперь до {date}.": "✅ {name}: renewed, now until {date}.",
     "без напоминаний уже {silent} — больше не показываю": "{silent} entries without reminders already — I show no more",
     "⚠️ Файл не читается с {since}: {why}.": "⚠️ The file cannot be read since {since}: {why}.",
@@ -831,13 +827,39 @@ STRINGS: dict[str, str] = {
     "🔗 Открыть PR": "🔗 Open the PR",
     "🔗 Запуск на GitHub": "🔗 The run on GitHub",
     "🔗 PR #{n}": "🔗 PR #{n}",
+    # ── services/outside.py ───────────────────────────────────────────────────────
+    "закрыто — смотрел адрес, с которого приходят отчёты": "closed — I looked at the address the reports come from",
+    "закрыто, как и должно быть": "closed, as it should be",
+    "🟠 {name}: из интернета открыт порт {ports}.\nСервер должен быть закрыт снаружи. Если порт открыт не нарочно — закрой его на сервере или в роутере.":
+        "🟠 {name}: port {ports} is open from the internet.\nA server should be closed from outside. If it is not open on purpose, close it on the server or in the router.",
+    "👌 Так и должно быть": "👌 As it should be",
+    "✅ {name}: порт {ports} из интернета больше не открыт.": "✅ {name}: port {ports} is no longer open from the internet.",
+    " Был открыт {duration}.": " It was open for {duration}.",
+    "адрес домашний, из интернета её не видно": "a home address, not seen from the internet",
+    "открыт порт {ports} — а должна быть закрыта": "port {ports} is open — it should be closed",
+    "открыто только нужное: {ports}": "only what is needed is open: {ports}",
+    "ещё не знаю адреса — узнаю из следующего отчёта": "no address yet — the next report will tell it",
+    "выходит в сеть по IPv6 — отсюда такой адрес не проверить": "goes online over IPv6 — such an address cannot be checked from here",
+    "у неё один адрес с другой машиной — чьи порты открыты, не различить": "it shares an address with another machine — whose ports are open cannot be told",
+    "за неё отвечает сетевое оборудование — порты не различить": "network equipment answers for it — the ports cannot be told apart",
+    "отсюда до неё не дойти — не смог проверить": "it cannot be reached from here — could not check",
+    " · проверено {date}": " · checked {date}",
+    "адрес не определился": "the address did not resolve",
+    # ── services/billing.py, services/register.py, services/updates.py ────────────
+    "списание": "charge",
+    "спишется {amount}": "{amount} will be charged",
+    "🔕 Не напоминать: {name}": "🔕 Don't remind: {name}",
+    "🟠 Скоро спишется само:": "🟠 Soon to be charged by itself:",
+    "Ничего делать не нужно. Подписка больше не нужна — отмени её до этого дня.":
+        "Nothing to do. If you no longer need the subscription, cancel it before that day.",
+    "не знаю": "unknown",
+    "{version}, обновился {date}": "{version}, updated {date}",
 }
 
 # Russian singular → (English singular, English plural).
 PLURALS: dict[str, tuple[str, str]] = {
     "точки": ("node", "nodes"),
     "уязвимость": ("vulnerability", "vulnerabilities"),
-    "вспомогательный пакет": ("helper package", "helper packages"),
     "репозиторий": ("repository", "repositories"),
     "лишняя ветка": ("stray branch", "stray branches"),
     "раз": ("time", "times"),

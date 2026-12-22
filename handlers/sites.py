@@ -65,7 +65,16 @@ from handlers.common import (
     with_running_bar,
 )
 from handlers.mail import mail_lines
-from handlers.menu import _RANK, PROBLEM_ICONS, best_ms, checked_at, headline, icon_of, site_state
+from handlers.overview import (
+    _RANK,
+    PROBLEM_ICONS,
+    best_ms,
+    checked_at,
+    headline,
+    icon_of,
+    mail_rows,
+    site_state,
+)
 from handlers.security import security_lines
 from handlers.speed import speed_lines
 from handlers.start import RULES_SHOWN, offer_last_steps, rules_of_the_game
@@ -80,6 +89,7 @@ from monitors.ssl_checker import check_ssl
 from reports.scheduler import next_run_words, pause_jobs, reschedule_all, reset_site_schedule, resume_jobs
 from services import (
     bing,
+    cf_audit,
     gsc,
     humanize,
     integrations,
@@ -318,7 +328,7 @@ async def card_parts(site: dict) -> tuple[list[list[str]], list[tuple[str, list[
         domain += _domain_lines(st.get("domain"), api)
         if ssl_applies(site["url"]):
             domain += _ssl_lines(st.get("ssl"))
-        domain += await _dns_lines(site)
+        protection += await _dns_lines(site)
         if await carrier_of(site["url"]) == site["url"]:
             mail += mail_lines(st.get("mail"))
         if page:
@@ -334,8 +344,8 @@ async def card_parts(site: dict) -> tuple[list[list[str]], list[tuple[str, list[
     problems: list[list[str]] = []
     blocks: list[tuple[str, list[str]]] = []
     mail_title = t("Почта и защита") if mail and protection else t("Почта") if mail else t("Защита")
-    for title, lines in ((t("Доступность"), access), (t("Домен"), domain), (mail_title, mail + protection),
-                         (t("Поиск"), search)):
+    for title, lines in ((t("Работает"), access), (t("Снаружи"), search), (t("Сроки"), domain),
+                         (mail_title, mail + protection)):
         rest: list[str] = []
         for item in _items(lines):
             if item[0].startswith(PROBLEM_ICONS):
@@ -519,7 +529,7 @@ def _links_lines(links: dict | None) -> list[str]:
         return [t("⚠️ Ссылки: не смог проверить")]
     n = links.get("broken", links.get("internal")) or 0
     of = t(" из {total}").format(total=total) if total else ""
-    lines = [t("🟠 Ссылки: {n}{of} не {words}").format(n=n, of=of, words=plural(n, 'открывается', 'открываются', 'открываются'))]
+    lines = [t("🟠 Ссылки: {n}{of} {words}").format(n=n, of=of, words=plural(n, 'не открывается', 'не открываются', 'не открываются'))]
     lines += [f"    • {esc(i['url'])} — {esc(humanize.link_reason(i.get('code'), i.get('error'), i['url']))}"
               for i in (links.get("items") or [])[:5]]
     lines.append(t("    Что сделать: поставь новый адрес, убери ссылку или дай копию из web.archive.org."))
@@ -692,6 +702,10 @@ async def cb_sites_block(call: CallbackQuery):
           ([InlineKeyboardButton(text="▶", callback_data=f"blk:sites:{page + 1}")] if page < pages - 1 else [])
     if nav:
         rows.append(nav)
+    rows += [[InlineKeyboardButton(text=f"{icon} ✉️ {domain}"[:60], callback_data=f"mail:{sid}")]
+             for icon, domain, _, sid in await mail_rows(sites)] if page == 0 else []
+    if await cf_audit.recent():
+        rows.append([InlineKeyboardButton(text=t("📋 Что менялось в Cloudflare"), callback_data="cfa:list")])
     rows.append([InlineKeyboardButton(text=t("➕ Добавить сайт"), callback_data="site_add"),
                  InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")])
     head = t("🌐 Сайты ({n})").format(n=len(sites)) + (t(" · страница {n} из {pages}").format(n=page + 1, pages=pages) if pages > 1 else "")
@@ -1016,7 +1030,7 @@ async def cb_pause(call: CallbackQuery):
 # ── Restore from a file ──────────────────────────────────────────────────────
 #
 # No «📤 Экспорт / 📥 Импорт» buttons: the bot copies its database every
-# night and sends one here on Sundays (or now: «🤖 Боты и задачи» → «💾 Скачать
+# night and sends one here on Sundays (or now: «💾 Копии» → «💾 Скачать
 # копию базы»). To restore, send that file back — the bot recognises it and
 # asks before replacing anything. A JSON export from older versions still
 # works the same way.

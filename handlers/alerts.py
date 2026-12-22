@@ -167,7 +167,7 @@ async def cb_alert_group(call: CallbackQuery):
     by_id = {inc["id"]: inc for inc in await get_active_incidents()}
     group = [by_id[i] for i in ids if i in by_id]
     if not group:
-        await ack(call, t("Все сайты из этой тревоги уже открываются") if raw else t("Тревога устарела — открой «Что не так»"),
+        await ack(call, t("Все сайты из этой тревоги уже открываются") if raw else t("Тревога устарела — открой «📋 Дела»"),
                   show_alert=True)
         return
     if args[0] == "fix":

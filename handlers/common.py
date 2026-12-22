@@ -15,10 +15,8 @@ from aiogram.types import (
     ErrorEvent,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
-    KeyboardButton,
     LinkPreviewOptions,
     Message,
-    ReplyKeyboardMarkup,
 )
 
 from db.database import get_site
@@ -61,25 +59,16 @@ async def forget_secret(message: Message) -> bool:
             pass
         return False
 
-# The bot's three doors, always under the input field (no ☰ menu). Russian
-# here like every constant; bottom() and the filters in handlers.bottom
-# translate them.
-HOME, ABOUT, ICONS = "🏠 Главная", "📖 Что я умею", "❓ Значки"
-
-
-def bottom() -> ReplyKeyboardMarkup:
-    """The three buttons under the input field, in the chat language."""
-    return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=t(HOME)), KeyboardButton(text=t(ABOUT)), KeyboardButton(text=t(ICONS))]],
-        resize_keyboard=True, is_persistent=True)
-
+# The two doors of Telegram's ☰ menu (handlers.start.publish_commands).
+# Nothing sits under the input field: every button is inside a message.
+HOME, HOW = "🏠 Главная", "📖 Как я работаю"
 
 MAX_SITES = 20
 # One word for one thing on every screen: the way home, a check again, a
 # way out of a step (UX-051).
 RECHECK, CANCEL = "🔄 Проверить снова", "✖️ Отмена"
-STALE_BUTTON = "Кнопка устарела — нажми «🏠 Главная» под полем ввода"
-NOT_UNDERSTOOD = "Не понял. Всё — кнопками под полем ввода: 🏠 Главная, 📖 Что я умею, ❓ Значки."
+STALE_BUTTON = "Кнопка устарела — открой «🏠 Главная» в ☰ Меню"
+NOT_UNDERSTOOD = "Не понял. Всё — кнопками на главном экране."
 
 
 def mark(on: bool, text: str) -> str:
@@ -313,7 +302,7 @@ async def on_handler_error(event: ErrorEvent):
     logger.exception("Handler error: %s", event.exception)
     try:
         data = (call.data or "") if call else ""
-        if call and (data.startswith(("act:", "hb_how:", "hb_rm:", "hb_rm_ok:")) or data.endswith(":a")):
+        if call and (data.startswith(("act:", "home:", "hb_how:", "hb_rm:", "hb_rm_ok:")) or data.endswith(":a")):
             # Buttons that live ON alert messages and digests — never
             # overwrite that text with an error screen; reply separately.
             await call.message.answer(t("❌ Действие не удалось. Попробуй ещё раз чуть позже."))
@@ -358,9 +347,8 @@ async def stale_callback(call: CallbackQuery):
 async def unknown_message(message: Message):
     """Text from the admin outside any input step (a key-like one is taken
     by handlers.setup before this): say where the buttons are, not nothing.
-    In the admin group a word under an alert («смотрю») gets no answer —
-    the reply keyboard would be shown to the whole group."""
-    await message.answer(t(NOT_UNDERSTOOD), reply_markup=bottom())
+    In the admin group a word under an alert («смотрю») gets no answer."""
+    await message.answer(t(NOT_UNDERSTOOD), reply_markup=back_button())
 
 
 # ── Non-admins ───────────────────────────────────────────────────────────────

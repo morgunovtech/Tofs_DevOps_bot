@@ -49,7 +49,7 @@ from db.database import (
     set_state,
     shareable_copy,
 )
-from monitors import netcheck, reach, region
+from monitors import dns_checker, netcheck, reach, region
 from monitors.availability import CONSECUTIVE_FAILURE_THRESHOLD, check_all, check_availability
 from monitors.base import CheckResult
 from monitors.deep_checker import check_all_deep
@@ -91,7 +91,7 @@ from reports.formatter import (
     incident_line,
     problem_site_urls,
 )
-from reports.weekly import build_weekly_report
+from reports.weekly import build_weekly_summary
 from services import (
     automation,
     billing,
@@ -102,6 +102,7 @@ from services import (
     cloudflare,
     crux,
     deadlines,
+    findings,
     github,
     gsc,
     health,
@@ -112,6 +113,7 @@ from services import (
     lag,
     maintenance,
     notifier,
+    outside,
     published,
     railway,
     register,
@@ -121,6 +123,7 @@ from services import (
     servers,
     settings,
     sitestatus,
+    todo,
     updates,
     yandex_webmaster,
 )
@@ -406,6 +409,7 @@ async def _note_cannot_check(url: str, site_id: int, reason: str | None):
             label=esc(site_label(url)), why=esc(reason or t("неизвестная причина"))), Priority.NORMAL, site_id=site_id)
     if sent:
         _cannot_check_noted.add(site_id)
+        await todo.remember([(f"site:{site_id}:blind", "⚠️")])
 
 
 # ── Alert delivery: at least once ────────────────────────────────────────────
@@ -531,10 +535,16 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
     try:
         if incident_id is not None:
             await _record_alert(incident_id, False)
-        paused = await maintenance.is_paused(site_id)
+        paused, about = await maintenance.is_paused(site_id), None
+        if incident_id is not None:
+            with _isolated("What the alert is about"):      # as the text has it: a check may come while it is being sent
+                about = await findings.about(incident_id)
         sent = await notifier.send(text, priority, site_id=site_id, reply_markup=kb, always_ring=always_ring,
                                    to_helpers=to_helpers, helper_text=helper_text, announces=incident_id)
         if paused:
+            if incident_id is not None:
+                with _isolated("What the held alert is about"):
+                    await notifier.note_held(incident_id, about)
             return None
         if incident_id is not None:
             # Only a message that is out (delivered, queued or in the outbox)
@@ -542,7 +552,7 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
             # happened — no admin yet, the bot blocked, a text Telegram will
             # never take — and the incident stays for deliver_missed_alerts.
             if sent:
-                await _record_alert(incident_id, True)
+                await _record_alert(incident_id, True, about)
                 _refused.pop(incident_id, None)
             else:
                 _refused[incident_id] = time.monotonic()
@@ -552,7 +562,7 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
             _in_flight.discard(incident_id)
 
 
-async def _record_alert(incident_id: int, alerted: bool):
+async def _record_alert(incident_id: int, alerted: bool, about: tuple[str, str] | None = None):
     """The mark must never cost the alert itself: a DB that refuses writes
     is logged, and a sent alert is remembered in memory instead."""
     try:
@@ -562,6 +572,10 @@ async def _record_alert(incident_id: int, alerted: bool):
         logger.warning("Could not record the alert of incident %s: %s", incident_id, e)
         if alerted:
             _sent_unrecorded.add(incident_id)
+        return
+    if alerted:
+        with _isolated("What the alert was about"):
+            await (todo.remember([about]) if about else findings.alerted(incident_id))
 
 
 def _missed_alert_text(inc: dict, label: str | None = None) -> str:
@@ -1491,8 +1505,36 @@ async def run_dns_checks():
                                        reply_markup=domain_keyboard(await _registrar_of(change["host"])))
             # A name that stopped answering keeps its baseline: «не отвечает»
             # is not an answer, and the last known one is what the owner compares with.
+            if sent:
+                await _dns_waits(change)
             if sent and not change.get("failing"):
                 await set_dns_state(change["host"], change["rtype"], change["new"])
+    await _dns_back()
+
+
+async def _dns_waits(change: dict):
+    """The new value becomes the baseline, so no check will say it again: it waits in «📋 Дела»."""
+    host, rtype, failing = change["host"], change["rtype"], bool(change.get("failing"))
+    key = f"dns:{host}:{rtype}{':down' if failing else ''}"
+    before = (await todo.events()).get(key) or {}
+    words = (t("запись {rtype} не отвечает") if failing else t("запись {rtype} пропала") if change["new"] == "—"
+             else t("запись {rtype} изменилась")).format(rtype=rtype)
+    await todo.happened(
+        key, icon="🔴" if change["critical"] or before.get("icon") == "🔴" else "🟠", section="sites", title=host, words=words,
+        callback=None, host=host, rtype=rtype, failing=failing, was=before.get("was", change["old"]),
+        todo=t("проверь записи у регистратора; дело закроется само, когда DNS ответит") if failing else
+        t("менял сам — нажми «Сделал»; не менял — верни прежнее у регистратора: {old}").format(old=before.get("was", change["old"])))
+    if not failing:
+        await todo.show([f"own:event:{key}"])       # changed once more: not behind the answer to the change before
+
+
+async def _dns_back():
+    """The old value is back, the name answers again, or it is not watched any more."""
+    hosts = {host_of(u) for u in await get_active_host_urls()}
+    hosts |= {registrable_domain(h) for h in hosts if h}
+    await todo.close([key for key, e in (await todo.events()).items() if key.startswith("dns:") and (
+        e["host"] not in hosts or (not dns_checker.failing(e["host"], e["rtype"]) if e["failing"]
+                                   else await dns_checker.came_back(e["host"], e["rtype"], e["was"])))])
 
 
 MAIL_RECHECK_MIN = 10
@@ -2742,6 +2784,7 @@ async def send_db_backup_to_telegram():
     off-host copy with zero extra infrastructure. Without tokens and
     secrets, never into a group; it can be switched off in «🔔 Когда писать».
     Skipped while a server takes the copy every night (handle_backup)."""
+    await todo.close(["weekly_copy"])        # last week's; said anew below if it fails again
     if not settings.weekly_backup():
         return
     pulled = await pulled_at()
@@ -2752,8 +2795,10 @@ async def send_db_backup_to_telegram():
           "нет — после восстановления на новом сервере подключения нужно будет ввести заново. Чтобы "
           "восстановить — пришли мне этот файл."))
     if problem:
+        await todo.happened("weekly_copy", icon="🟠", section="copies", title=t("Еженедельная копия базы"),
+                            words=t("не отправилась"), callback="blk:copies", todo=t("скачай её кнопкой в «💾 Копии»"))
         await notifier.send(t("🟠 Еженедельную копию базы не прислал: {why}.\n"
-                              "Ночные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «🤖 Боты и задачи» → "
+                              "Ночные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «💾 Копии» → "
                               "«💾 Скачать копию базы».").format(why=esc(problem)))
 
 
@@ -2921,6 +2966,59 @@ def _with_rows(kb: InlineKeyboardMarkup | None, first: list[list[InlineKeyboardB
 
 @_once("morning_report", mark=True)
 async def send_morning_report(late: bool = False):
+    full = settings.digest_full()
+    if full:
+        await _full_digest(late)
+    else:
+        await _morning_news()
+    # The evening compares against this: it comes only for what is new since.
+    # The report is out: a mark the disk refuses is a database problem
+    # (health says so), not a broken report.
+    try:
+        if full:
+            await _morning_news(after_digest=True)
+        await set_state("morning_sent_at", datetime.now(UTC).isoformat(timespec="seconds"))
+    except sqlite3.OperationalError as e:
+        health.db_write_failed(e)
+
+
+MORNING_THINGS = 8
+_IN_DIGEST = ("site:", "mail:", "report:", "stale:", "job:")      # what the full digest has a line for
+
+
+def _todo_button(icon: str, n: int) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=t("{icon} Разобрать дела ({n})").format(icon=icon, n=n), callback_data="todo:a")
+
+
+async def _morning_news(after_digest: bool = False):
+    """Only what is new in «📋 Дела» and has had no message of its own, and
+    what the owner put off until today; nothing of the kind — nothing is
+    sent. after_digest: less what the full digest has just said."""
+    things, aside = await todo.waiting()
+    back = await todo.tidy([x.key for x in (*things, *aside)])
+    for s in await get_all_sites():     # its first audit is among the things now
+        await set_state(f"seo_first_audit:{s['id']}", None)
+    new = await todo.new(todo.seen(things))
+    owed = {x.key for x in things if any(todo.concerns(b, x.key) for b in back)}
+    await todo.remember((x.key, x.icon) for x in things if x.said and x.key not in owed)   # a message of its own has said it
+    news = [x for x in things if x.key in new and (x.key in owed or not (x.said or after_digest and x.key.startswith(_IN_DIGEST)))]
+    if not news:
+        await todo.show(back)       # seen on a screen since
+        return
+    lines = [t("🌅 Новое к утру: {n}").format(n=len(news)), ""]
+    lines += [f"{i}. {todo.line(x)}" for i, x in enumerate(news[:MORNING_THINGS], 1)]
+    if len(news) > MORNING_THINGS:
+        lines.append(t("… и ещё {n}").format(n=len(news) - MORNING_THINGS))
+    kb = InlineKeyboardMarkup(inline_keyboard=[[_todo_button(things[0].icon, len(things))]])
+    if await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=kb):
+        said = news[:MORNING_THINGS]        # the rest is news still, until seen
+        await todo.remember(todo.seen(said))
+        unsaid = [x.key for x in news[MORNING_THINGS:]]
+        await todo.show(b for b in back if not any(todo.concerns(b, key) for key in unsaid))
+
+
+async def _full_digest(late: bool):
+    """«🌅 Каждый сайт»: a line per site, every morning."""
     # The morning report IS the daily digest — it must arrive even when its
     # hour falls inside quiet hours (still deferred by an explicit mute).
     # Split, not clipped: sixty down sites are sixty lines the owner needs.
@@ -2938,13 +3036,6 @@ async def send_morning_report(late: bool = False):
     if await cf_audit.recent():
         rows.append([InlineKeyboardButton(text=t("📋 Что изменилось"), callback_data="cfa:list")])
     await notifier.send(parts[-1], Priority.DIGEST, reply_markup=_with_rows(kb, rows))
-    # The evening compares against this: it comes only for what is new since.
-    # The report is out: a mark the disk refuses is a database problem
-    # (health says so), not a broken report.
-    try:
-        await set_state("morning_sent_at", datetime.now(UTC).isoformat(timespec="seconds"))
-    except sqlite3.OperationalError as e:
-        health.db_write_failed(e)
 
 
 @_once("evening_report", mark=True)
@@ -2959,7 +3050,14 @@ async def send_evening_report():
     news = [i for i in await get_active_incidents()
             if i["severity"] == "critical" or since is None
             or (parse_sqlite_utc(i["created_at"]) or since) >= since.replace(microsecond=0)]
-    if not news:
+    things, aside = await todo.waiting()
+
+    def subjects(found) -> set[tuple[str, str]]:      # («site» / «mail», the site it belongs to)
+        return {(kind, str(x.callback if kind == "mail" else x.key).split(":")[1])
+                for x in found if (kind := x.key.split(":")[0]) in ("site", "mail")}
+    put_off = subjects(aside) - subjects(things)
+    if all(("mail" if i["check_type"] in MAIL_CHECKS else "site", str(i["site_id"])) in put_off for i in news):
+        # «молчу, пока не станет хуже»
         return
     parts = chunks(await _status_snapshot("evening", extras=False))
     for part in parts[:-1]:
@@ -2967,10 +3065,43 @@ async def send_evening_report():
     await notifier.send(parts[-1], Priority.DIGEST, reply_markup=_with_rows(None, await _problems_row()))
 
 
+WEEK_CHARS = 2500       # the rest of the message is for what waits under the summary
+
+
+def _fit(lines: list[str], limit: int) -> list[str]:
+    """Whole lines within the limit; the count of the rest instead of them."""
+    out, size = [], 0
+    for i, line in enumerate(lines):
+        size += len(line) + 1
+        if size > limit:
+            return [*out, t("… и ещё {n}").format(n=len(lines) - i)]
+        out.append(line)
+    return out
+
+
+async def _send_week():
+    """One message: how the sites did and how much waits for the owner; the
+    whole report — search, incidents, speed, GitHub — is behind a button."""
+    things, _ = await todo.waiting()
+    lines = _fit((await build_weekly_summary()).split("\n"), WEEK_CHARS)
+    rows = [[InlineKeyboardButton(text=t("📊 Подробно"), callback_data="weekly:full:a")]]
+    if things:
+        lines += ["", t("{icon} В «📋 Дела» ждёт: {n}").format(icon=things[0].icon, n=len(things))]
+        rows.append([_todo_button(things[0].icon, len(things))])
+    if await heartbeats.watchdog() is None:
+        lines += ["", heartbeats.watchdog_digest_line(None)[0]]
+        rows += _watchdog_kb().inline_keyboard
+    unwatched = await published.sunday_message()
+    if unwatched:
+        lines += ["", unwatched[0]]
+        rows += unwatched[1].inline_keyboard if unwatched[1] else []
+    await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
 @_once("weekly_report", mark=True)
 async def send_weekly_report():
-    """Sunday: dependency check, GitHub hygiene, weekly digest, the response
-    time where it moved, off-host DB copy. A failed side check never
+    """Sunday: dependency check, GitHub hygiene, the week in one message,
+    off-host DB copy. A failed side check never
     stops the digest."""
     try:
         await updates.run_dependency_watch()
@@ -2986,17 +3117,7 @@ async def send_weekly_report():
         logger.exception("What is published but not watched: the read failed")
     failed = None
     try:
-        text, speed = await build_weekly_report()
-        # Split, not clipped: the sections at the end (dependencies, GitHub)
-        # are the ones a long site list would cut off.
-        for part in chunks(text):
-            await notifier.send(part, Priority.DIGEST)
-        if speed:   # only the sites whose speed moved; nothing when none did
-            for msg in chunks("\n".join([t("⏱ Скорость за неделю — где она менялась:"), *speed])):
-                await notifier.send(msg, Priority.DIGEST)
-        unwatched = await published.sunday_message()
-        if unwatched:
-            await notifier.send(unwatched[0], Priority.DIGEST, reply_markup=unwatched[1])
+        await _send_week()
     except Exception as e:
         logger.exception("Weekly report failed")
         failed = e
@@ -3025,6 +3146,7 @@ _JOB_TITLES = {
     "index_checks": "проверка индексации",
     "card_pictures": "снимки страниц для карточек", "card_pictures_soon": "снимки страниц для карточек",
     "links_checks": "обход ссылок",
+    "github_refresh": "сверка с GitHub",
     "dns_checks": "проверка DNS",
     "mail_checks": "проверка почты", "mail_checks_soon": "проверка почты", "mail_recheck": "проверка почты",
     "security_checks": "проверка безопасности", "security_checks_soon": "проверка безопасности",
@@ -3052,6 +3174,7 @@ _JOB_TITLES = {
     "quiet_flush": "сводка отложенных сообщений",
     "billing": "оплаты серверов",
     "deadlines": "напоминания о сроках",
+    "outside": "проверка, что серверы закрыты снаружи", "outside_again": "проверка, что серверы закрыты снаружи", "outside_soon": "проверка, что серверы закрыты снаружи",
     "railway_trial": "напоминание о пробном периоде Railway",
     "retention": "ночная очистка базы",
     "db_backup": "ночная копия базы",
@@ -3085,6 +3208,11 @@ def _on_job_event(event):
     task = asyncio.get_running_loop().create_task(_tell_job_broken(t(_JOB_TITLES.get(job_id, job_id)), why))
     _listener_tasks.add(task)
     task.add_done_callback(_listener_tasks.discard)
+
+
+def broken_jobs() -> dict[str, str]:
+    """{id: the owner's words} of what the bot itself fails to run now."""
+    return {job_id: t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_job_told, *_failed_jobs})}
 
 
 async def _tell_job_broken(title: str, why: str):
@@ -3140,6 +3268,7 @@ def _cron_specs() -> dict[str, dict]:
         "visitor_checks": dict(_before_morning(50), jitter=OUTSIDE_JITTER_SEC),
         "region_checks": dict(hour="*/6", minute=17, jitter=OUTSIDE_JITTER_SEC),
         "deep_checks": dict(minute=40),
+        "outside": dict(hour="5,17", minute=10, jitter=OUTSIDE_JITTER_SEC),
         "retention": dict(hour=3, minute=30),
         "db_backup": dict(hour=3, minute=45),
         "morning_report": dict(hour=_hour(settings.morning_hour(), 9), minute=0),
@@ -3278,6 +3407,8 @@ def setup_scheduler() -> AsyncIOScheduler:
     job(deliver_missed_alerts, lambda: IntervalTrigger(minutes=1, timezone=UTC), "missed_alerts",
         misfire_grace_time=60)
     job(updates.run_deploy_watch, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC), "deploy_watch")
+    # The Sunday look at GitHub, asked again while something in it waits in «📋 Дела».
+    job(github.refresh, lambda: IntervalTrigger(hours=1, start_date=soon + timedelta(minutes=7), timezone=UTC), "github_refresh")
     job(run_integration_health, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC),
         "integration_health")
     # The Cloudflare account's audit log: a dangerous change rings within a quarter hour.
@@ -3296,6 +3427,10 @@ def setup_scheduler() -> AsyncIOScheduler:
     # Sign-ins, tokens and keys that end (services.deadlines): after the file they may come from.
     job(deadlines.run, lambda: IntervalTrigger(hours=1, start_date=soon + timedelta(minutes=2), timezone=UTC),
         "deadlines")
+    # Servers must be closed from the internet (services.outside).
+    job(outside.run, lambda: _cron(**specs["outside"]), "outside", misfire_grace_time=3600)
+    job(outside.run, lambda: DateTrigger(run_date=soon + timedelta(minutes=30), timezone=UTC), "outside_soon")
+    job(outside.run_again, lambda: IntervalTrigger(minutes=5, timezone=UTC), "outside_again")
     if config.on_railway:
         # One reminder around day 25 of Railway's 30-day trial (services.railway).
         job(railway.remind_if_due, lambda: IntervalTrigger(hours=6, start_date=soon, timezone=UTC),

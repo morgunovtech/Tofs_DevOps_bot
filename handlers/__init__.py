@@ -31,6 +31,7 @@ from handlers import (
     sites,
     speed,
     start,
+    todo,
     tune,
 )
 from handlers.common import (
@@ -58,7 +59,7 @@ admin.callback_query.middleware(DropInputOnNavigation())
 admin.callback_query.middleware(ForgetWizardDoor())
 admin.include_routers(
     bottom.router,   # first: a bottom button aborts any pending input
-    menu.router, about.router, blocks.router, mute.router, alerts.router, cloudflare.router, incidents.router, sites.router,
+    menu.router, about.router, todo.router, blocks.router, mute.router, alerts.router, cloudflare.router, incidents.router, sites.router,
     site_settings.router, settings.router, billing.router, maintenance.router, heartbeats.router,
     seo.router, links.router, setup.router, mail.router, published.router,
     security.router, speed.router, automation.router, tune.router,

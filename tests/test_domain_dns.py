@@ -239,6 +239,47 @@ async def test_a_rotating_pool_is_not_a_move_but_a_new_host_is(bot, db, monkeypa
     assert await get_dns_state("ex.test", "A") == "9.9.9.9"
 
 
+async def test_the_old_address_back_closes_the_thing_and_the_same_move_is_news(bot, db, monkeypatch):
+    zone = FakeZone(monkeypatch)
+    await db.activate_or_create_site("https://ex.test")
+    zone.answers[("ex.test", "A")] = ["1.1.1.1"]
+    await scheduler.run_dns_checks()
+    for said in (1, 2):
+        zone.answers[("ex.test", "A")] = ["9.9.9.9"]
+        for _ in range(2):
+            await scheduler.run_dns_checks()
+        assert len(bot.sent) == said and list(await scheduler.todo.events()) == ["dns:ex.test:A"]
+        zone.answers[("ex.test", "A")] = ["1.1.1.1"]
+        await scheduler.run_dns_checks()
+        assert await scheduler.todo.events() == {} and await get_dns_state("ex.test", "A") == "1.1.1.1"
+
+
+async def test_a_record_that_was_not_there_is_gone_again(bot, db, monkeypatch):
+    zone = FakeZone(monkeypatch)
+    await db.activate_or_create_site("https://ex.test")
+    await scheduler.run_dns_checks()
+    zone.answers[("ex.test", "AAAA")] = ["2001:db8::1"]
+    for _ in range(2):
+        await scheduler.run_dns_checks()
+    assert list(await scheduler.todo.events()) == ["dns:ex.test:AAAA"]
+    zone.answers[("ex.test", "AAAA")] = []
+    await scheduler.run_dns_checks()
+    assert await scheduler.todo.events() == {}
+
+
+async def test_a_name_behind_a_cname_again_leaves_no_failing_a(bot, db, monkeypatch):
+    zone = FakeZone(monkeypatch)
+    await db.activate_or_create_site("https://www.ex.test")
+    for rtype in ("A", "AAAA", "CNAME"):
+        zone.answers[("www.ex.test", rtype)] = None
+    for _ in range(3):
+        await scheduler.run_dns_checks()
+    assert "dns:www.ex.test:A:down" in await scheduler.todo.events()
+    zone.answers[("www.ex.test", "CNAME")] = ["x.pages.dev"]
+    await scheduler.run_dns_checks()
+    assert await scheduler.todo.events() == {}
+
+
 async def test_a_record_that_vanished_is_said_at_once(bot, db, monkeypatch):
     zone = FakeZone(monkeypatch)
     await db.activate_or_create_site("https://ex.test")

@@ -26,14 +26,17 @@ from handlers import (
     alerts,
     automation,
     blocks,
+    commands,
     common,
     incidents,
     menu,
     mute,
+    overview,
     site_settings,
     sites,
     speed,
     start,
+    todo,
 )
 from handlers import (
     billing as bill_screens,
@@ -89,6 +92,7 @@ from services import (
     index_status,
     maintenance,
     notifier,
+    outside,
     railway,
     register,
     screenshots,
@@ -99,7 +103,7 @@ from services import (
 )
 from services import settings as settings_service
 from utils import i18n
-from utils.clock import now_local
+from utils.clock import now_local, utcnow
 from utils.i18n import fmt_duration, plural, t
 from utils.text import clip, day_words, fmt_date
 
@@ -150,15 +154,14 @@ def test_config_lang_and_the_timezone_default():
     assert _config_with({"BOT_LANG": "fr"})["lang"] == "ru"
 
 
-def test_bottom_buttons_and_common_texts():
-    labels = [b.text for row in common.bottom().keyboard for b in row]
-    assert labels == ["🏠 Home", "📖 What I do", "❓ Icons"]
+def test_common_texts():
+    assert (t(common.HOME), t(common.HOW)) == ("🏠 Home", "📖 How I work")          # the two doors of the ☰ menu
     for text in (common.DENIED, common.HELPER_NOTE, common.ELSEWHERE, common.NO_OWNER, common.HEARTBEAT_SECRET_NOTE,
                  common.NOT_DELETED, common.STALE_BUTTON, common.NOT_UNDERSTOOD, common.STALE_TAP,
-                 start.PRIVATE_ONLY, start.TRY_AGAIN, start.HELP, start.BOTTOM_NOTE, *start._HELPER_ANSWERS.values()):
+                 start.PRIVATE_ONLY, start.TRY_AGAIN, commands.GONE, *start._HELPER_ANSWERS.values()):
         english_only(t(text))
     assert buttons(common.back_button()) == ["🏠 Home"]
-    assert buttons(common.back_button("← Что я умею", "about:main")) == ["← What I do"]
+    assert buttons(common.back_button("← Как я работаю", "about:main")) == ["← How I work"]
     assert buttons(common.cancel_kb()) == ["✖️ Cancel"]
     assert buttons(start.tz_button()) == ["🕐 Change the time zone"]
 
@@ -188,31 +191,74 @@ async def test_main_screen(bot, db):
     screen_english(*await menu.build_main_menu())                       # before the first check
     await sitestatus.update(sid, "avail", status="ok", ms=90, error=None)
     text, kb = await menu.build_main_menu()
-    assert text.startswith("✅ All is well · checked at ") and "✅ ex.test · 0.09 s" in text
+    assert text.startswith("✅ All is well · checked at ") and "✅ Sites · 1 opens\n" in text
     screen_english(text, kb)
     await maintenance.pause_site(sid, 30)
     await notifier.set_mute(timedelta(hours=1))
     text, kb = await menu.build_main_menu()
-    assert "🔧 ex.test · being fixed, 0.09 s" in text and "🔕 Quiet until " in text
+    assert "🔕 Quiet until " in text
     screen_english(text, kb)
-    await maintenance.pause_site(sid, None)
-    await notifier.set_mute(None)
-    for i in range(menu.MAIN_SITES + 1):                                # the fold: «… and N more»
-        await db.activate_or_create_site(f"https://site{i}.test")
-    text, kb = await menu.build_main_menu()
-    assert "… and 2 more" in text
-    screen_english(text, kb)
-    english_only(menu.headline(["🟠", "🔴"], menu.checked_at(None)))
-    english_only(menu._due("сертификат", 5))
-    english_only(menu._due("домен", -1))
-    for icon, name, state in await menu.system_lines(None):
-        english_only(f"{icon} {name} {state}")
-    for part in await blocks.backup_state():
+    english_only(overview.headline(["🟠", "🔴"], overview.checked_at(None)))
+    english_only(overview._due("сертификат", 5))
+    english_only(overview._due("домен", -1))
+    for part in await overview.backup_state():
         english_only(part)
 
 
+async def test_sections_and_cards(bot, db, monkeypatch):
+    """The five sections, the card of a machine, of a bot and of a backup job, and «📋 Дела» in every state."""
+    for page in (blocks.bots_page, blocks.machines_page, blocks.copies_page, blocks.ends_page, todo.page, todo.aside_page):
+        screen_english(*await page())                                   # nothing in them yet
+    await db.activate_or_create_site("tcp://203.0.113.5:443")
+    for job in ("nas", "copybot"):
+        await settings_service.add_heartbeat_job(job, 1440)
+    report = {"title": "NAS", "kind": "server", "level": "warning", "items": [
+        {"name": "Backup B2", "text": "3 days old", "level": "warning", "todo": "look at the log"},
+        {"name": "Disk", "text": "88 %", "level": "warning"},
+        {"name": "Key", "text": "signed in", "level": "ok", "until": str(billing.today() + timedelta(days=90))}]}
+    for job in ("nas", "copybot"):
+        await heartbeat_ping(job)
+    await heartbeats.save_status("nas", heartbeats.parse_status(report))
+    await overview.set_section("copybot", "copies")
+    for i in range(menu.HOME_THINGS + 1):
+        await billing.add(f"Bill {i}", "$5", billing.today() + timedelta(days=1 + i % 3), 1, 1, None)
+    monkeypatch.setattr(railway, "on_railway", lambda: True, raising=False)
+    text, kb = await menu.build_main_menu()
+    assert "🟠 Needs you: 8" in text and "… and 3 more" in text
+    screen_english(text, kb)
+    for page in (blocks.bots_page, blocks.machines_page, blocks.copies_page, blocks.ends_page, todo.page):
+        screen_english(*await page())
+    screen_english(*await todo.page(1))
+    v = await overview.gather()
+    for server in v.servers:
+        screen_english(*blocks.machine_card(v, server))
+    for job in v.jobs:
+        screen_english(*blocks.job_card(v, job))
+    for thing in await todo.collect(v):
+        screen_english(*todo.card(thing))
+        screen_english("", todo._later_kb(thing))
+        for what in ("later", "d7", "done", "never"):
+            call = FakeCall(f"todo:{what}:{thing.tag}")
+            await todo.cb_answer(call)
+            screen_english(call.message.texts[-1], call.message.markups[-1])
+    screen_english(*await todo.aside_page())
+    screen_english(*await menu.build_main_menu())
+    screen_english(*await bill_screens.bells_screen())
+
+
+def test_machines_from_outside():
+    now = {"at": utcnow().isoformat()}
+    rows = [{**now, "why": why} for why in outside.WHY] + [
+        {}, {**now, "open": [22, 443]}, {**now, "open": [22], "allowed": [22]}, {**now, "open": []}, {**now, "open": [], "private": True}]
+    for row in rows:
+        english_only(outside._verdict(row).words)
+    screen_english(outside.alert_text("NAS", [22, 8080]), outside.allow_kb("job:nas", [22]))
+
+
 async def test_about(db):
-    screen_english(about.features_text(), about.features_keyboard())
+    screen_english(about.how_text(), about.how_keyboard())
+    await settings_service.set_digest_full(True)
+    english_only(about.how_text())
     screen_english(*await about.modules_page())
 
 

@@ -60,6 +60,13 @@ async def update(site_id: int, section: str, **fields):
         await set_state(f"status:{site_id}", json.dumps(data, ensure_ascii=False))
 
 
+async def known_marks(site_id: int, section: str) -> dict:
+    """{"marks": […]} of the last look that saw something, {} — none yet:
+    a look that failed passes them on."""
+    found = (await get(site_id)).get(section)
+    return {"marks": found["marks"]} if isinstance(found, dict) and "marks" in found else {}
+
+
 async def update_with_check(site_id: int, section: str, fields: dict, check: dict,
                             hosting: str | None = None):
     """update() plus the check's history row (and a changed hosting) in

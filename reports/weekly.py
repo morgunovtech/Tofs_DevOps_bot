@@ -3,8 +3,8 @@ without a single outage as one line), the response time of the week only
 where it moved (a sparkline per such site, no image libraries), what is
 open now and what was solved this week, facts of normal operation
 (certificates that renewed by themselves), search metrics and the
-dependency check — sent every Sunday. This is where everything 🟠 is
-promised to show up."""
+dependency check. Every Sunday the summary goes out as one message
+(build_weekly_summary); the whole report opens from its button."""
 
 import logging
 import statistics
@@ -177,7 +177,32 @@ async def build_weekly_report() -> tuple[str, list[str]]:
     """(summary text, speed lines) — the speed goes out as a separate
     message so a long one never pushes the summary past the limit."""
     sites = await get_all_sites()
-    lines = [t("📊 Итоги недели") + "\n"]
+    found, chart = await _sites_week(sites)
+    lines = [t("📊 Итоги недели") + "\n", *found]
+
+    async def search() -> list[str]:
+        pages = [s for s in sites if is_web_page(s["url"], s.get("http_method"))]
+        closed = frozenset([short_host(s["url"]) for s in pages if await search_closed.since(s["id"])])
+        found = await search_metrics_lines([s["url"] for s in pages], closed) + await rich_lines(pages)
+        return ["", *found] if found else []
+
+    async def deps() -> list[str]:
+        found = updates.summary_lines(await updates.last_check())
+        return ["", *found] if found else []
+
+    async def hygiene() -> list[str]:
+        found = github.summary_lines(await github.last_report())
+        return ["", *found] if found else []
+
+    for name, make in (("Поиск", search), ("Инциденты", incidents_block),
+                       ("Продления", lambda: renewals_block(sites)), ("Зависимости", deps), ("GitHub", hygiene)):
+        lines += await _section(name, make)
+    return "\n".join(lines), chart
+
+
+async def _sites_week(sites: list[dict]) -> tuple[list[str], list[str]]:
+    """(a line per site that was down and one for the rest, the speed lines)"""
+    lines: list[str] = []
     series: dict[str, list[dict]] = {}
     slow: dict[str, int] = {}
     clean: list[int | None] = []   # the answer times of the sites without an outage
@@ -211,26 +236,16 @@ async def build_weekly_report() -> tuple[str, list[str]]:
         lines.append(t("✅ {n} {sites} — без сбоев за неделю и за месяц").format(n=n, sites=plural(n, "сайт", "сайта", "сайтов"))
                      + ((t(", отвечает за {range}") if n == 1 else t(", отвечают за {range}")).format(range=_range(ms)) if ms else ""))
 
-    chart = speed_lines(series, slow)
+    return lines, speed_lines(series, slow)
 
-    async def search() -> list[str]:
-        pages = [s for s in sites if is_web_page(s["url"], s.get("http_method"))]
-        closed = frozenset([short_host(s["url"]) for s in pages if await search_closed.since(s["id"])])
-        found = await search_metrics_lines([s["url"] for s in pages], closed) + await rich_lines(pages)
-        return ["", *found] if found else []
 
-    async def deps() -> list[str]:
-        found = updates.summary_lines(await updates.last_check())
-        return ["", *found] if found else []
-
-    async def hygiene() -> list[str]:
-        found = github.summary_lines(await github.last_report())
-        return ["", *found] if found else []
-
-    for name, make in (("Поиск", search), ("Инциденты", incidents_block),
-                       ("Продления", lambda: renewals_block(sites)), ("Зависимости", deps), ("GitHub", hygiene)):
-        lines += await _section(name, make)
-    return "\n".join(lines), chart
+async def build_weekly_summary() -> str:
+    """The Sunday message itself: the sites, and what was solved in a line."""
+    lines, _ = await _sites_week(await get_all_sites())
+    solved = sum(1 for i in await get_incidents_since(7) if i["resolved"])
+    if solved:
+        lines.append(t("✅ Решено за неделю: {n}").format(n=solved))
+    return "\n".join([t("📊 Итоги недели"), "", *(lines or [t("Сайтов пока нет.")])])
 
 
 async def _section(name: str, make) -> list[str]:

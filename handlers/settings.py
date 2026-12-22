@@ -16,9 +16,8 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from config import config
 from db.database import get_all_sites
 from handlers import billing as billing_screen
-from handlers.blocks import backup_state
 from handlers.common import STALE_TAP, ack, back_button, cancel_kb, cb_int, mark, render
-from handlers.menu import mute_until_local
+from handlers.overview import backup_state, mute_until_local
 from handlers.tune import hub_summary
 from monitors import region
 from reports.scheduler import reschedule_all
@@ -33,6 +32,7 @@ from services import (
     public_urls,
     runtime,
     settings,
+    updates,
     yandex_webmaster,
 )
 from utils.clock import now_local, stamp
@@ -114,7 +114,7 @@ async def hub_text() -> str:
     visitors = sp
     helpers_now = ", ".join(h["name"] for h in await helpers.helpers()) or t("нет")
     backup = (await backup_state())[1] + (t(" · по воскресеньям в личку") if settings.weekly_backup() else "")
-    return (t("⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}\n💳 Оплата серверов — {billing}").format(write=esc(write), silence=esc(silence), helpers_now=esc(helpers_now), connections=esc(connections), visitors=esc(visitors), backup=esc(backup), timezone=esc(settings.timezone()), time=now_local().strftime('%H:%M'), tune=esc(hub_summary()), billing=esc(await billing_screen.summary())))
+    return (t("⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}\n💳 Оплаты — {billing}\n🔄 Версия — {version}").format(version=esc(await updates.version_words()), write=esc(write), silence=esc(silence), helpers_now=esc(helpers_now), connections=esc(connections), visitors=esc(visitors), backup=esc(backup), timezone=esc(settings.timezone()), time=now_local().strftime('%H:%M'), tune=esc(hub_summary()), billing=esc(await billing_screen.summary())))
 
 
 def hub_kb() -> InlineKeyboardMarkup:
@@ -127,7 +127,8 @@ def hub_kb() -> InlineKeyboardMarkup:
          InlineKeyboardButton(text=t("💾 Копия базы"), callback_data="menu_backup")],
         [InlineKeyboardButton(text=t("🕐 Часовой пояс"), callback_data="menu_tz"),
          InlineKeyboardButton(text=t("🛠 Тонкие настройки"), callback_data="menu_tune")],
-        [InlineKeyboardButton(text=t("💳 Оплата серверов"), callback_data="bill:list")],
+        [InlineKeyboardButton(text=t("💳 Оплаты"), callback_data="bill:list"),
+         InlineKeyboardButton(text=t("📖 Как я работаю"), callback_data="about:main")],
         [InlineKeyboardButton(text=t("🏠 Главная"), callback_data="menu_main")]])
 
 
@@ -253,7 +254,7 @@ def _reports_kb() -> InlineKeyboardMarkup:
 
 def _reports_text() -> str:
     evening = settings.evening_hour()
-    return (t("🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась.\n🔔 Будить: {words5}.").format(morning_hour=settings.morning_hour(), words=t("строка на каждый сайт") if settings.digest_full() else t("только то, что не так, и число сайтов в порядке"), words2=t("выключена") if evening is None else t("{evening}:00, только если появилось новое после утренней сводки или что-то лежит (🔴)").format(evening=evening), weekly_hour=settings.weekly_hour(), words5=t("только когда сайт лёг — остальное, даже критичное, ждёт тихие часы") if settings.ring_only_down() else t("всё критичное: сайт лёг, смена NS-серверов, сайт закрыт от поиска")))
+    return (t("🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — одно сообщение, подробности — по кнопке.\n🔔 Будить: {words5}.").format(morning_hour=settings.morning_hour(), words=t("строка на каждый сайт") if settings.digest_full() else t("только если появилось новое"), words2=t("выключена") if evening is None else t("{evening}:00, только если появилось новое после утренней сводки или что-то лежит (🔴)").format(evening=evening), weekly_hour=settings.weekly_hour(), words5=t("только когда сайт лёг — остальное, даже критичное, ждёт тихие часы") if settings.ring_only_down() else t("всё критичное: сайт лёг, смена NS-серверов, сайт закрыт от поиска")))
 
 
 # ── Silence: the five ways the bot keeps quiet, on one screen ────────────────

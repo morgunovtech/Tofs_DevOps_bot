@@ -5,8 +5,9 @@ The bot cannot safely upgrade its own packages inside an immutable container
 What it CAN do:
 
   * on startup, notice that Python or an installed package changed since
-    the last boot and say so («🔄 Бот обновился: aiohttp 3.10 → 3.14»); a
-    new build with the same versions is a log line, not a message;
+    the last boot: the version and its day go into «⚙️ Настройки», what
+    changed underneath into the log — nothing is asked of the owner, so no
+    message;
   * every hour, notice that the newest commit on main failed to deploy while
     the bot still runs an older build — then every next update fails too;
   * once a week, ask OSV about known vulnerabilities in every installed
@@ -18,6 +19,7 @@ newer version on PyPI is therefore not news: it installs itself on Saturday.
 Only what that pipeline cannot do alone is reported.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -34,8 +36,9 @@ from config import config
 from db.database import get_state, set_state
 from services import integrations, notifier
 from services.notifier import Priority
+from utils.clock import to_local, utcnow
 from utils.i18n import plural, t
-from utils.text import err_text, esc, esc_attr, fmt_date
+from utils.text import day_words, err_text, esc, esc_attr, fmt_date, parse_iso_utc
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +81,14 @@ def installed_versions() -> dict[str, str]:
 
 # ── Startup: "what changed since last boot?" ─────────────────────────────────
 
+UPDATED = "deps:updated_at"
+
+
 async def report_startup_changes() -> bool:
-    """Tell the owner that the bot updated: one line «3.16.0 → 3.17.0» when
-    the version changed. What changed underneath — Python, the direct
-    dependencies by name, the rest as one «и ещё N» line — is for the one who
-    owns the code: in the same message and between versions only while
-    DEPENDENCY_WATCH is on. A new build with the same versions is a log line.
-    True when anything changed, build included: main.py re-runs the SEO
-    audit on that."""
+    """Notice that the bot updated — without a message: nothing is asked of
+    the owner. The day goes into the version line of «⚙️ Настройки», what
+    changed underneath (Python, packages) into the log. True when anything
+    changed, build included: main.py re-runs the SEO audit on that."""
     current = {
         "commit": config.app_commit,
         "version": config.app_version,
@@ -101,29 +104,26 @@ async def report_startup_changes() -> bool:
     except ValueError:
         return False
     new_build = bool(current["commit"]) and prev.get("commit") != current["commit"]
-    lines = []
-    if prev.get("python") != current["python"]:
-        lines.append(f"  • Python {esc(prev.get('python'))} → {esc(current['python'])}")
     old_pkgs = {_canonical(k): v for k, v in (prev.get("packages") or {}).items()}
-    changed = {name: (old_pkgs[name], ver) for name, ver in current["packages"].items()
-               if old_pkgs.get(name) and old_pkgs[name] != ver}
-    for name in PACKAGES:
-        if name in changed:
-            lines.append(f"  • {name} {esc(changed[name][0])} → {esc(changed[name][1])}")
-    others = sorted(set(changed) - set(PACKAGES))
-    if others:
-        n = len(others)
-        lines.append(t("  • и ещё {n} {words}: {items}{words2}").format(n=n, words=plural(n, 'вспомогательный пакет', 'вспомогательных пакета', 'вспомогательных пакетов'), items=esc(', '.join(others[:5])), words2='…' if n > 5 else ''))
-    details = lines if config.dependency_watch else []
+    changed = [f"{name} {old_pkgs[name]} → {ver}" for name, ver in sorted(current["packages"].items())
+               if old_pkgs.get(name) and old_pkgs[name] != ver]
+    if prev.get("python") != current["python"]:
+        changed.insert(0, f"Python {prev.get('python')} → {current['python']}")
     if current["version"] and prev.get("version") and prev["version"] != current["version"]:
-        head = t("🔄 Бот обновился: {old} → {new}").format(old=esc(prev["version"]), new=esc(current["version"]))
-        await notifier.send("\n".join([head, *details]), Priority.NORMAL)
-    elif details:
-        await notifier.send(t("🔄 Бот обновился:\n") + "\n".join(details), Priority.NORMAL)
+        await set_state(UPDATED, utcnow().isoformat(timespec="seconds"))
+        logger.info("Updated %s → %s", prev["version"], current["version"])
+    if changed:
+        logger.info("Changed underneath: %s", ", ".join(changed))
     elif new_build:
-        logger.info("New build %s → %s, same Python and packages: nothing to tell the owner",
-                    prev.get("commit"), current["commit"])
-    return bool(lines) or new_build
+        logger.info("New build %s → %s, same Python and packages", prev.get("commit"), current["commit"])
+    return bool(changed) or new_build
+
+
+async def version_words() -> str:
+    """«4.0.0, обновился 22 дек» for the settings."""
+    at = parse_iso_utc(await get_state(UPDATED))
+    version = config.app_version or t("не знаю")
+    return t("{version}, обновился {date}").format(version=version, date=day_words(to_local(at))) if at else version
 
 
 # ── Weekly: OSV + PRs waiting for a human ───────────────────────────────────
@@ -253,7 +253,7 @@ async def check_dependencies() -> dict:
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         vulns = await _vulnerabilities(session, versions)
         prs = await waiting_prs(session)
-    return {"vulns": vulns, "waiting_prs": prs,
+    return {"vulns": vulns, "waiting_prs": prs, "versions": {name: versions.get(name) for name in vulns or {}},
             "checked_at": datetime.now(UTC).isoformat(timespec="minutes")}
 
 
@@ -290,6 +290,46 @@ async def failed_deploy(session: aiohttp.ClientSession) -> dict | None:
             "log": failed[0].get("target_url") or "", "running": running}
 
 
+_stored = asyncio.Lock()       # deps:last_check is read, changed and written back by two jobs
+
+
+async def _recheck_vulns(session: aiohttp.ClientSession):
+    """The verdict is weekly, an update of the bot is not: a package of
+    another version than the one judged is judged again. Another version is
+    not a fixed one: until OSV has answered, the old finding stays."""
+    last, now = await last_check() or {}, installed_versions()
+    vulns, then = last.get("vulns") or {}, last.get("versions") or {}
+    changed = {name for name in vulns if then.get(name) != now.get(name)}
+    if not changed:
+        return
+    there = {name: now[name] for name in changed if name in now}
+    found = await _vulnerabilities(session, there) if there else {}
+    if found is None:
+        return
+    async with _stored:
+        last = await last_check() or {}
+        if (last.get("vulns") or {}) != vulns or (last.get("versions") or {}) != then:
+            return          # the weekly check has just said it itself
+        await set_state("deps:last_check", json.dumps({
+            **last, "vulns": {**{n: ids for n, ids in vulns.items() if n not in changed}, **found},
+            "versions": {**{n: v for n, v in then.items() if n not in changed}, **{n: there[n] for n in found}}}))
+
+
+async def _refresh_prs(session: aiohttp.ClientSession):
+    """The list is weekly, but a PR merged since then must leave «📋 Дела»
+    the same hour: asked again only while something waits."""
+    asked = await last_check() or {}
+    if not asked.get("waiting_prs"):
+        return
+    prs = await waiting_prs(session)
+    if prs is None:
+        return
+    async with _stored:
+        last = await last_check() or {}
+        if last.get("checked_at") == asked.get("checked_at"):      # else the weekly list is the newer one
+            await set_state("deps:last_check", json.dumps({**last, "waiting_prs": prs, "prs_unknown": False}))
+
+
 async def run_deploy_watch():
     """Say once per commit that the newest version did not deploy: the bot
     keeps working on the old build, so nothing else would ever show it —
@@ -301,6 +341,8 @@ async def run_deploy_watch():
         await set_state("deploy:failed", None)   # a newer build is running: that failure is history
     try:
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            await _refresh_prs(session)
+            await _recheck_vulns(session)
             failed = await failed_deploy(session)
     except _Unknown:
         return   # could not check — the last known state stays as it was
@@ -336,20 +378,22 @@ async def run_dependency_watch():
     if not config.dependency_watch:
         return
     result = await check_dependencies()
-    last = await last_check() or {}
-    if result["waiting_prs"] is None:
-        # GitHub did not answer: last week's list, marked as such.
-        result["waiting_prs"] = last.get("waiting_prs") or []
-        result["prs_unknown"] = True
-    if result["vulns"] is None:
-        # OSV did not answer: keep last week's verdict, say nothing new.
-        result["vulns"] = last.get("vulns") or {}
-        result["vulns_unknown"] = True
-        result["vulns_checked_at"] = last.get("vulns_checked_at")
+    async with _stored:
+        last = await last_check() or {}
+        if result["waiting_prs"] is None:
+            # GitHub did not answer: last week's list, marked as such.
+            result["waiting_prs"] = last.get("waiting_prs") or []
+            result["prs_unknown"] = True
+        if result["vulns"] is None:
+            # OSV did not answer: keep last week's verdict, say nothing new.
+            result["vulns"], result["versions"] = last.get("vulns") or {}, last.get("versions") or {}
+            result["vulns_unknown"] = True
+            result["vulns_checked_at"] = last.get("vulns_checked_at")
+        else:
+            result["vulns_checked_at"] = result["checked_at"]
         await set_state("deps:last_check", json.dumps(result))
+    if result.get("vulns_unknown"):
         return
-    result["vulns_checked_at"] = result["checked_at"]
-    await set_state("deps:last_check", json.dumps(result))
     vuln_ids = sorted(i for ids in result["vulns"].values() for i in ids)
     signature = ",".join(vuln_ids)
     prev = await get_state("deps:vulns_alerted") or ""
@@ -365,7 +409,7 @@ async def run_dependency_watch():
         sent = await notifier.send(
             t("🛡 В зависимостях бота нашлись известные уязвимости:\n")
             + "\n".join(lines)
-            + t("\n\nDependabot откроет PR с обновлением; после мержа и редеплоя я сообщу, что обновился."), Priority.NORMAL)
+            + t("\n\nDependabot откроет PR с обновлением; после мержа и редеплоя оно встанет само. Когда уязвимостей не останется — напишу."), Priority.NORMAL)
     else:
         sent = await notifier.send(
             t("✅ Уязвимых зависимостей больше нет."), Priority.NORMAL)

@@ -16,8 +16,6 @@ STRINGS: dict[str, str] = {
         "🌍 Audience countries\n\nMark the countries your sites' visitors live in. Every 30 minutes I ask the check-host.net servers in these countries to open each site's home page. If the site opens for me but not there twice in a row, I send a 🔴: «does not open from Russia».\n\nOnly the home page's address goes there, without a path or parameters; internal addresses never do. The servers stand in data centres: a block applied only by home or mobile providers may not show there.\n\nNow: {now}. No more than {limit} countries.",
     # ── handlers/common.py ──────────────────────────────────────────────────
     "🏠 Главная": "🏠 Home",
-    "📖 Что я умею": "📖 What I do",
-    "❓ Значки": "❓ Icons",
     "🔄 Проверить снова": "🔄 Check again",
     "✖️ Отмена": "✖️ Cancel",
     "⛔ Доступ только для администратора.": "⛔ Only the administrator can do that.",
@@ -43,9 +41,6 @@ STRINGS: dict[str, str] = {
     "В группе для этого мне нужно право администратора «Удаление сообщений».":
         "⚠️ I could not delete your message with the key — delete it yourself. "
         "In a group I need the «Delete messages» admin right for that.",
-    "Кнопка устарела — нажми «🏠 Главная» под полем ввода": "This button is outdated — tap «🏠 Home» under the input field",
-    "Не понял. Всё — кнопками под полем ввода: 🏠 Главная, 📖 Что я умею, ❓ Значки.":
-        "I did not get that. Everything is on the buttons under the input field: 🏠 Home, 📖 What I do, ❓ Icons.",
     "⌛ Это нажатие пришло, пока я был выключен или перезапускался, — ничего не сделал. "
     "Если это ещё нужно, нажми кнопку снова.":
         "⌛ This tap arrived while I was off or restarting — I did nothing. "
@@ -74,63 +69,6 @@ STRINGS: dict[str, str] = {
         "You can become the owner only in a private chat with me: open it and tap Start. "
         "A group for alerts is set with TELEGRAM_ADMIN_CHAT_ID and TELEGRAM_ADMIN_USER_ID.",
     "Я только что запустился — нажми /start ещё раз.": "I have just started — send /start again.",
-    "🐕 TofsDevOps следит за твоими сайтами и пишет, только когда что-то сломалось.\n\n"
-    "Что значат значки:\n"
-    "🔴 — нужно действие сейчас: сайт не открывается, кто-то сменил настройки домена, сайт закрыли "
-    "от поисковиков. Звоню даже ночью и в тишину.\n"
-    "🟠 — нужно действие, но не сегодня: например, сертификат скоро закончится. Приходит без звука.\n"
-    "✅ — всё в порядке или снова работает.\n"
-    "⚠️ — не смог проверить: сам попробую ещё раз.\n"
-    "⏳ — жду первой проверки или первой связи.\n"
-    "ℹ️ — к сведению: не проблема, делать ничего не нужно.\n"
-    "🔧 — ты чинишь сайт («🔧 Я чиню»): проверяю, но не пишу о нём.\n\n"
-    "Где что:\n"
-    "🏠 Главная (кнопка под полем ввода) — всё на одном экране, по блокам: сайты, почта, боты и "
-    "системы (и то, что о себе присылают твои боты). Кнопка блока открывает всё о нём, там же «➕ Добавить».\n"
-    "🌐 Сайты → карточка сайта — проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность; "
-    "⚙️ Настройки сайта — как часто проверять, фраза на странице, метод и заголовки запроса для API.\n"
-    "🤖 Боты и задачи — задачи по расписанию и другие боты, внешний сторож.\n"
-    "⚙️ Настройки — 🔔 Когда писать (сводки, звонок, пробная тревога), 🔕 Тишина (помолчать, тихие часы, "
-    "плановые работы), 👥 Помощники, 🔌 Подключения (вторая точка, Google, Яндекс, Cloudflare, GitHub, сторож), "
-    "🌍 Для посетителей (статус-страница, бейджи), 💾 Копия базы, 🕐 Часовой пояс, 🛠 Тонкие настройки "
-    "(интервал проверки, порог «медленно», напоминания, язык — то, что раньше было только в .env).\n\n"
-    "Пять видов тишины: «🔧 Я чиню» — один сайт на час, продлить можно сразу под ответом; «🔕 Помолчать…» "
-    "(и /mute) — всё, кроме звонящего; «🗓 Плановые работы» — по расписанию; «⏸ Не пересобирать сам» — только "
-    "автодействия; «👀 Знаю, не напоминать» — только напоминания об одной проблеме. Всё это — «⚙️ Настройки → 🔕 Тишина».\n\n"
-    "Нужно, чтобы я помолчал: /mute 8h — приходят только звонящие: сайт лёг, а при «🔔 Будить: всё "
-    "критичное» ещё снова работает, смена настроек домена, сайт закрыт от поисковиков; остальное — когда "
-    "тишина кончится. Будить только когда сайт лёг — ⚙️ Настройки → 🔔 Когда писать.\n\n"
-    "Команды: /menu — главный экран, /mute 8h — помолчать, /unmute — снова писать обо всём, /help — эта справка.":
-        "🐕 TofsDevOps watches your sites and writes only when something broke.\n\n"
-        "What the icons mean:\n"
-        "🔴 — act now: the site does not open, someone changed the domain settings, the site was closed "
-        "to search engines. I ring even at night and through silence.\n"
-        "🟠 — act, but not today: the certificate is about to expire, for example. Arrives without a sound.\n"
-        "✅ — all is well or working again.\n"
-        "⚠️ — I could not check: I will try again myself.\n"
-        "⏳ — waiting for the first check or the first check-in.\n"
-        "ℹ️ — for your information: not a problem, nothing to do.\n"
-        "🔧 — you are fixing the site («🔧 I'm fixing it»): I check it but stay quiet about it.\n\n"
-        "Where things are:\n"
-        "🏠 Home (the button under the input field) — everything on one screen, in blocks: sites, mail, bots and "
-        "systems (and what your bots report about themselves). A block's button opens all of it, with «➕ Add» there too.\n"
-        "🌐 Sites → a site's card — check again, «🔧 I'm fixing it», 🔎 Search & AI, ✉️ Mail, 🛡 Security; "
-        "⚙️ Site settings — how often to check, a phrase on the page, the method and headers of an API request.\n"
-        "🤖 Bots and jobs — scheduled tasks and other bots, the external watchdog.\n"
-        "⚙️ Settings — 🔔 When to write (digests, the ring, a test alert), 🔕 Silence (mute, quiet hours, "
-        "maintenance windows), 👥 Helpers, 🔌 Connections (the second vantage point, Google, Yandex, Cloudflare, GitHub, "
-        "the watchdog), 🌍 For visitors (status page, badges), 💾 Database copy, 🕐 Time zone, 🛠 Fine settings "
-        "(check interval, the «slow» threshold, reminders, language — what used to live only in .env).\n\n"
-        "Five kinds of silence: «🔧 I'm fixing it» — one site for an hour, extendable right under the reply; "
-        "«🔕 Mute…» (and /mute) — everything but what rings; «🗓 Maintenance windows» — on a schedule; "
-        "«⏸ Don't rebuild by myself» — only the auto-actions; «👀 I know, don't remind me» — only the reminders about one "
-        "problem. All of it: «⚙️ Settings → 🔕 Silence».\n\n"
-        "Need me to be quiet: /mute 8h — only what rings comes through: the site is down, and with «🔔 Wake me: "
-        "everything critical» also up again, changed domain settings, the site closed to search engines; the rest "
-        "waits until the silence ends. To be woken only when a site is down — ⚙️ Settings → 🔔 When to write.\n\n"
-        "Commands: /menu — the main screen, /mute 8h — be quiet, /unmute — write about everything again, /help — this help.",
-    "Главные кнопки — под полем ввода: 🏠 Главная, 📖 Что я умею и ❓ Значки.":
-        "The main buttons are under the input field: 🏠 Home, 📖 What I do and ❓ Icons.",
     "Ночью с {start}:00 до {end}:00 не бужу — некритичное подожду до утра.":
         "From {start}:00 to {end}:00 I don't wake you — anything non-critical waits until morning.",
     "Тихих часов нет — можно включить в ⚙️ Настройках.": "No quiet hours — you can turn them on in ⚙️ Settings.",
@@ -138,7 +76,6 @@ STRINGS: dict[str, str] = {
     "• Проверяю каждый сайт каждые {minutes} мин.": "• I check every site every {minutes} min.",
     "• Пишу только если что-то сломалось, и сразу говорю, что делать.":
         "• I write only when something broke, and say right away what to do.",
-    "• Каждое утро в {hour}:00 одно короткое «всё в порядке».": "• Every morning at {hour}:00 one short «all is well».",
     "• Время — по поясу {zone}: у меня сейчас {now}. Если у тебя другое — ⚙️ Настройки → 🕐 Часовой пояс.":
         "• Times are in the {zone} zone: for me it is {now} now. If yours differs — ⚙️ Settings → 🕐 Time zone.",
     "🕐 Сменить часовой пояс": "🕐 Change the time zone",
@@ -168,12 +105,6 @@ STRINGS: dict[str, str] = {
     "👥 {name} больше не получает «сайт лёг» и «снова работает».": "👥 {name} no longer receives «site is down» and «up again».",
     "🔑 Ты стал администратором этого бота — все отчёты и тревоги будут приходить сюда.":
         "🔑 You are now the administrator of this bot — every report and alert comes here.",
-    "👋 Привет! Я TofsDevOps — слежу за твоими сайтами, чтобы тебе не пришлось.\n"
-    "Всё под рукой — кнопки под полем ввода: 🏠 Главная, 📖 Что я умею и ❓ Значки.\n\n"
-    "Назван в честь Тофса — ирландского терьера, который принимает аптайм близко к сердцу.":
-        "👋 Hi! I am TofsDevOps — I watch your sites so you don't have to.\n"
-        "Everything is at hand on the buttons under the input field: 🏠 Home, 📖 What I do and ❓ Icons.\n\n"
-        "Named after Tofs, an Irish terrier who takes uptime to heart.",
     # ── handlers/menu.py ────────────────────────────────────────────────────
     "сертификат": "certificate",
     "домен": "domain",
@@ -188,11 +119,6 @@ STRINGS: dict[str, str] = {
     "почты нет": "no mail",
     " · проверено в {time}": " · checked at {time}",
     "✅ Всё в порядке": "✅ All is well",
-    "сторож {name}": "watchdog {name}",
-    "Внешнего сторожа нет": "No external watchdog",
-    "подключи в «🤖 Боты и задачи»": "connect one in «🤖 Bots and jobs»",
-    "резервная копия": "backup",
-    "новая версия бота": "new bot version",
     "не запустилась, работаю на прежней": "did not start, running the previous one",
     "➕ Добавить первый сайт": "➕ Add the first site",
     "⚙️ Настройки": "⚙️ Settings",
@@ -200,12 +126,75 @@ STRINGS: dict[str, str] = {
     "только если что-то сломается. Там же можно добавить бота или задачу по расписанию: скажу, если замолчит.":
         "👋 I am not watching anything yet. Add the first site — I will check it every {minutes} min and write "
         "only if something breaks. A bot or a scheduled job can be added there too: I will say if it goes silent.",
-    "<b>Сайты</b>": "<b>Sites</b>",
+    "не работает": "not working",
+    "подожди: сервис чужой, ключа у него нет — скажу, когда заработает": "wait: the service is not yours and has no key — I will say when it works again",
+    "Docker на сервере бота": "Docker on the bot's server",
+    "не отвечает — контейнеры не перезапускаю": "no answer — containers are not restarted",
+    "перезапусти контейнер бота: docker compose up -d": "restart the bot's container: docker compose up -d",
+    "не найден в Docker": "not found in Docker",
+    "проверь имя контейнера: docker ps -a": "check the container's name: docker ps -a",
+    "контейнер не работает, перезапуск не помог": "the container is down, a restart did not help",
+    "посмотри лог контейнера: docker logs {name}": "look at the container's log: docker logs {name}",
+    "Google не показывает сайт в поиске": "Google does not show the site in search",
+    "Google считает главной копией другой адрес": "Google takes another address for the main copy",
+    "Google нашёл замечания к разметке": "Google has remarks on the markup",
+    "не подтверждён в Яндекс.Вебмастере": "not verified in Yandex Webmaster",
+    "Яндекс видит проблемы на сайте": "Yandex sees problems on the site",
+    "не подтверждён в Bing Webmaster": "not verified in Bing Webmaster",
+    "Bing не держит сайт в индексе": "Bing does not keep the site in its index",
+    "Bing видит ошибки обхода": "Bing sees crawl errors",
+    "Bing не может прочитать sitemap": "Bing cannot read the sitemap",
+    "открой «🔍 Подробно»: там написано, что исправить, и есть нужные кнопки": "open “🔍 Details”: it says what to fix and has the buttons for it",
+    "подключи сокет Docker к контейнеру бота — «🔍 Подробно» покажет как": "mount the Docker socket into the bot's container — “🔍 Details” shows how",
+    "открой доступ к сокету: ALLOW_ROOT_GROUP_SOCKET=1 в .env или socket-proxy": "give access to the socket: ALLOW_ROOT_GROUP_SOCKET=1 in .env, or a socket-proxy",
+    "адрес можно захватить: запись ведёт на {target}": "anyone can take this address over: the record points to {target}",
+    "удали запись в DNS у Cloudflare или создай у себя то, на что она ведёт": "delete the DNS record in Cloudflare, or create what it points to in your own account",
+    "код влит, но не выложен": "the code is merged but not deployed",
+    "запусти деплой ещё раз и посмотри, почему упал прошлый": "run the deploy again and see why the last one failed",
+    "это ты — нажми «✅ Это я» под моим сообщением; не ты — смени пароль Cloudflare и удали лишние токены": "it was you — press “✅ It was me” under my message; it was not — change the Cloudflare password and delete the extra tokens",
+    "Пакеты этого бота": "This bot's packages",
+    "есть известные уязвимости": "known vulnerabilities",
+    "слей PR от Dependabot, когда он появится: {names}": "merge Dependabot's PR when it appears: {names}",
+    "заканчивается пробный период": "the trial is ending",
+    "перейди на Hobby; уже на нём — нажми «✅ Уже на Hobby» под моим сообщением": "move to Hobby; already on it — press “✅ Already on Hobby” under my message",
+    "{what} и ещё {n}": "{what} and {n} more",
+    "запись {rtype} не отвечает": "the {rtype} record does not answer",
+    "запись {rtype} пропала": "the {rtype} record is gone",
+    "запись {rtype} изменилась": "the {rtype} record has changed",
+    "проверь записи у регистратора; дело закроется само, когда DNS ответит": "check the records at the registrar; this closes by itself once DNS answers",
+    "менял сам — нажми «Сделал»; не менял — верни прежнее у регистратора: {old}": "your own change — press “Done”; not yours — put the old value back at the registrar: {old}",
+    "Еженедельная копия базы": "The weekly database copy",
+    "не отправилась": "was not sent",
+    "скачай её кнопкой в «💾 Копии»": "download it with the button in “💾 Copies”",
+    "Проверки бота": "The bot's own checks",
+    "не работает: {names}": "not working: {names}",
+    "перезапусти бота; не поможет — причина в его логе": "restart the bot; if that does not help, the reason is in its log",
+    "не на постоянном диске: обновление сотрёт настройки": "not on a persistent disk: an update will erase the settings",
+    "в Railway: правый клик по сервису → Attach Volume → /app/data": "in Railway: right-click the service → Attach Volume → /app/data",
+    "пропущено записей: {n} — о них не напомню": "entries skipped: {n} — no reminders for them",
+    "Обновления этого бота": "This bot's updates",
+    "не встали сами, тесты не прошли: {names}": "did not install by themselves, the tests failed: {names}",
+    "ждут твоего решения: {names}": "wait for your decision: {names}",
+    "открой PR и посмотри, что упало": "open the PR and see what failed",
+    "открой PR, прочитай, что поменялось, и нажми Merge": "open the PR, read what has changed and press Merge",
+    "сверка с GitHub": "the GitHub check",
+    "пропали репозитории: {names}": "repositories are gone: {names}",
+    "если это не ты — проверь доступы аккаунта": "if it was not you, check who has access to the account",
+    "тесты не прошли на основной ветке: {names}": "tests failed on the main branch: {names}",
+    "открой последний коммит и посмотри, что красное": "open the last commit and see what is red",
+    "уязвимые пакеты: {names}": "vulnerable packages: {names}",
+    "открой вкладку Security: обычно лечится обновлением пакета": "open the Security tab: usually a package update fixes it",
+    "PR висят дольше недели: {names}": "PRs open for over a week: {names}",
+    "влей или закрой": "merge or close them",
+    "проверь на машине, почему отчёт не отправляется: сама она на связи": "check on the machine why the report is not sent: the machine itself is in touch",
+    "Адреса": "Addresses",
+    "адреса без присмотра: {listing}": "addresses nobody watches: {listing}",
+    "добавь их через «➕ Добавить сайт» или ответь «🚫 Не надо»": "add them with «➕ Add a site» or answer «🚫 Not needed»",
+    "записи ведут в никуда: {listing}": "records that lead nowhere: {listing}",
+    "остались записи почтовых сервисов, которыми ты не пользуешься: {listing}": "records of mail services you do not use are still there: {listing}",
+    "удали их в настройках DNS": "delete them in the DNS settings",
+    "Убрал из дел": "Taken off the list",
     "… и ещё {n}": "… and {n} more",
-    ", из них с проблемами: {bad}": ", with problems: {bad}",
-    "<b>Почта</b>": "<b>Mail</b>",
-    "<b>Боты и задачи</b>": "<b>Bots and jobs</b>",
-    "<b>Сроки</b>": "<b>Deadlines</b>",
     "📅 Сроки": "📅 Deadlines",
     "⏳ Первая проверка через минуту": "⏳ First check in a minute",
     "⏳ Жду первой связи": "⏳ Waiting for the first check-in",
@@ -223,7 +212,6 @@ STRINGS: dict[str, str] = {
     "🔕 Молчу до {time}": "🔕 Quiet until {time}",
     "плановые работы": "planned maintenance",
     "тихие часы": "quiet hours",
-    "Что не так": "What's wrong",
     "🌐 Сайты": "🌐 Sites",
     "➕ Сайт": "➕ Site",
     "Нечего отменять — этот шаг уже закрыт": "Nothing to cancel — this step is already closed",
@@ -243,52 +231,6 @@ STRINGS: dict[str, str] = {
     "не принимает письма": "does not accept mail",
     " и ещё {n} {obstacles}": " and {n} more {obstacles}",
     # ── handlers/about.py ───────────────────────────────────────────────────
-    "🌐 Сайт работает": "🌐 The site works",
-    "Проверяю каждый сайт каждые {minutes} мин": "I check every site every {minutes} min",
-    "узнаёшь, что сайт лёг, раньше клиентов — и когда он снова поднялся":
-        "you learn the site is down before your customers do — and when it is back up",
-    "Слежу за фразой на странице (предложу при добавлении сайта)": "I watch for a phrase on the page (offered when you add a site)",
-    "ловлю «открывается, но не то»: пустую страницу, заглушку хостинга, текст ошибки":
-        "I catch «it opens, but it's wrong»: an empty page, a hosting placeholder, an error text",
-    "Обхожу страницы из карты сайта и ссылки с главной": "I crawl the pages from the sitemap and the links on the homepage",
-    "битые страницы и ссылки не теряют тебе посетителей": "broken pages and links stop costing you visitors",
-    "Могу проверять главную функцию — форму или API (в карточке сайта)": "I can check the main function — a form or an API (on the site's card)",
-    "знаешь, что сайт не просто открывается, а работает": "you know the site not just opens but works",
-    "🔒 Ничего не истечёт и не сломается тихо": "🔒 Nothing expires or breaks quietly",
-    "Слежу за сроком SSL-сертификата и домена": "I watch the SSL certificate and the domain expiry",
-    "предупрежу заранее: браузер не покажет «опасно», домен не уйдёт":
-        "I warn you in advance: no «not secure» in the browser, the domain does not slip away",
-    "Сравниваю настройки домена (DNS) каждый час": "I compare the domain settings (DNS) every hour",
-    "сразу заметишь, если их кто-то сменил": "you notice at once if someone changed them",
-    "Проверяю почту домена": "I check the domain's mail",
-    "письма клиентов доходят и не уходят в спам": "customers' emails arrive and do not land in spam",
-    "Ищу открытые наружу файлы с кодом и паролями, проверяю https и защитные заголовки":
-        "I look for exposed files with code and passwords, check https and the security headers",
-    "закроешь дыры раньше, чем их найдут": "you close the holes before someone finds them",
-    "🔍 Тебя находят": "🔍 You get found",
-    "Каждый день проверяю, открыт ли сайт для Google, Яндекса и ИИ-ассистентов":
-        "Every day I check whether the site is open to Google, Yandex and AI assistants",
-    "сайт не выпадет из поиска из-за одной строки в robots.txt": "the site does not drop out of search over one line in robots.txt",
-    "Слежу, чтобы бэкапы, рассылки и другие боты выходили на связь (🤖 Боты и задачи → ➕)":
-        "I make sure backups, newsletters and other bots check in (🤖 Bots and jobs → ➕)",
-    "узнаешь, что бэкап не сделался, а не в день, когда он понадобится":
-        "you learn the backup did not run — not on the day you need it",
-    "🔔 Пишу только по делу": "🔔 I write only when it matters",
-    "Молчу, когда всё хорошо; утром — одно «всё в порядке»": "I stay quiet while all is well; in the morning — one «all is well»",
-    "не привыкаешь пропускать мои сообщения": "you never learn to ignore my messages",
-    "В каждой тревоге — что случилось, что это значит для посетителей и что делать":
-        "Every alert says what happened, what it means for visitors and what to do",
-    "не нужно быть инженером": "no need to be an engineer",
-    "Звоню, только когда сайт лёг; остальное приходит без звука": "I ring only when a site is down; the rest arrives silently",
-    "Звоню по 🔴 и когда упавший сайт снова открылся; остальное приходит без звука":
-        "I ring for 🔴 and when a down site opens again; the rest arrives silently",
-    "не дёргаю по мелочам": "no nagging over small things",
-    "По воскресеньям — отчёт за неделю": "On Sundays — the week's report",
-    "видишь, сколько сайт был недоступен и что стоит улучшить": "you see how long the site was down and what is worth improving",
-    "Звоню и помощникам — до трёх человек (⚙️ Настройки → 👥)": "I ring your helpers too — up to three people (⚙️ Settings → 👥)",
-    "отвечаешь за сайт не один": "you are not alone in charge of the site",
-    "📖 <b>Что я умею — сам, без настроек</b>": "📖 <b>What I do — by myself, with no setup</b>",
-    "Ещё больше — если подключить сервисы: «🔌 Что можно подключить».": "Even more with services connected: «🔌 What can be connected».",
     "🔌 Что можно подключить": "🔌 What can be connected",
     "🔌 <b>Что можно подключить</b> — всё необязательно, я работаю и без этого.":
         "🔌 <b>What can be connected</b> — all optional, I work without it.",
@@ -296,7 +238,6 @@ STRINGS: dict[str, str] = {
     " ⚠️ подключено, но не отвечает": " ⚠️ connected, but not answering",
     " 🟠 подключено, но не работает": " 🟠 connected, but not working",
     " ✅ подключено": " ✅ connected",
-    "← Что я умею": "← What I do",
     "перед тревогой «сайт лёг» перепроверю с серверов check-host.net в других странах; по желанию — "
     "скорость из страны твоей аудитории":
         "before a «site is down» alert I re-check from check-host.net servers in other countries; optionally — "
@@ -352,7 +293,7 @@ STRINGS: dict[str, str] = {
     "⏳ Запускаю пересборку…": "⏳ Starting the rebuild…",
     "⏳ Сбрасываю кэш…": "⏳ Purging the cache…",
     "Все сайты из этой тревоги уже открываются": "Every site from this alert opens already",
-    "Тревога устарела — открой «Что не так»": "The alert is outdated — open «What's wrong»",
+    "Тревога устарела — открой «📋 Дела»": "The alert is outdated — open «📋 To do»",
     "Понял, молчу {length}": "Got it, quiet for {length}",
     "🔧 Понял, ты чинишь: {items}. {capitalize} не пишу про них, проверки продолжаются. Поднимутся раньше — сразу напишу и сниму тишину.":
         "🔧 Got it, you are fixing: {items}. {capitalize} of silence about them, the checks go on. If they come back sooner — I write at once and lift the silence.",
@@ -404,8 +345,6 @@ STRINGS: dict[str, str] = {
     "Готово": "Done",
     # ── handlers/blocks.py ──────────────────────────────────────────────────
     "Сроков пока нет.": "No deadlines yet.",
-    "Напомню за 14, 7, 3 и 1 день и в последний день. Продлишь — дата сдвинется сама, а из файла оплат — когда поправишь её там.":
-        "I remind you 14, 7, 3 and 1 day ahead and on the last day. Renew it and the date moves by itself; one from the payments file moves when you change it there.",
     "Ботов и задач по расписанию пока нет. Добавь — и я скажу, если они замолчат.": "No bots or scheduled jobs yet. Add one — and I will say if it goes silent.",
     "🟠 Новая версия бота не запустилась — работаю на прежней. Лог сборки — в сообщении «Новая версия бота не запустилась».":
         "🟠 The new bot version did not start — running the previous one. The build log is in the «New bot version did not start» message.",
@@ -447,7 +386,6 @@ STRINGS: dict[str, str] = {
         "⚠️ Checks in through the old address shared by every job. It works, but the job's own address is better — it is behind the «🔗» button below: then one leaked line does not expose the rest.",
     "🗑 Такой задачи нет — убрать": "🗑 No such job — remove it",
     "🗑 Убрать": "🗑 Remove",
-    "← Боты и задачи": "← Bots and jobs",
     "🌍 Как задать адрес": "🌍 How to set the address",
     "Задачи больше нет": "The job is gone",
     "🔑 Адрес мог утечь — сменить": "🔑 The address may have leaked — change it",
@@ -464,7 +402,6 @@ STRINGS: dict[str, str] = {
     "«{name}» уже есть — выходит на связь {rhythm}.": "«{name}» exists already — it checks in {rhythm}.",
     "Открыть её": "Open it",
     "Как часто «{name}» будет выходить на связь?": "How often will «{name}» check in?",
-    "Начни заново: 🏠 Главная → «🤖 Боты и задачи» → «➕ Бот или задача»": "Start over: 🏠 Home → «🤖 Bots and jobs» → «➕ Bot or job»",
     "Не добавил. {again}": "Not added. {again}",
     "Добавил ✅": "Added ✅",
     "✅ «{name}» под присмотром и уже на главном экране.\n\nОсталось подключить. Что такое «{name}»?":
@@ -682,8 +619,8 @@ STRINGS: dict[str, str] = {
     "без JavaScript видно {chars} {words} текста": "{chars} {words} of text visible without JavaScript",
     ". ИИ-ассистентов robots.txt пускает, и запрос с их подписью проходит, но настоящих ботов Cloudflare узнаёт по адресу — пускает ли он их, видно только в его панели (кнопка ниже)":
         ". robots.txt lets AI assistants in and a request with their signature passes, but Cloudflare recognises real bots by address — whether it lets them in shows only in its panel (the button below)",
-    ". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь, в «Что не так» и в сводках":
-        ". Critical (🔴) I send as soon as I notice; the rest (🟠) I don't send — it is here, in «What's wrong» and in the digests",
+    ". Критичное (🔴) присылаю сразу, как замечу; остальное (🟠) не шлю — оно здесь и в «📋 Дела»":
+        ". Critical (🔴) I send as soon as I notice; the rest (🟠) I don't send — it is here and in «📋 To do»",
     ". В индексе ли сайт, знают только Google и Яндекс": ". Whether the site is in the index, only Google and Yandex know",
     "🔌 Подключить Google или Яндекс": "🔌 Connect Google or Yandex",
     "Что я увидел:": "What I saw:",
@@ -811,7 +748,6 @@ STRINGS: dict[str, str] = {
     "Почта и защита": "Mail and protection",
     "Почта": "Mail",
     "Защита": "Protection",
-    "Доступность": "Availability",
     "Поиск": "Search",
     "Сайт": "The site",
     "⏳ Ещё не проверял — первая проверка в течение минуты": "⏳ Not checked yet — the first check within a minute",
@@ -858,7 +794,7 @@ STRINGS: dict[str, str] = {
     "все": "all",
     "⚠️ Ссылки: не смог проверить": "⚠️ Links: could not check",
     " из {total}": " of {total}",
-    "🟠 Ссылки: {n}{of} не {words}": "🟠 Links: {n}{of} {words}",
+    "🟠 Ссылки: {n}{of} {words}": "🟠 Links: {n}{of} {words}",
     "    Что сделать: поставь новый адрес, убери ссылку или дай копию из web.archive.org.": "    What to do: put the new address, remove the link or link a copy from web.archive.org.",
     "✅ Поиск и ИИ: помех нет": "✅ Search and AI: no obstacles",
     "🟠 Поиск и ИИ: {n} {words}": "🟠 Search and AI: {n} {words}",
@@ -1033,7 +969,6 @@ STRINGS: dict[str, str] = {
     "Прежняя ссылка больше не сработает": "The old link no longer works",
     "Владелец убрал тебя из помощников — тревоги больше не приходят.": "The owner removed you from the helpers — the alerts no longer come.",
     "строка на каждый сайт": "a line per site",
-    "только то, что не так, и число сайтов в порядке": "only what is wrong, and the count of sites that are fine",
     "не присылаю": "not sent",
     "выключены": "off",
     "только когда сайт лёг — остальное, даже критичное, ждёт тихие часы": "only when a site is down — the rest, even critical, waits out the quiet hours",
@@ -1073,7 +1008,6 @@ STRINGS: dict[str, str] = {
     "🕐 Часовой пояс": "🕐 Time zone",
     "🗑 Убрать {name}": "🗑 Remove {name}",
     "Убрал: ": "Removed: ",
-    "🔕 Помолчать…": "🔕 Be quiet…",
     "🗓 Плановые работы": "🗓 Planned maintenance",
     "↩︎ Как на сервере ({timezone})": "↩︎ As on the server ({timezone})",
     "🔑 Сделать ссылку секретной": "🔑 Make the link secret",
@@ -1123,7 +1057,6 @@ STRINGS: dict[str, str] = {
     "вторая точка проверки (check-host.net)": "second vantage point (check-host.net)",
     "check-host.net не отвечает ({v}): тревога «сайт лёг» уходит без перепроверки извне": "check-host.net does not answer ({v}): the «site is down» alert goes out without an external re-check",
     "🌐 Вторая точка: выключить": "🌐 Second point: turn off",
-    "🤖 Боты и задачи": "⏰ Jobs and bots",
     "настроен, но API отвечает ошибкой: проверь, что email сервис-аккаунта добавлен в пользователи ресурса в Search Console":
         "set up, but the API answers with an error: check that the service account's email is added to the property's users in Search Console",
     "🔎 Google: проверить": "🔎 Google: check",
@@ -1323,9 +1256,9 @@ STRINGS: dict[str, str] = {
     "Логин GitHub — латиница, цифры и дефис, до 39 символов.": "A GitHub login is Latin letters, digits and a hyphen, up to 39 characters.",
     "✅ Сохранено: {gh_state_line}": "✅ Saved: {gh_state_line}",
     "нет ответа": "no answer",
-    # ── handlers/billing.py: «💳 Оплата серверов» ───────────────────────────
-    "💳 Оплата серверов": "💳 Server payments",
-    "← Оплата серверов": "← Server payments",
+    # ── handlers/billing.py: «💳 Оплаты» ───────────────────────────
+    "💳 Оплаты": "💳 Payments",
+    "← Оплаты": "← Payments",
     "➕ Сервер или подписка": "➕ Server or subscription",
     "Хостинг без API не скажет, что на балансе кончаются деньги, — сервер просто перестанет отвечать. "
     "Запиши сюда, сколько и когда списывается: напомню 🟠 за 7 и 3 дня и 🔴 в день списания.":
@@ -1393,7 +1326,6 @@ STRINGS: dict[str, str] = {
         "«{name}» ({date}, {amount}) is not saved: there are {n} payments with reminders already — I keep no more. "
         "Remove one of them — here or in the file — and add it again.",
     "<b>С напоминанием</b>": "<b>With reminders</b>",
-    "<b>Списываются сами</b> — без напоминаний": "<b>Charged by themselves</b> — no reminders",
     "… и ещё {n} — весь список в файле": "… and {n} more — the whole list is in the file",
     "Записей с напоминанием нет.": "No entries with reminders.",
     "📄 Из файла <code>{addr}</code>, прочитан {when}.": "📄 From the file <code>{addr}</code>, read {when}.",
@@ -1405,14 +1337,6 @@ STRINGS: dict[str, str] = {
     "↗️ Файл на GitHub": "↗️ File on GitHub",
     "Эта запись из файла — убери её там, и она исчезнет здесь.":
         "This entry comes from the file — remove it there and it will go from here.",
-    "Список оплат можно вести файлом в своём репозитории GitHub — я читаю его раз в час. Записи с "
-    "<code>remind = true</code> становятся обычными: 🟠 за 7 и 3 дня, 🔴 в день списания, «✅ Оплачено» и "
-    "проверки сервера. Записи с <code>remind = false</code> списываются сами — их я только показываю, "
-    "отдельным списком.":
-        "The payments list can live as a file in your own GitHub repository — I read it once an hour. Entries with "
-        "<code>remind = true</code> become ordinary ones: 🟠 7 and 3 days before, 🔴 on the day of the charge, "
-        "«✅ Paid» and the server checks. Entries with <code>remind = false</code> are charged by themselves — "
-        "I only show them, as a separate list.",
     "Обязательно только <code>name</code>; для напоминаний нужна и дата <code>next_charge</code>. "
     "Закрытый репозиторий читаю токеном GitHub из «🔌 Подключения» — ему нужен доступ на чтение "
     "Contents этого репозитория; открытый читается без токена.":
@@ -1460,12 +1384,8 @@ STRINGS: dict[str, str] = {
     "автодействия остановлены": "auto-actions are stopped",
     "сводка {morning_hour}:00 · будить: {ring}": "digest at {morning_hour}:00 · ring for: {ring}",
     " · по воскресеньям в личку": " · on Sundays in a private message",
-    "⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}\n💳 Оплата серверов — {billing}":
-        "⚙️ Settings\n\n🔔 When to write — {write}\n🔕 Silence — {silence}\n👥 Helpers — {helpers_now}\n🔌 Connections — {connections}\n🌍 For visitors — {visitors}\n💾 Database copy — {backup}\n🕐 Time zone — {timezone}, now {time}\n🛠 Fine settings — {tune}\n💳 Server payments — {billing}",
     "🔕 Тишина": "🔕 Silence",
     "💾 Копия базы": "💾 Database copy",
-    "🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — простой за неделю и месяц, строки скорости только для сайтов, где она менялась.\n🔔 Будить: {words5}.":
-        "🔔 When to write\n\n🌅 Morning digest: {morning_hour}:00 — {words}.\n🌙 Evening: {words2}.\n📊 Weekly: Sunday {weekly_hour}:00 — downtime over the week and the month, speed lines only for the sites where it moved.\n🔔 Ring: {words5}.",
     "🔕 Помолчать: {state} — всё, кроме звонящего, ждёт; снять можно в любой момент.": "🔕 Mute: {state} — everything but what rings waits; lift it at any time.",
     "🌙 Тихие часы: {state} — некритичное ждёт до утра, «сайт лежит» приходит всегда.": "🌙 Quiet hours: {state} — the non-critical waits for the morning, «site down» always comes through.",
     "🗓 Плановые работы: {state} — в это время не пишу о падениях и не напоминаю.": "🗓 Maintenance windows: {state} — no down alerts and no reminders during them.",
@@ -1518,11 +1438,6 @@ STRINGS: dict[str, str] = {
         "this copy holds no task-link secret (a copy sent through Telegram never does) — the task links will be new, each in its task card; to keep the old ones, set HEARTBEAT_SECRET in .env before restoring.",
     # ── handlers/about.py: where things are ────────────────────────────────
     "<b>Где что</b>": "<b>Where things are</b>",
-    "🏠 Главная → 🌐 Сайты → карточка: проверить снова, «🔧 Я чиню», 🔎 Поиск и ИИ, ✉️ Почта, 🛡 Безопасность, ⚙️ Настройки сайта.": "🏠 Home → 🌐 Sites → a card: check again, «🔧 I'm fixing it», 🔎 Search & AI, ✉️ Mail, 🛡 Security, ⚙️ Site settings.",
-    "🏠 Главная → 🤖 Боты и задачи: задачи по расписанию и другие боты, внешний сторож.": "🏠 Home → 🤖 Bots and jobs: scheduled tasks and bots, the external watchdog.",
-    "⚙️ Настройки: 🔔 Когда писать · 🔕 Тишина · 👥 Помощники · 🔌 Подключения · 🌍 Для посетителей · 💾 Копия базы · 🕐 Часовой пояс · 🛠 Тонкие настройки (интервал проверки, порог «медленно», напоминания, язык).":
-        "⚙️ Settings: 🔔 When to write · 🔕 Silence · 👥 Helpers · 🔌 Connections · 🌍 For visitors · 💾 Database copy · 🕐 Time zone · 🛠 Fine settings (check interval, the «slow» threshold, reminders, language).",
-    "❓ Значки (кнопка под полем ввода) — что значат 🔴 🟠 ✅ ⚠️, пять видов тишины и команды.": "❓ Icons (the button under the input field) — what 🔴 🟠 ✅ ⚠️ mean, the five kinds of silence and the commands.",
     # ── handlers/heartbeats.py: the status JSON ────────────────────────────
     "Бот умеет не только выходить на связь, но и рассказывать, что видит: POST на тот же адрес с JSON вида <code>{\"items\": [{\"name\": \"…\", \"level\": \"ok\", \"text\": \"…\"}]}</code> — строки появятся блоком на главном экране. Формат целиком — в docs/DEVELOPMENT.md, раздел «Статус от другого бота».":
         "A bot can do more than mark in — it can tell what it sees: a POST to the same address with JSON like <code>{\"items\": [{\"name\": \"…\", \"level\": \"ok\", \"text\": \"…\"}]}</code> — the lines appear as a block on the main screen. The full format is in docs/DEVELOPMENT.md, the section on a status from another bot.",
@@ -1613,7 +1528,6 @@ STRINGS: dict[str, str] = {
     "✅ Сохранил.": "✅ Saved.",
     "Каждый экран, тревога и отчёт. Язык статус-страницы для посетителей — отдельно, «🌐 Статус-страница».":
         "Every screen, alert and report. The language of the status page for visitors is separate — «🌐 Status page».",
-    "Язык бота: {lang}. Кнопки под полем ввода обновил.": "Bot language: {lang}. The buttons under the input field are updated.",
     # ── handlers/behavior.py: «после обновления я работаю иначе» ───────────
     "ℹ️ После обновления я работаю иначе, хотя в чате и в .env ничего не менялось:":
         "ℹ️ Since the update I work differently, though nothing changed in the chat or in .env:",
@@ -1681,14 +1595,7 @@ STRINGS: dict[str, str] = {
         "morning report; if the ban goes, I will say so once. If you change your mind — «🔎 Search and AI» → «{undo}».",
     "ℹ️ Поиск и ИИ: закрыт от поисковиков нарочно": "ℹ️ Search and AI: closed to search engines on purpose",
     "    От поисковиков закрыт нарочно — ты так решил": "    Closed to search engines on purpose — your decision",
-    "🖥 Серверы": "🖥 Servers",
-    "Своё название серверу — в карточке его проверки: «⚙️ Настройки сайта → ✏️ Название».": "A name of your own for a server — on the card of its check: «⚙️ Site settings → ✏️ Name».",
     "открыт": "open",
-    "<b>Серверы</b>": "<b>Servers</b>",
-    "<b>Оплаты</b>": "<b>Payments</b>",
-    "Пока не заведены — кнопка «💳 Оплаты»: напомню за неделю до списания.": "None yet — the «💳 Payments» button: I remind you a week before the charge.",
-    "Серверов пока нет. Сервер — это проверка порта (tcp://адрес:порт) или ping, либо бот или задача, чей отчёт помечен как сервер.": "No servers yet. A server is a port check (tcp://address:port) or a ping, or a bot or task whose report is marked as a server.",
-    "💳 Оплаты": "💳 Payments",
     "➕ Проверка порта": "➕ Port check",
     "📋 Отчёт {name}": "📋 {name} report",
     "✏️ Название «{name}» — вместо адреса {host} на всех экранах.": "✏️ Name «{name}» — instead of the address {host} on every screen.",
@@ -1704,6 +1611,168 @@ STRINGS: dict[str, str] = {
     "Подробностей уже нет: храню их для последних {n} тревог.": "The details are gone: I keep them for the last {n} alerts.",
     # handlers/seo.py — «🤖 Починить с Claude»
     "🤖 Починить с Claude": "🤖 Fix with Claude",
+    # ── handlers/common.py, handlers/commands.py: the ☰ menu ──────────────────────
+    "📖 Как я работаю": "📖 How I work",
+    "Кнопка устарела — открой «🏠 Главная» в ☰ Меню": "This button is outdated — open «🏠 Home» in the ☰ Menu",
+    "Не понял. Всё — кнопками на главном экране.": "I did not get that. Everything is on the buttons of the main screen.",
+    "Кнопок под полем ввода больше нет: всё — на главном экране. Открыть его можно из ☰ Меню слева от поля ввода или кнопкой «🏠 Главная» под любым моим сообщением.":
+        "The buttons under the input field are gone: everything is on the main screen. Open it from the ☰ Menu to the left of the input field or with «🏠 Home» under any message of mine.",
+    # ── handlers/start.py: the greeting ───────────────────────────────────────────
+    "👋 Привет! Я TofsDevOps — слежу за твоими сайтами, чтобы тебе не пришлось.\nВсё — кнопками на главном экране; открыть его можно из ☰ Меню слева от поля ввода.\n\nНазван в честь Тофса — ирландского терьера, который принимает аптайм близко к сердцу.":
+        "👋 Hi! I am TofsDevOps — I watch your sites so you don't have to.\nEverything is on the buttons of the main screen; open it from the ☰ Menu to the left of the input field.\n\nNamed after Tofs, an Irish terrier who takes uptime to heart.",
+    "• Каждое утро в {hour}:00 — сводка по сайтам.": "• Every morning at {hour}:00 — a digest of the sites.",
+    "• Утром в {hour}:00 — сообщение, только если появилось новое.": "• In the morning, at {hour}:00 — a message only if there is something new.",
+    # ── handlers/about.py: «📖 Как я работаю» ──────────────────────────────────────
+    "🌅 Каждое утро — сводка по всем сайтам.": "🌅 Every morning — a digest of all sites.",
+    "🌅 Утром — только если появилось новое, о чём я ещё не писал.":
+        "🌅 In the morning — only if there is something new I have not written about yet.",
+    "<b>📖 Как я работаю</b>": "<b>📖 How I work</b>",
+    "Пока всё в порядке — молчу. Посмотреть можно в любой момент: 🏠 Главная.": "While all is well I am silent. You can look at any moment: 🏠 Home.",
+    "<b>Когда пишу сам</b>": "<b>When I write first</b>",
+    "🔴 Сломалось — сразу и со звуком, даже ночью: сайт не открывается, сменили настройки домена, сайт закрыт от поиска.":
+        "🔴 Something broke — at once and with a sound, even at night: a site does not open, the domain settings were changed, a site is closed to search.",
+    "🔴 Сломалось — сразу. Со звуком, даже ночью, — только когда сайт не открывается: так ты выбрал в настройках.":
+        "🔴 Something broke — at once. With a sound, even at night, only when a site does not open: that is your choice in the settings.",
+    "🟠 Нужно твоё действие — один раз и без звука. Дальше оно ждёт в «📋 Дела»; о сроках напомню ещё раз ближе к дате.":
+        "🟠 You need to act — once and without a sound. Then it waits in «📋 To do»; a deadline is said again nearer the date.",
+    "✅ Заработало — если писал, что сломалось.": "✅ It works again — if I wrote that it broke.",
+    "📊 По воскресеньям — итоги недели одним сообщением.": "📊 On Sundays — the week in one message.",
+    "📋 Дела — всё, что ждёт тебя. У каждого — «Сделал», «Напомнить позже», «Не надо».":
+        "📋 To do — everything that waits for you. Each has «Done», «Remind me later», «Not needed».",
+    "🌐 Сайты — открываются ли, видны ли в поиске, сертификат, домен, почта, защита.":
+        "🌐 Sites — do they open, are they visible in search, the certificate, the domain, mail, protection.",
+    "🤖 Боты — на связи ли боты и задачи по расписанию; «➕ Бот или задача» добавит ещё.":
+        "🤖 Bots — are the bots and scheduled jobs in touch; «➕ Bot or job» adds one more.",
+    "🖥 Машины — серверы и компьютеры: работают ли и закрыты ли снаружи.":
+        "🖥 Machines — servers and computers: do they work and are they closed from outside.",
+    "💾 Копии — каждая резервная копия: где и когда сделана.": "💾 Copies — every backup: where and when it was made.",
+    "📅 Сроки — оплаты, подписки, домены, сертификаты, токены, ближайшие сверху. «🔔 О чём напоминать» — выключить напоминания об оплате.":
+        "📅 Deadlines — payments, subscriptions, domains, certificates, tokens, the nearest on top. «🔔 What to remind about» turns the reminders of a payment off.",
+    "⚙️ Настройки — когда писать, тишина, помощники, подключения, язык.": "⚙️ Settings — when to write, silence, helpers, connections, language.",
+    "<b>Как меня приглушить</b>": "<b>How to quieten me</b>",
+    "🔕 Помолчать — на время, кроме того, что звонит. 🔧 Я чиню — один сайт на час. 🗓 Плановые работы — по расписанию. 👀 Не напоминать — об одной поломке. ⏸ Не пересобирать сам — ничего не чиню сам.":
+        "🔕 Be quiet — for a while, all but what rings. 🔧 I'm fixing it — one site for an hour. 🗓 Maintenance windows — on a schedule. 👀 Don't remind — about one breakage. ⏸ Don't rebuild by myself — I repair nothing on my own.",
+    "Звонить, только когда сайт лёг, — ⚙️ Настройки → 🔔 Когда писать.": "To ring only when a site is down — ⚙️ Settings → 🔔 When to write.",
+    "<b>Значки</b>": "<b>Icons</b>",
+    "🔴 действуй сейчас · 🟠 действуй, но не срочно · ✅ в порядке · ⚠️ не смог проверить, попробую ещё · ⏳ жду первой проверки · 🔧 ты чинишь, молчу · 🔕 напоминания выключены · 💤 отложено · ℹ️ к сведению":
+        "🔴 act now · 🟠 act, no hurry · ✅ fine · ⚠️ could not check, I will try again · ⏳ waiting for the first check · 🔧 you are fixing it, I am silent · 🔕 reminders are off · 💤 put aside · ℹ️ for your information",
+    "← Как я работаю": "← How I work",
+    # ── handlers/menu.py: the main screen ─────────────────────────────────────────
+    "Сайты": "Sites",
+    "Боты": "Bots",
+    "Машины": "Machines",
+    "Копии": "Copies",
+    "Сроки": "Deadlines",
+    "пока нет": "none yet",
+    "все свежие": "all fresh",
+    "на связи {fine} из {n}": "{fine} of {n} in touch",
+    "открываются {fine} из {n}": "{fine} of {n} open",
+    "отложено: {n}": "put aside: {n}",
+    "ближайший {date}": "the nearest {date}",
+    "{n} на связи": "{n} in touch",
+    "жду первой проверки": "waiting for the first check",
+    "{icon} Нужно от тебя: {n}": "{icon} Needs you: {n}",
+    "✅ Новых дел нет · отложено: {n}": "✅ Nothing new to do · put aside: {n}",
+    "требует внимания: {n}": "needs attention: {n}",
+    "🔕 Помолчать": "🔕 Be quiet",
+    "{icon} Разобрать дела ({n})": "{icon} Go through the list ({n})",
+    "💤 Отложено: {n}": "💤 Put aside: {n}",
+    # ── handlers/overview.py, handlers/blocks.py: the sections and the cards ──────
+    "срок": "deadline",
+    "База этого бота": "This bot's database",
+    "не на связи — не знаю, свежие ли копии": "out of touch — I do not know if the copies are fresh",
+    "🤖 Боты": "🤖 Bots",
+    "🖥 Машины": "🖥 Machines",
+    "💾 Копии": "💾 Copies",
+    "← Боты": "← Bots",
+    "← Машины": "← Machines",
+    "← Копии": "← Copies",
+    "Работает": "Works",
+    "Снаружи": "From outside",
+    "Копия": "Copy",
+    "в отчёте о ней ничего нет": "the report says nothing about it",
+    "ничего не заканчивается": "nothing is running out",
+    "адрес держит Railway, лишнего он не открывает": "Railway holds the address, it opens nothing extra",
+    "не проверяю — это не сервер": "I do not check it — this is not a server",
+    "Дважды в день смотрю снаружи, не открыт ли у серверов лишний порт.":
+        "Twice a day I look from outside whether a server has a port open that should not be.",
+    "Собираю — до минуты…": "Putting it together — up to a minute…",
+    "Машин пока нет. Машина — это проверка порта (tcp://адрес:порт) или ping, либо бот или задача, чей отчёт помечен как сервер.":
+        "No machines yet. A machine is a port check (tcp://address:port) or a ping, or a bot or job whose report is marked as a server.",
+    "Здесь появятся и другие копии: строки о них я беру из отчётов машин и ботов. Задачу, которая делает копию, можно перенести сюда на её карточке: «⚙️ Связь и раздел».":
+        "Other copies will appear here too: I take the lines about them from the reports of machines and bots. A job that makes a copy can be moved here on its card: «⚙️ Contact and section».",
+    "Этого в списке уже нет": "This is no longer in the list",
+    "Напомню заранее. Продлишь — дата сдвинется сама; ту, что из файла оплат, поправь в файле.":
+        "I will remind you in advance. Renew it and the date moves by itself; one from the payments file is changed in the file.",
+    "⚙️ Связь и раздел": "⚙️ Contact and section",
+    "📋 Все проверки: {n}": "📋 All checks: {n}",
+    # ── handlers/heartbeats.py: the section of a job ──────────────────────────────
+    "Начни заново: 🏠 Главная → «🤖 Боты» → «➕ Бот или задача»": "Start over: 🏠 Home → «🤖 Bots» → «➕ Bot or job»",
+    "📂 Где показывать «{name}»?\n\nНа проверки это не влияет — только на то, в каком разделе искать.":
+        "📂 Where to show «{name}»?\n\nThe checks stay the same — this only says which section it is in.",
+    "📂 Раздел: {name}": "📂 Section: {name}",
+    # ── handlers/todo.py: «📋 Дела» ────────────────────────────────────────────────
+    "📋 Дела": "📋 To do",
+    "💤 Отложено": "💤 Put aside",
+    "← Дела": "← To do",
+    "Нажми на дело — скажу, что с ним сделать. Там же его можно отложить.":
+        "Tap an item and I say what to do about it. It can be put aside there too.",
+    "✅ Делать ничего не нужно.": "✅ Nothing to do.",
+    "молчу, пока не станет хуже": "silent until it gets worse",
+    "Ничего не отложено.": "Nothing is put aside.",
+    "вернётся {when}": "comes back {when}",
+    "↩️ Вернуть все в дела": "↩️ Put them all back",
+    "✅ Сделал": "✅ Done",
+    "🕘 Напомнить позже": "🕘 Remind me later",
+    "🚫 Не надо": "🚫 Not needed",
+    "🔕 Не напоминать": "🔕 Don't remind",
+    "↗️ Открыть сайт": "↗️ Open the site",
+    "🔍 Подробно": "🔍 Details",
+    "Когда напомнить?": "When to remind you?",
+    "🕘 Завтра утром": "🕘 Tomorrow morning",
+    "🗓 Через неделю": "🗓 In a week",
+    "📆 Через месяц": "📆 In a month",
+    "Хорошо. Если завтра не изменится — верну в дела": "Good. If nothing changes by tomorrow, it comes back to the list",
+    "Убрал. Станет хуже — скажу": "Removed. If it gets worse, I will say so",
+    "Больше не напоминаю. Вернуть — «📅 Сроки»": "No more reminders. To turn them back on — «📅 Deadlines»",
+    "Отложил до {date}": "Put aside until {date}",
+    "Записал": "Noted",
+    "Записал. Следующее списание — {date}": "Noted. The next charge is on {date}",
+    "Записываю…": "Writing it down…",
+    "Дело изменилось — вот что сейчас": "It has changed — here is what it is now",
+    "Этого дела уже нет — всё в порядке": "This is no longer on the list — all is well",
+    "👌 Запомнил: этот порт открыт нарочно, больше о нём не напомню.": "👌 Noted: this port is open on purpose, I will not mention it again.",
+    "Этого сервера уже нет в списке.": "This server is no longer in the list.",
+    "Новая версия бота": "The bot's new version",
+    "Диск этого бота": "This bot's disk",
+    "почти заполнен": "almost full",
+    "Файл оплат": "The payments file",
+    "Почта {domain}": "Mail of {domain}",
+    "Сторож {name}": "Watchdog {name}",
+    "проверь, что денег хватит": "check that there is enough money",
+    "спишется само; не нужна — отмени подписку": "charged by itself; if you do not need it, cancel the subscription",
+    "закрой порт на сервере или в роутере": "close the port on the server or in the router",
+    # ── handlers/billing.py: «🔔 О чём напоминать» ─────────────────────────────────
+    "🔔 О чём напоминать\n\nНажми на оплату, чтобы включить или выключить напоминания о ней. В «📅 Сроки» она останется в любом случае.":
+        "🔔 What to remind about\n\nTap a payment to turn its reminders on or off. It stays in «📅 Deadlines» either way.",
+    "🔔 О чём напоминать\n\nОплат с датой пока нет.": "🔔 What to remind about\n\nNo payments with a date yet.",
+    "🔕 Об этой оплате не напоминаю.": "🔕 I do not remind you about this payment.",
+    "<b>Списываются сами</b> — скажу один раз, за {n} дня": "<b>Charged by themselves</b> — said once, {n} days before",
+    "🔔 Напоминать": "🔔 Remind",
+    "← Сроки": "← Deadlines",
+    "🔔 О чём напоминать": "🔔 What to remind about",
+    "🔕 {name}: больше не напоминаю. Вернуть — «📅 Сроки → 🔔 О чём напоминать».":
+        "🔕 {name}: no more reminders. To turn them back on — «📅 Deadlines → 🔔 What to remind about».",
+    "Список оплат можно вести файлом в своём репозитории GitHub — я читаю его раз в час. Записи с <code>remind = true</code> становятся обычными: 🟠 за 7 и 3 дня, 🔴 в день списания, «✅ Оплачено» и проверки сервера. Записи с <code>remind = false</code> списываются сами — они идут отдельным списком, о каждой скажу один раз, за 3 дня.":
+        "The list of payments can be a file in your own GitHub repository — I read it once an hour. Entries with <code>remind = true</code> become ordinary ones: 🟠 7 and 3 days before, 🔴 on the day of the charge, «✅ Paid» and the server's checks. Entries with <code>remind = false</code> are charged by themselves — they make a list of their own, and I mention each once, 3 days before.",
+    # ── handlers/settings.py, handlers/tune.py, handlers/sites.py ─────────────────
+    "⚙️ Настройки\n\n🔔 Когда писать — {write}\n🔕 Тишина — {silence}\n👥 Помощники — {helpers_now}\n🔌 Подключения — {connections}\n🌍 Для посетителей — {visitors}\n💾 Копия базы — {backup}\n🕐 Часовой пояс — {timezone}, сейчас {time}\n🛠 Тонкие настройки — {tune}\n💳 Оплаты — {billing}\n🔄 Версия — {version}":
+        "⚙️ Settings\n\n🔔 When to write — {write}\n🔕 Silence — {silence}\n👥 Helpers — {helpers_now}\n🔌 Connections — {connections}\n🌍 For visitors — {visitors}\n💾 Database copy — {backup}\n🕐 Time zone — {timezone}, now {time}\n🛠 Fine settings — {tune}\n💳 Payments — {billing}\n🔄 Version — {version}",
+    "🔔 Когда писать\n\n🌅 Утренняя сводка: {morning_hour}:00 — {words}.\n🌙 Вечерняя: {words2}.\n📊 Недельная: воскресенье {weekly_hour}:00 — одно сообщение, подробности — по кнопке.\n🔔 Будить: {words5}.":
+        "🔔 When to write\n\n🌅 Morning digest: {morning_hour}:00 — {words}.\n🌙 Evening: {words2}.\n📊 Weekly: Sunday {weekly_hour}:00 — one message, the details behind a button.\n🔔 Ring: {words5}.",
+    "только если появилось новое": "only if there is something new",
+    "Язык бота: {lang}.": "Bot language: {lang}.",
+    "📋 Что менялось в Cloudflare": "📋 What changed in Cloudflare",
 }
 
 # Russian singular → (English singular, English plural).
@@ -1711,7 +1780,8 @@ PLURALS: dict[str, tuple[str, str]] = {
     "проблема": ("problem", "problems"),
     "символ": ("character", "characters"),
     "страницу": ("page", "pages"),
-    "открывается": ("does not open", "do not open"),
+    "открывается": ("opens", "open"),
+    "не открывается": ("does not open", "do not open"),
     "ссылка": ("link", "links"),
     "открылась": ("", ""),
     "помеха": ("obstacle", "obstacles"),

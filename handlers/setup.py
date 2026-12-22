@@ -264,7 +264,7 @@ async def build_items(probe: bool = True) -> list[Item]:
     if settings.heartbeat_jobs():
         items.append(Item("heartbeats", "ok", t("боты и задачи")))
     else:
-        items.append(Item("heartbeats", "off", t("🤖 Боты и задачи")))
+        items.append(Item("heartbeats", "off", t("🤖 Боты")))
 
     if gsc.available():
         ok = probed.get("gsc", True) is not False

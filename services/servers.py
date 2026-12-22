@@ -13,10 +13,10 @@ from typing import NamedTuple
 
 from services import humanize
 from services.heartbeats import Job
+from services.humanize import RANK
 from utils.i18n import plural, t
 from utils.urls import NAMES, display_host, host_of, is_server_check, port_of
 
-RANK = {"🔴": 0, "🟠": 1, "⚠️": 2, "🔧": 3, "⏳": 4, "✅": 5}
 PROBLEM_ICONS = ("🔴", "🟠", "⚠️")
 Item = tuple[str, str, str]      # (icon, name, text) of a report line
 
@@ -61,6 +61,8 @@ def report_line(r: Report) -> tuple[str, str, list[Item]]:
     touch by its report alone, with no 🔴 in it, says the work stopped
     finishing, its lines under it."""
     if not in_touch(r.job):
+        return r.job.icon, r.job.state, []
+    if not r.items:         # a job without a report, moved among the machines
         return r.job.icon, r.job.state, []
     bad = [i for i in r.items if i[0] != "✅"]
     red = next((i for i in bad if i[0] == "🔴"), None)

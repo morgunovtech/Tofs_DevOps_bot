@@ -65,11 +65,12 @@ _VIEWER = "query { viewer { login } }"
 
 class GitHubError(Exception):
     """GitHub could not be asked; the message is a short human reason.
-    refused — the token itself was turned down (401)."""
+    refused — the token itself was turned down (401); forbidden — it is good,
+    but may not read this."""
 
-    def __init__(self, message: str, refused: bool = False):
+    def __init__(self, message: str, refused: bool = False, forbidden: bool = False):
         super().__init__(message)
-        self.refused = refused
+        self.refused, self.forbidden = refused, forbidden
 
 
 def available() -> bool:
@@ -122,7 +123,8 @@ async def _graphql(session: aiohttp.ClientSession, query: str, variables: dict |
     errors = body.get("errors") if isinstance(body, dict) else None
     first = errors[0].get("message") if errors and isinstance(errors[0], dict) else None
     if not data:
-        raise GitHubError(t("GitHub вернул ошибку: {first}").format(first=first) if first else t("пустой ответ GitHub"))
+        raise GitHubError(t("GitHub вернул ошибку: {first}").format(first=first) if first else t("пустой ответ GitHub"),
+                          forbidden=bool(first) and errors[0].get("type") == "FORBIDDEN")
     if errors:
         logger.warning("GitHub GraphQL answered partially: %s", first or errors)
     return data
@@ -184,6 +186,7 @@ def _repo(node: dict) -> dict:
                  "created_at": p.get("createdAt"), "head": p.get("headRefName"),
                  "head_repo": (p.get("headRepository") or {}).get("nameWithOwner")}
                 for p in prs.get("nodes") or [] if isinstance(p, dict)],
+        "prs_read": bool(prs),
         "branches": [b.get("name") for b in refs.get("nodes") or [] if isinstance(b, dict) and b.get("name")],
         "branch_total": refs.get("totalCount") or 0,
     }
@@ -230,32 +233,33 @@ def analyze(repos: list[dict], previous: list[str] | None, *, now: datetime | No
 
 
 async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, int] | None:
-    """{repo: open Dependabot alerts} for repositories that have any; None
-    when the token may not read them (no permission is not «zero»)."""
+    """{repo: open Dependabot alerts, zero included} of what was read — {}
+    when GitHub did not answer; None when the token may not read them
+    (neither is «zero»)."""
     try:
         _, nodes, _, _ = await _repositories(session, _ALERT_FIELDS, owner)
     except GitHubError as e:
         logger.info("Dependabot alerts unavailable: %s", err_text(e))
-        return None
+        return None if e.forbidden else {}
     readable = [n for n in nodes if n.get("vulnerabilityAlerts") is not None]
     if not readable:
         return None
     return {n["nameWithOwner"]: n["vulnerabilityAlerts"].get("totalCount") or 0
-            for n in readable if (n["vulnerabilityAlerts"].get("totalCount") or 0) > 0}
+            for n in readable}
 
 
-async def check() -> dict:
-    """One weekly look. Raises GitHubError when the repositories could not
+async def check(weekly: bool = True) -> dict:
+    """One look; the list «gone» is told from moves on only on Sunday. Raises GitHubError when the repositories could not
     be read; the stored list of repositories moves on only after a complete
     read."""
     owner = integrations.github_owner()
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         login, nodes, complete, holes = await _repositories(session, _REPO_FIELDS, owner)
-        vulns = await _alerts(session, owner)
+        alerts = await _alerts(session, owner)
     repos = [_repo(n) for n in nodes]
     # An archive or a fork is nobody's to patch here: its alerts are not a line.
     readonly = {r["name"] for r in repos if r["archived"] or r["fork"]}
-    vulns = {name: n for name, n in (vulns or {}).items() if name not in readonly}
+    vulns = {name: n for name, n in (alerts or {}).items() if n and name not in readonly}
     key = f"gh:repos:{login.lower()}"
     raw = await get_state(key)
     try:
@@ -267,7 +271,14 @@ async def check() -> dict:
     report = analyze(repos, previous if complete else None, skip_pr_urls=skip)
     report.update(owner=login, vulns=vulns, partial=holes,
                   checked_at=datetime.now(UTC).isoformat(timespec="minutes"))
-    if complete:
+    active = [r for r in repos if r["name"] not in readonly]
+    report["unread"] = {        # what this look could not tell: _carry()
+        "complete": complete, "read": [r["name"] for r in repos],
+        "ci_runs": [r["name"] for r in active if r["ci"] in ("PENDING", "EXPECTED")],
+        "ci_none": [r["name"] for r in active if not r["ci"]],
+        "prs": [r["name"] for r in active if not r["prs_read"]],
+        "alerts": [r["name"] for r in active if r["name"] not in (alerts or {})], "refused": alerts is None}
+    if complete and (weekly or previous is None):
         await set_state(key, json.dumps(sorted(r["name"] for r in repos)))
     return report
 
@@ -322,19 +333,71 @@ def repo_by_host(repos: list[dict]) -> dict[str, dict]:
     return {h: r for h, r in out.items() if r}
 
 
+def _carry(report: dict, last: dict, weekly: bool) -> dict:
+    """«Not read» and «the checks still run» are not «mended»: what the last
+    look found there stays. A commit without any checks clears a red one on
+    Sunday only: an hour after a push they may not have started yet. So do
+    the alerts of a token that may not read them: it says nothing of them."""
+    unread = report.pop("unread", None)
+    if unread is None or last.get("owner") != report["owner"]:      # another account was connected
+        return report
+
+    def kept(repo: str, *lists: str) -> bool:
+        return (not unread["complete"] and repo not in unread["read"]) or any(repo in unread[name] for name in lists)
+    if not (weekly and unread["complete"]):      # a full Sunday look has compared with the last one itself
+        report["gone"] = sorted({*report["gone"], *(last.get("gone") or [])} - set(unread["read"]))
+    for kind, key, lists in (("red_ci", "repo", ("ci_runs",) if weekly else ("ci_runs", "ci_none")), ("stale_prs", "url", ("prs",))):
+        now = {x[key] for x in report[kind]}
+        report[kind] += [x for x in last.get(kind) or [] if x[key] not in now and kept(x["repo"], *lists)]
+    report["vulns"] = {**{repo: n for repo, n in (last.get("vulns") or {}).items() if kept(repo, "alerts") and not (weekly and unread["refused"])}, **report["vulns"]}
+    return report
+
+
 async def run_watch():
     """Weekly job, right before the Sunday report is built: the result is
     stored for summary_lines(); nothing is sent from here."""
     if not available():
         await set_state("gh:last_report", None)
         return
+    last = await last_report() or {}
     try:
-        report = await check()
+        report = _carry(await check(), last, weekly=True)
         await integrations.record_result("github", True)
     except GitHubError as e:
-        report = {"error": str(e), "checked_at": datetime.now(UTC).isoformat(timespec="minutes")}
+        report = {**last, "error": str(e), "checked_at": datetime.now(UTC).isoformat(timespec="minutes")}
         await integrations.record_result("github", False, str(e), refused=e.refused)
     await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
+
+
+ACTIONS = ("gone", "red_ci", "vulns", "stale_prs")     # what waits for the owner; the rest is tidying up
+
+
+async def refresh():
+    """Hourly, and only while something of the last look waits for the owner:
+    what is mended on GitHub leaves «📋 Дела» without waiting for Sunday.
+    A repository that is gone stays named until then, or until it is back."""
+    last = await last_report() or {}
+    if not available() or not (last.get("error") or any(last.get(kind) for kind in ACTIONS)):
+        return
+    try:
+        report = _carry(await check(weekly=False), last, weekly=False)
+        await integrations.record_result("github", True)
+    except GitHubError as e:
+        logger.info("GitHub was not asked again: %s", err_text(e))
+        return
+    await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
+
+
+def waiting(report: dict | None) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """[(one of ACTIONS, [(id, name, link)])] — only what there is."""
+    report = report or {}
+    owner = report.get("owner") or ""
+    found = {"gone": [(name, _short(name, owner), "") for name in report.get("gone") or []],
+             "red_ci": [(r["repo"], _short(r["repo"], owner), f"{r['url']}/actions") for r in report.get("red_ci") or []],
+             "vulns": [(name, _short(name, owner), f"https://github.com/{name}/security/dependabot")
+                       for name in sorted(report.get("vulns") or {})],
+             "stale_prs": [(p["url"], f"{_short(p['repo'], owner)}#{p['number']}", p["url"]) for p in report.get("stale_prs") or []]}
+    return [(kind, found[kind]) for kind in ACTIONS if found[kind]]
 
 
 async def last_report() -> dict | None:

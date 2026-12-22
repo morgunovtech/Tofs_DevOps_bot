@@ -3,24 +3,17 @@ import pathlib
 import re
 from types import SimpleNamespace
 
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardMarkup, Message
 from conftest import FakeMessage, FakeState
 
-import main
 from handlers import start
 from handlers.filters import AdminFilter
 from handlers.sites import parse_site_input
-from handlers.start import HELP, rules_of_the_game
+from handlers.start import rules_of_the_game
 from services import runtime
 
 
-def test_help_explains_the_levels():
-    """The legend the owner reads once: what each icon means and how it arrives."""
-    assert "🔴 — нужно действие сейчас" in HELP and "🟠 — нужно действие, но не сегодня" in HELP
-    assert "⚠️ — не смог проверить" in HELP and "✅ — всё в порядке или снова работает" in HELP
-    # Plain words: the owner is not expected to know the jargon.
-    for word in ("алерт", "дашборд", "mute и", "дайджест", "noindex", "NS"):
-        assert word not in HELP
+def test_the_rules_say_when_the_bot_writes():
     assert "Пишу только если что-то сломалось" in rules_of_the_game()
 
 
@@ -68,10 +61,9 @@ def test_one_word_for_being_alive():
     assert found == []
 
 
-async def test_start_brings_the_bottom_buttons_and_nothing_announces_them(bot, db):
-    """/start brings the bottom buttons itself; there is no separate
-    «кнопки теперь под полем ввода» notice at startup any more."""
+async def test_start_opens_the_main_screen_with_buttons_in_the_messages_only(bot, db):
     msg = FakeMessage("/start")
     msg.from_user, msg.chat = SimpleNamespace(id=777, is_bot=False), SimpleNamespace(id=777, type="private")
     await start.cmd_start(msg, FakeState())
-    assert await db.get_state(start.BOTTOM_SHOWN) and not hasattr(main, "_show_bottom_buttons")
+    assert "Пока ни за чем не слежу" in msg.texts[-1]
+    assert all(m is None or isinstance(m, InlineKeyboardMarkup) for m in msg.markups)

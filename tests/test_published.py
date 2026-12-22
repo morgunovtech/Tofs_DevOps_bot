@@ -177,9 +177,40 @@ async def test_a_record_anyone_can_take_over_rings_once_and_says_when_it_is_gone
     await published.run()
     assert len(bot.sent) == n
     cf["refuse"].clear()
+    old = cf["records"]
+    cf["records"] = [{**r, "content": "other-gone.pages.dev"} if r["name"] == "old.ex.test" else r for r in old]
+    await published.run()                                         # leads elsewhere, as dangerous: another 🔴
+    assert len(bot.sent) == n + 1 and "other-gone.pages.dev" in bot.sent[-1]["text"]
+    assert (await published.dangling())["old.ex.test"] == "other-gone.pages.dev"
+    n = len(bot.sent)
     cf["records"] = [r for r in cf["records"] if r["name"] != "old.ex.test"]
     await published.run()
-    assert bot.sent[-1]["text"] == "✅ old.ex.test: запись, которая вела на gone-proj.pages.dev, больше не опасна."
+    assert bot.sent[-1]["text"] == "✅ old.ex.test: запись, которая вела на other-gone.pages.dev, больше не опасна."
+
+
+async def test_a_domain_whose_ns_did_not_answer_is_not_mended(bot, db, cf, monkeypatch):
+    await published.run()
+    n, real = len(bot.sent), published.resolve
+
+    async def silent(host, rtype):
+        return None if rtype == "NS" else await real(host, rtype)
+    monkeypatch.setattr(published, "resolve", silent)
+    await published.run()
+    assert len(bot.sent) == n and "lost.ex.test" in await published.dangling()
+
+
+async def test_what_could_not_be_read_this_time_is_still_so(bot, db, cf):
+    await published.run()
+    before = await published.waiting()
+    assert {kind for kind, *_ in before} == {"unwatched", "nowhere", "leftovers"}
+    cf["refuse"] |= {"routes", "dns", "pages"}
+    await published.run()
+    now = await published.waiting()
+    assert {k: set(ids) for k, ids, _ in now} == {k: set(ids) for k, ids, _ in before}
+    cf["refuse"].clear()
+    cf["records"] = [r for r in cf["records"] if r["name"] != "dead.ex.test"]
+    await published.run()
+    assert "nowhere" not in {kind for kind, *_ in await published.waiting()}
 
 
 async def test_dead_ends_and_leftovers_of_a_former_mail_service_wait_for_sunday(bot, db, cf):

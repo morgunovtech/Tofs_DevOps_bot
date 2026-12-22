@@ -10,6 +10,7 @@ healthchecks.io answers a check that does not exist with HTTP 200 and
 import json
 import logging
 import sqlite3
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -122,6 +123,15 @@ def red_item(status: dict | None) -> dict | None:
     return next((i for i in (status or {}).get("items", []) if i.get("level") == "critical"), None)
 
 
+async def red_said(job: str) -> str | None:
+    """The 🔴 line of its report the bot has rung about (reports.scheduler._watch_report)."""
+    try:
+        said = json.loads(await get_state(f"hb_report:{job}") or "null")
+    except ValueError:
+        return None
+    return (said.get("line") or None) if isinstance(said, dict) else None
+
+
 def _in_touch(ago: float) -> str:
     return (t("на связи, только что") if ago < 1
             else t("на связи, последний раз {duration} назад").format(duration=fmt_duration(ago)))
@@ -205,6 +215,7 @@ def digest_line(job: Job) -> tuple[str, bool]:
 #               "text": "12 340, +18 за сутки",   ≤ 120
 #               "until": "2027-01-17",            optional: the day it ends (ISO date or date-time) and
 #               "todo": "claude auth login"}],    what renews it, ≤ 120 — services.deadlines reminds
+#               "topic": "backup"                 optional, in an item: the line is a copy — «💾 Копии»
 #    "open_url": "https://t.me/some_bot",         optional, https
 #    "kind": "server",                            optional: the block is a server
 #    "host": "203.0.113.7",                       optional: one line with the tcp/ping checks of this host
@@ -212,6 +223,7 @@ def digest_line(job: Job) -> tuple[str, bool]:
 
 STATUS_ICONS = {"ok": "✅", "warning": "🟠", "critical": "🔴", "unknown": humanize.UNCHECKED}
 MAX_STATUS_ITEMS = 16
+BACKUP = "backup"               # the topic of a line about a copy, when its name does not say it
 
 
 class StatusError(ValueError):
@@ -239,6 +251,7 @@ def parse_status(data) -> dict:
         if not isinstance(text, str):
             raise StatusError(f"items[{i}].text: a string is required")
         out_items.append({"name": name.strip()[:40], "level": level, "text": text.strip()[:120],
+                          **({"topic": BACKUP} if item.get("topic") == BACKUP else {}),
                           **_deadline(item, i)})
     title = data.get("title")
     open_url = data.get("open_url")
@@ -303,6 +316,28 @@ def status_title(job: Job, status: dict) -> str:
     return status.get("title") or t("⏰ Что видит {name}").format(name=job.name)
 
 
+def line_names(items: list[dict]) -> list[str]:
+    """What each line is known by: its name — numbered from the second of the
+    same name on, or an answer to one would be an answer to both."""
+    seen, out = Counter(), []
+    for i in items:
+        seen[i["name"]] += 1
+        out.append(i["name"] if seen[i["name"]] == 1 else f"{i['name']}#{seen[i['name']]}")
+    return out
+
+
+def _age(status: dict) -> float | None:
+    """Minutes since the lines came."""
+    at = parse_iso_utc(status.get("at"))
+    return (datetime.now(UTC) - at).total_seconds() / 60 if at else None
+
+
+def outdated(job: Job, status: dict) -> bool:
+    """The mark comes, its lines do not: they say nothing about now."""
+    age = _age(status)
+    return not job.reporting and (age is None or is_late(job.interval, age))
+
+
 def status_items(job: Job, status: dict) -> list[tuple[str, str, str]]:
     """(icon, name, text) for each line — only while the job is in touch
     and the lines themselves are fresh: a status from a bot that went
@@ -310,9 +345,8 @@ def status_items(job: Job, status: dict) -> list[tuple[str, str, str]]:
     A report that came without its mark is fresh by its verdict."""
     if job.icon != "✅" and not job.reporting:
         return [(humanize.UNCHECKED, job.name, t("молчит — не знаю, что сейчас"))]
-    at = parse_iso_utc(status.get("at"))
-    age = (datetime.now(UTC) - at).total_seconds() / 60 if at else None
-    if not job.reporting and (age is None or is_late(job.interval, age)):
+    if outdated(job, status):
+        age = _age(status)
         when = t(" {duration} назад").format(duration=fmt_duration(age)) if age is not None else ""
         return [(humanize.UNCHECKED, job.name, t("что видит, присылал последний раз{when} — строки устарели").format(when=when))]
     return [(STATUS_ICONS[i["level"]], i["name"], i["text"]) for i in status["items"]]

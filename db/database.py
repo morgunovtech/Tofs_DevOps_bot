@@ -1127,8 +1127,10 @@ _PRIVATE_STATE = ("""(key LIKE 'int:%' AND key NOT IN ('int:second_opinion', 'in
                                                     'int:gsc_property', 'int:github_owner',
                                                     'int:billing_register'))
                      OR (key LIKE 'secret:%' AND key <> 'secret:webhook')
-                     OR key IN ('helper_invite', 'billing_file', 'deadlines_said', 'deadlines_cf')
-                     OR key LIKE 'token_end:%'""")
+                     OR key IN ('helper_invite', 'billing_file', 'deadlines_said', 'deadlines_cf',
+                                'billing_quiet', 'billing_told', 'todo_marks', 'todo_known',
+                                'todo_events', 'outside')
+                     OR key LIKE 'token_end:%' OR key LIKE 'hb_from:%'""")
 
 
 # A request URL is unique, but two checks can differ only by their query.

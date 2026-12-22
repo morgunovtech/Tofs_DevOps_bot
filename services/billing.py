@@ -26,6 +26,7 @@ carry no sum: every line here has its words for that."""
 
 import asyncio
 import calendar
+import hashlib
 import json
 import logging
 import re
@@ -44,7 +45,7 @@ from db.database import (
     set_state,
 )
 from monitors.ladder import step_to_say
-from services import notifier, settings
+from services import notifier, settings, todo
 from services.notifier import Priority
 from utils.clock import local_tz, now_local
 from utils.i18n import t
@@ -258,14 +259,57 @@ def icon(s: Service, now: date) -> str:
     return "🔴" if days <= 0 else "🟠" if days <= STEPS[-1] else "✅"
 
 
-def line(s: Service, now: date) -> str:
+def line(s: Service, now: date, hushed: bool = False) -> str:
     """«✅ justhost VPN — 6 янв 2027, ¥62.60»"""
-    return f"{icon(s, now)} {esc(s.name)} — {with_sum(day_words(s.due_date, year=True), s)}"
+    return f"{'🔕' if hushed else icon(s, now)} {esc(s.name)} — {with_sum(day_words(s.due_date, year=True), s)}"
 
 
 def with_sum(words: str, s: Service) -> str:
     """«6 янв 2027, ¥62.60» — the sum after a date; an entry of the file may have none."""
     return f"{words}, {esc(s.amount)}" if s.amount else words
+
+
+def with_sum_words(amount: str) -> str:
+    """«спишется $5.00» — without a sum, «списание»."""
+    return t("спишется {amount}").format(amount=amount) if amount else t("списание")
+
+
+# ── Reminders switched off ───────────────────────────────────────────────────
+# By name, for the typed entries, the file's and those charged by themselves
+# alike: the file is read every hour and its entries have no lasting number.
+
+QUIET = "billing_quiet"
+
+
+def key(name: str) -> str:
+    return " ".join(name.split()).casefold()
+
+
+def hush_id(name: str) -> str:
+    """A short name for an entry in callback_data (64 bytes at most)."""
+    return hashlib.sha1(key(name).encode()).hexdigest()[:12]
+
+
+async def quiet() -> set[str]:
+    """The keys of the entries the owner wants no reminders of."""
+    try:
+        data = json.loads(await get_state(QUIET) or "[]")
+    except ValueError:
+        return set()
+    return {k for k in data if isinstance(k, str)} if isinstance(data, list) else set()
+
+
+async def set_quiet(name: str, on: bool):
+    async with _lock:
+        names = await quiet()
+        names = names | {key(name)} if on else names - {key(name)}
+        await set_state(QUIET, json.dumps(sorted(names), ensure_ascii=False) if names else None)
+
+
+def hush_button(name: str, tail: str = "", named: bool = False) -> InlineKeyboardButton:
+    """«🔕 Не напоминать» — under a reminder (tail «:a») and on the card."""
+    text = t("🔕 Не напоминать: {name}").format(name=name) if named else t("🔕 Не напоминать")
+    return InlineKeyboardButton(text=text[:60], callback_data=f"bill:hush:{hush_id(name)}{tail}")
 
 
 def pay_row(panel: str | None, panel_label: str, paid_text: str, paid_cb: str) -> list[InlineKeyboardButton]:
@@ -282,7 +326,8 @@ def paid_cb(s: Service, tail: str = "") -> str:
 
 def reminder_kb(s: Service) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[pay_row(
-        s.panel, f"↗️ {host_of(s.panel)}" if s.panel else "", t("✅ Оплачено"), paid_cb(s, ":a"))])
+        s.panel, f"↗️ {host_of(s.panel)}" if s.panel else "", t("✅ Оплачено"), paid_cb(s, ":a")),
+        [hush_button(s.name, ":a")]])
 
 
 def reminder_text(s: Service, now: date) -> str:
@@ -298,8 +343,9 @@ def reminder_text(s: Service, now: date) -> str:
     else:
         head = (t("🔴 {name}: {date} должно было списаться {amount}") if s.amount else
                 t("🔴 {name}: {date} должно было пройти списание")).format(**said)
-    return (head + "\n" + t("Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.")
-            + "\n" + t("Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено»."))
+    # Only a server whose checks are tied can be blocked: a mailbox or a tunnel is just charged.
+    risk = t("Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.") + "\n" if s.checks else ""
+    return (head + "\n" + risk + t("Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено»."))
 
 
 # ── The tied checks ──────────────────────────────────────────────────────────
@@ -347,16 +393,16 @@ async def tied_labels(s: Service) -> list[str]:
 
 # ── The scheduled run ────────────────────────────────────────────────────────
 
-async def _renewed(s: Service, now: date) -> bool:
+async def _renewed(s: Service, now: date, silent: bool) -> bool:
     """After the charge day every tied check answers — a verdict of the day
     after, not one from before the charge: the period is paid. The date
-    moves past today, one line says so."""
+    moves past today, one line says so (silent — its reminders are off)."""
     tied, after = await _tied(s), datetime.combine(s.due_date + timedelta(days=1), time(), local_tz())
     if s.due_date >= now or not tied or not all([await _answers(sid, after) for sid in tied.values()]):
         return False
     was = s.due_date
     s, moved = await _pay(s, now)
-    if not moved:
+    if not moved or silent:
         return True         # paid or removed in the chat this very moment: nothing left to say about that charge
     words = (t("✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. "
                "Следующее — {next}, {amount}.") if s.amount else
@@ -379,13 +425,23 @@ async def run(now: datetime | None = None):
     now = now or now_local()
     if now.hour < settings.morning_hour():
         return
+    hushed, marks = await quiet(), await todo.marks()
     for sid in [s.id for s in await services()]:
         try:
             # Read here, not once for all: the reminders before this one took their time to send.
-            if (s := await get(sid)) is None or await _renewed(s, now.date()):
+            if (s := await get(sid)) is None or await _renewed(s, now.date(), key(s.name) in hushed):
+                continue
+            if key(s.name) in hushed:
+                # Nobody will press «✅ Оплачено»: the date moves by itself — unless its server
+                # does not answer: then the charge is the cause to name (unpaid_line).
+                if s.due_date < now.date() and not await _tied(s):
+                    await _pay(s, now.date())
                 continue
             step = step_to_say((s.due_date - now.date()).days, s.said, STEPS)
             if step is None:
+                continue
+            if todo.hidden(marks.get(f"bill:{s.id}:{s.due}"), icon(s, now.date())):     # put aside in «📋 Дела»
+                await update(sid, lambda x, due=s.due, step=step: _said(x, due, step))
                 continue
             sent = await notifier.send(reminder_text(s, now.date()), Priority.CRITICAL if step == 0 else Priority.NORMAL,
                                        reply_markup=reminder_kb(s))

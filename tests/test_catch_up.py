@@ -62,6 +62,7 @@ async def test_a_catch_up_is_skipped_when_the_job_ran_meanwhile(bot, db, monkeyp
     async def snapshot(report_type, extras):
         return "🌅 Доброе утро"
     monkeypatch.setattr(scheduler, "_status_snapshot", snapshot)
+    monkeypatch.setattr(settings, "digest_full", lambda: True)
     due = datetime.now(UTC) - timedelta(minutes=5)
     await scheduler.send_morning_report()                    # the scheduler's own late run marks itself
     assert len(bot.sent) == 1

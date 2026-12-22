@@ -63,7 +63,7 @@ async def test_checklist_groups_and_buttons(bot, db, cfg, monkeypatch):
     assert any(label.startswith("➕ Подключить ещё (") for label in labels)
     assert "Python" not in text and "сборка" not in text
     more = next(b for row in call.message.reply_markup.inline_keyboard for b in row if b.text.startswith("➕ Подключить ещё ("))
-    assert more.callback_data == "about:modules:setup"          # the one list, «📖 Что я умею» opens the same
+    assert more.callback_data == "about:modules:setup"          # the one list, «📖 Как я работаю» opens the same
 
 
 async def test_each_connection_has_its_line_and_icon(bot, db, cfg, monkeypatch):

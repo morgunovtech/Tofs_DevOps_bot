@@ -1,4 +1,4 @@
-"""💳 Оплата серверов («⚙️ Настройки»): what is paid, how much and when —
+"""💳 Оплаты («⚙️ Настройки»): what is paid, how much and when —
 the list, a card per service, the five-step form and the checks of the
 server. The reminders and the renewal are services.billing.
 
@@ -31,6 +31,8 @@ router = Router(name="billing")
 
 LIST = "bill:list"
 FILE = "bill:reg"
+BELLS = "bill:bells"
+BELLS_PAGE = 12
 # The room of one message for the list: the group of entries charged by
 # themselves is cut to it («… и ещё N»), the rest always fits.
 ROOM = 3900
@@ -51,7 +53,7 @@ class RegisterForm(StatesGroup):
 
 
 def _back_to_list() -> list[InlineKeyboardButton]:
-    return [InlineKeyboardButton(text=t("← Оплата серверов"), callback_data=LIST)]
+    return [InlineKeyboardButton(text=t("← Оплаты"), callback_data=LIST)]
 
 
 def _file_lines(state: dict) -> list[str]:
@@ -68,13 +70,14 @@ async def list_screen() -> tuple[str, InlineKeyboardMarkup]:
     now = billing.today()
     known = await billing.services()
     state = await register.cache() if register.configured() else {}
-    silent, tail = register.silent_lines(state, now), _file_lines(state)
-    lines = [t("💳 Оплата серверов"), ""]
+    quiet = await billing.quiet()
+    silent, tail = register.silent_lines(state, now, quiet), _file_lines(state)
+    lines = [t("💳 Оплаты"), ""]
     if silent:
         lines.append(t("<b>С напоминанием</b>"))
-    lines += [billing.line(s, now) for s in known] or [t("Записей с напоминанием нет.") if tail else t(INTRO)]
+    lines += [billing.line(s, now, billing.key(s.name) in quiet) for s in known] or [t("Записей с напоминанием нет.") if tail else t(INTRO)]
     if silent:
-        head = t("<b>Списываются сами</b> — без напоминаний")
+        head = t("<b>Списываются сами</b> — скажу один раз, за {n} дня").format(n=register.SILENT_STEP)
         more = t("… и ещё {n} — весь список в файле")
         room = ROOM - len("\n".join([*lines, "", head, more, "", *tail]))
         shown = []
@@ -89,8 +92,11 @@ async def list_screen() -> tuple[str, InlineKeyboardMarkup]:
     rows = [[InlineKeyboardButton(text=f"⚙️ {s.name}"[:40], callback_data=f"bill:show:{s.id}")] for s in known]
     if len(known) < billing.MAX_SERVICES:
         rows.append([InlineKeyboardButton(text=t("➕ Сервер или подписка"), callback_data="bill:add")])
+    if known or silent:
+        rows.append([InlineKeyboardButton(text=t("🔔 О чём напоминать"), callback_data=BELLS)])
     rows.append([InlineKeyboardButton(text=t("📄 Список из GitHub"), callback_data=FILE)])
-    rows.append([InlineKeyboardButton(text=t("← Настройки"), callback_data="menu_settings")])
+    rows.append([InlineKeyboardButton(text=t("← Сроки"), callback_data="blk:ends"),
+                 InlineKeyboardButton(text=t("← Настройки"), callback_data="menu_settings")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -124,6 +130,11 @@ async def card(s: Service) -> tuple[str, InlineKeyboardMarkup]:
     else:
         lines.append(t("Проверки сервера не выбраны: я не узнаю, что его заблокировали, и сам дату не сдвину — "
                        "после оплаты нажми «✅ Оплачено»."))
+    quiet = billing.key(s.name) in await billing.quiet()
+    if quiet:
+        lines.append(t("🔕 Об этой оплате не напоминаю."))
+    bell = (InlineKeyboardButton(text=t("🔔 Напоминать"), callback_data=f"bill:ring:{billing.hush_id(s.name)}") if quiet
+            else billing.hush_button(s.name))
     nxt = billing.shift(s.due_date, s.day, s.months)
     second = [InlineKeyboardButton(text=t("🔗 Проверки сервера"), callback_data=f"bill:chk:{s.id}")]
     if s.source:
@@ -138,7 +149,7 @@ async def card(s: Service) -> tuple[str, InlineKeyboardMarkup]:
         second.append(InlineKeyboardButton(text=t("🗑 Убрать"), callback_data=f"bill:del:{s.id}"))
     rows = [billing.pay_row(s.panel, f"↗️ {host_of(s.panel)}" if s.panel else "",
                             t("✅ Оплачено — следующее {date}").format(date=day_words(nxt)), billing.paid_cb(s)),
-            second, _back_to_list()]
+            second, [bell], _back_to_list()]
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -197,6 +208,60 @@ async def cb_paid(call: CallbackQuery):
                  t("✅ {name}: записал оплату. Следующее списание — {date}."))
         await render(call, words.format(name=esc(s.name), date=when, amount=esc(s.amount)))
     else:
+        await render(call, *await card(s))
+
+
+# ── Reminders on and off, for every payment alike ────────────────────────────
+
+async def _names() -> list[str]:
+    """Every payment that has a date: those with reminders, then those charged by themselves."""
+    state = await register.cache() if register.configured() else {}
+    found = [s.name for s in await billing.services()] + [c.name for c in register.charges(state, billing.today()) if c.due]
+    return list({billing.key(n): n for n in reversed(found)}.values())[::-1]
+
+
+async def bells_screen(wanted: int = 0) -> tuple[str, InlineKeyboardMarkup]:
+    names, quiet = await _names(), await billing.quiet()
+    pages = max(1, -(-len(names) // BELLS_PAGE))
+    page = min(max(wanted, 0), pages - 1)
+    rows = []
+    for name in names[page * BELLS_PAGE:(page + 1) * BELLS_PAGE]:
+        off = billing.key(name) in quiet
+        rows.append([InlineKeyboardButton(text=f"{'🔕' if off else '🔔'} {name}"[:60],
+                                          callback_data=f"bill:{'ring' if off else 'hush'}:{billing.hush_id(name)}:p{page}")])
+    nav = [InlineKeyboardButton(text=arrow, callback_data=f"{BELLS}:{n}")
+           for arrow, n in (("◀", page - 1), ("▶", page + 1)) if 0 <= n < pages]
+    rows += [*([nav] if nav else []), [InlineKeyboardButton(text=t("← Сроки"), callback_data="blk:ends")]]
+    text = t("🔔 О чём напоминать\n\nНажми на оплату, чтобы включить или выключить напоминания о ней. "
+             "В «📅 Сроки» она останется в любом случае.") if names else t("🔔 О чём напоминать\n\nОплат с датой пока нет.")
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith(BELLS))
+async def cb_bells(call: CallbackQuery):
+    await ack(call)
+    await render(call, *await bells_screen(cb_int(call.data.removeprefix(BELLS).lstrip(":")) or 0))
+
+
+@router.callback_query(F.data.startswith(("bill:hush:", "bill:ring:")))
+async def cb_bell(call: CallbackQuery):
+    """Under a reminder («:a») the message stays and a line comes below; on
+    the list («:p<page>») the list again; on a card the card."""
+    _, what, tag, *tail = call.data.split(":")
+    name = next((n for n in await _names() if billing.hush_id(n) == tag), None)
+    if name is None:
+        await ack(call, t(GONE), show_alert=True)
+        return
+    if not await ack(call):
+        await call.message.answer(t(STALE_TAP))
+        return
+    await billing.set_quiet(name, what == "hush")
+    if tail == ["a"]:
+        await call.message.answer(t("🔕 {name}: больше не напоминаю. Вернуть — «📅 Сроки → 🔔 О чём напоминать».")
+                                  .format(name=esc(name)))
+    elif tail:
+        await render(call, *await bells_screen(cb_int(tail[0][1:]) or 0))
+    elif s := next((s for s in await billing.services() if s.name == name), None):
         await render(call, *await card(s))
 
 
@@ -377,6 +442,7 @@ async def _finish(target: Message | CallbackQuery, state: FSMContext, panel: str
             amount=esc(data["bill_amount"]), n=billing.MAX_SERVICES),
             InlineKeyboardMarkup(inline_keyboard=[_back_to_list()]))
         return
+    await billing.set_quiet(s.name, False)       # the form has just promised reminders: not behind an old «Не напоминать»
     text, kb = await checks_screen(s)
     await render(target, t("✅ Записал «{name}».").format(name=esc(s.name)) + "\n\n" + text, kb)
 
@@ -385,8 +451,8 @@ async def _finish(target: Message | CallbackQuery, state: FSMContext, panel: str
 
 FILE_INTRO = ("Список оплат можно вести файлом в своём репозитории GitHub — я читаю его раз в час. Записи с "
               "<code>remind = true</code> становятся обычными: 🟠 за 7 и 3 дня, 🔴 в день списания, «✅ Оплачено» и "
-              "проверки сервера. Записи с <code>remind = false</code> списываются сами — их я только показываю, "
-              "отдельным списком.")
+              "проверки сервера. Записи с <code>remind = false</code> списываются сами — они идут "
+              "отдельным списком, о каждой скажу один раз, за 3 дня.")
 FILE_EXAMPLE = ("<pre>[[subscription]]\n"
                 "name = \"Example VPS\"\n"
                 "amount = \"€5.00\"\n"

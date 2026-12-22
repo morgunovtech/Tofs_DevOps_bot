@@ -6,8 +6,11 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from db.database import get_state, set_state
+from handlers import settings as settings_screen
 from services import updates
 from services.updates import installed_versions, is_major_bump, short_bump, summary_lines
+from utils.clock import to_local, utcnow
+from utils.text import day_words
 
 # What GitHub returns as the author of a Dependabot PR (pulls API, user.login and user.type).
 BOT = {"login": "dependabot[bot]", "type": "Bot"}
@@ -24,34 +27,22 @@ def test_installed_versions_and_summary():
     assert summary_lines({"vulns": {}, "waiting_prs": []}) == []
 
 
-async def test_startup_report_only_on_change(bot, cfg):
-    cfg(dependency_watch=True)                      # the packages are for the one who owns the code
-    await updates.report_startup_changes()          # first boot: snapshot only
-    assert bot.sent == []
-    await updates.report_startup_changes()          # nothing changed
-    assert bot.sent == []
+async def test_an_update_is_a_line_in_the_settings_not_a_message(bot, cfg):
+    cfg(app_version="3.16.0", dependency_watch=True)
+    assert await updates.report_startup_changes() is False          # first boot: snapshot only
+    assert await updates.report_startup_changes() is False          # nothing changed
+    assert await updates.version_words() == "3.16.0"
     snap = json.loads(await get_state("deps:snapshot"))
     snap["packages"]["aiohttp"] = "3.10.11"
     await set_state("deps:snapshot", json.dumps(snap))
-    await updates.report_startup_changes()
-    assert bot.sent and "aiohttp 3.10.11 →" in bot.sent[-1]["text"]
-
-
-async def test_a_new_version_is_one_line_and_the_packages_are_for_the_developer(bot, cfg):
-    cfg(app_version="3.16.0", dependency_watch=False)
-    await updates.report_startup_changes()
-    snap = json.loads(await get_state("deps:snapshot"))
-    snap["packages"]["aiohttp"] = "3.10.11"
-    await set_state("deps:snapshot", json.dumps(snap))
-    assert await updates.report_startup_changes() is True and bot.sent == []     # packages alone: not for everyone
-    await set_state("deps:snapshot", json.dumps(snap))
-    cfg(app_version="3.17.0")
-    await updates.report_startup_changes()
-    assert bot.sent[-1]["text"] == "🔄 Бот обновился: 3.16.0 → 3.17.0"
-    await set_state("deps:snapshot", json.dumps(snap | {"version": "3.16.0"}))
-    cfg(dependency_watch=True)
-    await updates.report_startup_changes()
-    assert bot.sent[-1]["text"].startswith("🔄 Бот обновился: 3.16.0 → 3.17.0\n  • aiohttp 3.10.11 → ")
+    assert await updates.report_startup_changes() is True           # the SEO audit runs again on that
+    assert await updates.version_words() == "3.16.0"
+    cfg(app_version="3.17.0", app_commit="abc")
+    assert await updates.report_startup_changes() is True
+    today = day_words(to_local(utcnow()))
+    assert await updates.version_words() == f"3.17.0, обновился {today}"
+    assert f"🔄 Версия — 3.17.0, обновился {today}" in await settings_screen.hub_text()
+    assert bot.sent == []
 
 
 def test_major_bump_detection_and_reminder(monkeypatch):

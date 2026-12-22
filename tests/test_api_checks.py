@@ -8,7 +8,7 @@ from aiohttp.test_utils import TestServer
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
 from db.database import get_active_incidents, save_incident
-from handlers import links, menu, site_settings, sites
+from handlers import links, overview, site_settings, sites
 from monitors import availability, second_opinion
 from monitors.second_opinion import repeatable
 from reports import scheduler
@@ -156,7 +156,7 @@ async def test_card_menu_and_report_show_an_api_check_as_one(bot, db):
     assert "Сертификат и домен — на карточке good-pass.morgunov.tech" in card
     assert "Поиск и ИИ" not in card and "Сертификат действует" not in card
     assert "🔎 Поиск и ИИ" not in buttons(call.message.reply_markup)
-    icon, state, _ = await menu.site_state(await db.get_site(api))
+    icon, state, _ = await overview.site_state(await db.get_site(api))
     assert icon == "✅" and "сертификат" not in state                 # the site's line carries it
 
     call = FakeCall(f"check_site:{who}")

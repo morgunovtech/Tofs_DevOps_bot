@@ -72,7 +72,7 @@ from db.database import (
     save_alert_details,
     set_state,
 )
-from services import health, helpers, maintenance, runtime, settings
+from services import health, helpers, maintenance, runtime, settings, todo
 from services.humanize import Brief
 from utils.clock import now_local, stamp, to_local
 from utils.i18n import plural, t
@@ -309,6 +309,13 @@ async def _hold(incident_id: int, site_id: int, text: str, reply_markup, priorit
         "at": datetime.now(UTC).isoformat()}))
 
 
+async def note_held(incident_id: int, about: tuple[str, str] | None):
+    """What the held alert is about, for «📋 Дела» to know once it is said."""
+    raw = await get_state(f"{HELD}{incident_id}")
+    if raw and about:
+        await set_state(f"{HELD}{incident_id}", json.dumps({**json.loads(raw), "about": about}))
+
+
 async def _forget_held(key: str):
     try:
         await set_state(key, None)
@@ -351,6 +358,8 @@ async def release_held():
         if sent:
             _released.add(incident_id)
             await _forget_held(key)
+            if item.get("about"):
+                await todo.remember([tuple(item["about"])])
 
 
 def _maybe_note() -> str:
@@ -491,11 +500,30 @@ def _markup_json(reply_markup) -> str | None:
     return reply_markup.model_dump_json(exclude_none=True) if reply_markup is not None else None
 
 
-async def _deliver(text: str, reply_markup, priority: Priority) -> Message | bool | _Maybe | None:
+HOME_NEW = "home:new"       # the main screen as a new message: the alert above stays (handlers.menu)
+
+
+def with_home(markup) -> InlineKeyboardMarkup:
+    """«🏠 Главная» under a message the bot sent by itself — next to «ℹ️
+    Подробнее» when that is the last button, a row of its own otherwise."""
+    if markup is not None and not isinstance(markup, InlineKeyboardMarkup):
+        return markup
+    rows = [list(row) for row in markup.inline_keyboard] if markup is not None else []
+    if any(b.callback_data in (HOME_NEW, "menu_main") for row in rows for b in row):
+        return markup
+    home = InlineKeyboardButton(text=t("🏠 Главная"), callback_data=HOME_NEW)
+    if rows and len(rows[-1]) == 1 and (rows[-1][0].callback_data or "").startswith(MORE):
+        rows[-1].append(home)
+    else:
+        rows.append([home])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _deliver(text: str, own_markup, priority: Priority) -> Message | bool | _Maybe | None:
     """The sent Message; False when it can never be delivered (refused as
     HTML and as plain text, or the bot is blocked); None or MAYBE when
     Telegram may take it later. Only critical messages ring."""
-    silent = priority is not Priority.CRITICAL
+    silent, reply_markup = priority is not Priority.CRITICAL, with_home(own_markup)
     try:
         try:
             sent = await _call(_bot.send_message, text=text, reply_markup=reply_markup,
@@ -507,7 +535,7 @@ async def _deliver(text: str, reply_markup, priority: Priority) -> Message | boo
                 sent = await _call(_bot.send_message, text=text, reply_markup=reply_markup, parse_mode=None,
                                    disable_notification=silent)
             except TelegramBadRequest as e2:
-                if reply_markup is None:
+                if own_markup is None:
                     raise
                 # Plain text refused too: the buttons are the problem (a URL
                 # Telegram does not take). The words still get through —
@@ -582,7 +610,7 @@ async def edit(message_id: int, text: str, reply_markup=None) -> bool:
     if not runtime.admin_chat_id() or _bot is None:
         return False
     try:
-        await _call(_bot.edit_message_text, text=text, message_id=message_id, reply_markup=reply_markup)
+        await _call(_bot.edit_message_text, text=text, message_id=message_id, reply_markup=with_home(reply_markup))
         return True
     except TelegramBadRequest as e:
         return "not modified" in str(e)
@@ -602,8 +630,8 @@ async def send_document_to_owner(document, caption: str) -> str | None:
     if not chat_id:
         return t("не знаю твой личный чат со мной: укажи TELEGRAM_ADMIN_USER_ID в настройках сервера")
     try:
-        await _bot.send_document(chat_id=chat_id, document=document, caption=caption,
-                                 disable_notification=True)
+        await _bot.send_document(chat_id=chat_id, document=document, caption=caption, disable_notification=True,
+                                 reply_markup=with_home(None) if chat_id == runtime.admin_chat_id() else None)
         return None
     except (TelegramForbiddenError, TelegramBadRequest) as e:
         # A bot cannot write first: until the owner opens the private chat
@@ -718,7 +746,8 @@ async def _deliver_batch(text: str, batch: list[dict], markup=None) -> bool:
     """True when the rows are done with — delivered, or dropped because
     Telegram will never take them (a stored text must not jam the queue
     forever). False only when Telegram may take them later."""
-    attempts = [{"reply_markup": markup}, {"reply_markup": markup, "parse_mode": None}]
+    kb = with_home(markup)
+    attempts = [{"reply_markup": kb}, {"reply_markup": kb, "parse_mode": None}]
     if markup is not None:
         attempts.append({"reply_markup": None, "parse_mode": None})     # the buttons are the problem
     for kwargs in attempts:
