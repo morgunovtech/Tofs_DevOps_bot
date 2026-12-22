@@ -1,6 +1,6 @@
 # TofsDevOps — everything it does
 
-The long version of the [README](../README.md): every monitor, every screen, quick start for Railway and Docker Compose, the architecture and the development loop. A translation by meaning of [FEATURES.md](FEATURES.md) (RU), kept in step with it in every PR; the Russian file is the source of truth. Russian: [FEATURES.md](FEATURES.md), [SETUP.md](SETUP.md), [WHY.md](WHY.md).
+The long version of the [README](../README.md): every monitor, every screen, quick start for Railway and Docker Compose, the architecture and the development loop. A translation by meaning of [FEATURES.md](FEATURES.md) (RU), kept in step with it in every PR; the Russian file is the source of truth. Setup click by click: [SETUP.en.md](SETUP.en.md); why: [WHY.en.md](WHY.en.md); your own server, updates, rollback: [HOSTING.en.md](HOSTING.en.md).
 
 ## What it does
 
@@ -141,7 +141,7 @@ The long version of the [README](../README.md): every monitor, every screen, qui
 - **🔔 Test alert** — arrives a minute after the tap (Telegram hushes the phone while you are in the app), rings like a real «site down», and «🔕 No» says what to fix.
 
 ### 💓 Dead-man switch
-Your backup cron can't tell you it *didn't* run. Add a job in the chat («🤖 Боты» → «➕ Бот или задача») — the bot hands you the exact line for your cron (with your public address, see the README's «Public address on your own server»):
+Your backup cron can't tell you it *didn't* run. Add a job in the chat («🤖 Боты» → «➕ Бот или задача») — the bot hands you the exact line for your cron (with your public address, see [«Public address on your own server»](HOSTING.en.md#public-address-on-your-own-server)):
 
 ```bash
 curl -fsS https://bot.example.com/api/heartbeat/<job token>/backup
@@ -243,7 +243,7 @@ Fork this repo → [Railway](https://railway.com) → **New Project → Deploy f
 2. **Attach Volume** at mount path `/app/data` — the SQLite DB must survive redeploys.
 3. **Settings → Networking → Generate Domain** (port **8080**; if Railway's list offers another port, take that one — the bot listens on `WEBHOOK_PORT`, else on the `PORT` Railway injects, else on 8080) — the bot picks the address up itself, no `PUBLIC_BASE_URL` needed.
 
-Full click-by-click walkthrough in plain language (RU): [SETUP.md](SETUP.md).
+Full click-by-click walkthrough in plain language: [SETUP.en.md](SETUP.en.md).
 Note: the docker-socket features (container auto-restart, disk auto-cleanup) only apply to self-hosting; on Railway they are simply off. If `AUTORESTART_CONTAINERS` is set but the socket is not mounted, the bot says so (🟠) instead of staying quiet.
 
 ### Self-hosted (Docker Compose)
@@ -267,9 +267,9 @@ the optional integrations below (documented in [.env.example](../.env.example)):
 
 | Unlocks | Variables |
 |---|---|
-| Task links and the status page on your own server (behind a reverse proxy with TLS — README, «Public address on your own server») | `PUBLIC_BASE_URL` |
+| Task links and the status page on your own server (behind a reverse proxy with TLS — [HOSTING.en.md](HOSTING.en.md#public-address-on-your-own-server)) | `PUBLIC_BASE_URL` |
 | Redeploy button + auto-redeploy | `DEPLOY_HOOKS`, `AUTO_REDEPLOY` |
-| Cloudflare cache purge button, the account's audit log, Pages deployments as the cause of an outage, «published but unwatched» and dangling DNS records | `CLOUDFLARE_API_TOKEN` (permissions — the README's «What it creates outside the repo»), `CLOUDFLARE_ZONE_ID` |
+| Cloudflare cache purge button, the account's audit log, Pages deployments as the cause of an outage, «published but unwatched» and dangling DNS records | `CLOUDFLARE_API_TOKEN` (permissions — [HOSTING.en.md](HOSTING.en.md#rights-of-the-tokens)), `CLOUDFLARE_ZONE_ID` |
 | Dead-man switch | `HEARTBEAT_JOBS` |
 | Google index status | `GSC_SERVICE_ACCOUNT_FILE`, `GSC_PROPERTY` |
 | Yandex index status | `YANDEX_WEBMASTER_TOKEN` |
