@@ -188,6 +188,26 @@ async def test_a_record_anyone_can_take_over_rings_once_and_says_when_it_is_gone
     assert bot.sent[-1]["text"] == "✅ old.ex.test: запись, которая вела на other-gone.pages.dev, больше не опасна."
 
 
+async def test_a_mail_key_and_a_fork_are_nobodys_mistake(bot, db, cf, monkeypatch):
+    """A DKIM record has no address by design: «delete it» would break the owner's mail."""
+    cf["records"].append(rec("CNAME", "protonmail._domainkey.ex.test", "nothing.example.org"))
+    real = published.github.published_repos
+
+    async def repos():
+        return [*await real(), {"name": "me/fork", "url": "", "homepage": "https://someone.github.io/x/", "fork": True}]
+    monkeypatch.setattr(github, "published_repos", repos)
+    await published.run()
+    said = " ".join(listing for *_, listing in await published.waiting())
+    assert "dead.ex.test" in said and "_domainkey.ex.test" not in said and "someone.github.io" not in said
+
+
+async def test_a_record_moved_out_of_sight_is_not_red_for_ever(bot, db, cf):
+    await published.run()
+    cf["records"] = [{**r, "content": "x.other.workers.dev"} if r["name"] == "old.ex.test" else r for r in cf["records"]]
+    await published.run()
+    assert "old.ex.test" not in await published.dangling() and bot.sent[-1]["text"].startswith("✅ old.ex.test")
+
+
 async def test_a_domain_whose_ns_did_not_answer_is_not_mended(bot, db, cf, monkeypatch):
     await published.run()
     n, real = len(bot.sent), published.resolve

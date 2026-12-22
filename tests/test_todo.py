@@ -266,7 +266,8 @@ async def test_what_was_put_off_is_said_in_the_morning(bot, db, monkeypatch, ful
     assert len(bot.sent) == 1 and await marks.marks() == {}
 
 
-async def test_what_sunday_says_of_the_addresses_waits_in_the_list(bot, db):
+async def test_what_sunday_says_of_the_addresses_waits_in_the_list(bot, db, monkeypatch):
+    monkeypatch.setattr(todo.published.cloudflare, "configured", lambda: True)
     await set_state(todo.published.LAST, json.dumps({
         "unwatched": [{"key": "a.ex.test", "url": "https://a.ex.test", "sources": ["DNS"]}],
         "nowhere": [{"name": "old.ex.test", "target": "gone.test"}], "leftovers": [{"name": "k1.ex.test", "provider": "Zoho"}]}))
@@ -277,6 +278,10 @@ async def test_what_sunday_says_of_the_addresses_waits_in_the_list(bot, db):
     assert [x.key.split(":")[1] for x in await things()] == ["unwatched"]
     await db.activate_or_create_site("https://b.ex.test/api/health")
     assert await things() == []                             # a check under the route covers it
+    await set_state(todo.published.LAST, json.dumps({"nowhere": [{"name": "old.ex.test", "target": "gone.test"}]}))
+    assert len(await things()) == 1
+    monkeypatch.setattr(todo.published.cloudflare, "configured", lambda: False)
+    assert await things() == []                             # nobody is left to say that it is mended
 
 
 async def test_the_full_digest_leaves_nothing_unsaid(bot, db, monkeypatch):
@@ -806,6 +811,17 @@ async def test_a_name_that_still_fails_is_back_tomorrow(bot, db):
     found[x.key]["until"] = (utcnow() - timedelta(minutes=1)).isoformat()
     await set_state(marks.MARKS, json.dumps(found))
     assert await things() == [x]
+
+
+async def test_a_name_that_fails_once_more_is_not_behind_the_old_answer(bot, db, monkeypatch):
+    await db.activate_or_create_site("https://ex.test")
+    change = {"host": "ex.test", "rtype": "NS", "old": "ns1.a", "new": "", "critical": True, "failing": True}
+    await scheduler._dns_waits(change)
+    await press("never", (await things())[0].tag)
+    monkeypatch.setattr(scheduler.dns_checker, "failing", lambda host, rtype: False)
+    await scheduler._dns_back()                         # it answers again; nobody looks at the list
+    await scheduler._dns_waits(change)
+    assert len(await things()) == 1
 
 
 async def test_entries_skipped_in_the_payments_file_are_a_thing(bot, db, monkeypatch):

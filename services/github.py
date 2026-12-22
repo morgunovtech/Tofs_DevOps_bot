@@ -300,14 +300,14 @@ async def last_commit_at(name: str, path: str) -> datetime | None:
         return None
 
 
-_PUBLISHED_FIELDS = ("nameWithOwner url homepageUrl isArchived defaultBranchRef { name } "
+_PUBLISHED_FIELDS = ("nameWithOwner url homepageUrl isArchived isFork defaultBranchRef { name } "
                      "latestRelease { tagName publishedAt }")
 
 
 async def published_repos() -> list[dict]:
     """The owner's repositories that say where they live (the «homepage»
     field), with their latest release: {name, url, homepage, branch,
-    release, released_at}. Archived ones are left out. Raises GitHubError."""
+    release, released_at, fork}. Archived ones are left out. Raises GitHubError."""
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         _, nodes, _, _ = await _repositories(session, _PUBLISHED_FIELDS, integrations.github_owner())
     out = []
@@ -318,7 +318,7 @@ async def published_repos() -> list[dict]:
         release = n.get("latestRelease") if isinstance(n.get("latestRelease"), dict) else {}
         branch = n.get("defaultBranchRef") if isinstance(n.get("defaultBranchRef"), dict) else {}
         out.append({"name": n["nameWithOwner"], "url": n.get("url") or f"https://github.com/{n['nameWithOwner']}",
-                    "homepage": home, "branch": branch.get("name") or "main",
+                    "homepage": home, "fork": bool(n.get("isFork")), "branch": branch.get("name") or "main",
                     "release": release.get("tagName"), "released_at": release.get("publishedAt")})
     return out
 

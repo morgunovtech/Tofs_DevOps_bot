@@ -279,7 +279,8 @@ async def _look():
                 found = {"why": "net"}      # no way to this one alone
         old = await _before(before, known, x.key, ips[x.key])
         silent = found.pop("silent", [])
-        lost = [p for p in old.get("open", []) if p in silent]
+        # By a mark's address a refusal may be the router's, for a machine that is off.
+        lost = [p for p in old.get("open", []) if p in silent or x.key.startswith("job:") and "why" not in found and p not in found["open"]]
         if lost and not await _awake(x):
             found |= {"open": sorted({*found["open"], *lost}), "unsure": True}
         if "why" in found:      # no verdict on this address: what was open is still said

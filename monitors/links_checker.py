@@ -390,8 +390,9 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         state |= {c.url: suspects.get(c.url) or now.isoformat() for c in flaky}
         await set_state(key, json.dumps(state, sort_keys=True) if state else None)
         await set_state(f"links_offset:{site_id}", str(next_offset) if next_offset else None)
+        still = {c.url for c in r.broken} | {c.url for c in r.pending if c.url in known}
         await set_state(f"links_broken:{site_id}",
-                        json.dumps(sorted(c.url for c in r.broken)) if r.broken else None)
+                        json.dumps(sorted(still)) if still else None)
         await set_state(f"links_clean:{site_id}",
                         None if r.broken or full_round else str(covered + advance))
 
@@ -403,12 +404,14 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
                           + (f" ({len(r.pending)} failed once, rechecking)" if r.pending else ""))
     await save_check(site_id, "links", r.status, details=details)
     old = (await sitestatus.known_marks(site_id, "links")).get("marks", [])
+    waits = marks(c.url for c in r.pending)     # no answer this time: known broken stays so
+    now = marks(b.url for b in r.broken) + [m for m in old if m in waits]
     await sitestatus.update(site_id, "links", status=r.status, broken=len(r.broken),
                             pending=len(r.pending), total=r.total_links,
-                            marks=marks(b.url for b in r.broken),
+                            marks=now,
                             # the card lists them — no separate «🔗 Ссылки» screen to tap
                             items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]])
-    await todo.mended(site_id, "links", old, marks(b.url for b in r.broken))
+    await todo.mended(site_id, "links", old, now)
     if not manage:
         # Read-only, with one exception (as for search): a clean check — no
         # dead link, nothing waiting for a recheck — closes the open links

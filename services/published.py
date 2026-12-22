@@ -74,7 +74,7 @@ class Read:
     leftovers: list[dict] = field(default_factory=list)         # {name, provider}
     unread: list[str] = field(default_factory=list)             # «маршруты Worker-ов: токену не хватает права …»
     failed: set[str] = field(default_factory=set)               # sources without an answer: «DNS», «GitHub»…
-    unknown: set[str] = field(default_factory=set)              # CNAMEs without a verdict this time
+    unknown: dict[str, str] = field(default_factory=dict)       # CNAMEs without a verdict this time → where they lead
 
 
 def _web_record(r: dict) -> bool:
@@ -155,7 +155,7 @@ async def collect() -> Read:
             # A site is watched by its host (its pages come from the sitemap):
             # a homepage with a path is its host too.
             host = host_of(repo["homepage"])
-            if host and _owners(host, read.zone or integrations.cf_zone_name(), mine):
+            if host and not repo.get("fork") and _owners(host, read.zone or integrations.cf_zone_name(), mine):
                 _add(read, host, f"https://{host}", "GitHub")
     return read
 
@@ -182,30 +182,31 @@ async def _dangling(read: Read, records: list[dict], projects: list[dict] | None
         if target.endswith(".pages.dev"):
             # x.pages.dev or a preview alias, branch.x.pages.dev: the project is x.
             if projects is None:
-                read.unknown.add(name)
+                read.unknown[name] = target
             elif f"{target.split('.')[-3]}.pages.dev" not in pages:
                 read.dangling[name] = {"target": target, "why": "pages"}
             continue
         if target.endswith(".workers.dev"):
             parts = target.split(".")
             if scripts is None or not sub or len(parts) < 4 or parts[-3] != sub:
-                read.unknown.add(name)                    # another account's subdomain: not ours to judge
+                read.unknown[name] = target                    # another account's subdomain: not ours to judge
             elif parts[-4] not in workers:
                 read.dangling[name] = {"target": target, "why": "workers"}
             continue
         exists = await _exists(target)
         if exists is None:
-            read.unknown.add(name)                        # the lookup failed: no verdict
+            read.unknown[name] = target                        # the lookup failed: no verdict
         if exists is not False:
             continue
         domain = registrable_domain(target)
         if domain in PLATFORM_DOMAINS:
             read.dangling[name] = {"target": target, "why": "platform"}
         elif (ns := await resolve(domain, "NS")) is None:
-            read.unknown.add(name)
+            read.unknown[name] = target
         elif not ns:
             read.dangling[name] = {"target": target, "why": "domain"}
-        else:
+        elif not any(label.startswith("_") for label in name.split(".")):
+            # A DKIM key or a proof (_domainkey, _acme-challenge) has no address by design, and the mail needs it.
             read.nowhere.append({"name": name, "target": target})
 
 
@@ -325,7 +326,7 @@ async def _say_dangling(read: Read):
                                reply_markup=_dns_keyboard(read.account, read.zone)):
             told[name] = d["target"]
     # ✅ only for a verdict: a record whose lookup failed this time stays said.
-    for name in [n for n in told if n not in read.dangling and n not in read.unknown]:
+    for name in [n for n in told if n not in read.dangling and read.unknown.get(n) != told[n]]:
         if await notifier.send(t("✅ {name}: запись, которая вела на {target}, больше не опасна.").format(
                 name=esc(name), target=esc(told[name])), Priority.NORMAL):
             told.pop(name)
@@ -348,8 +349,8 @@ async def run():
         last, dns = await _load(LAST, {}), "DNS" in read.failed
         await set_state(LAST, json.dumps({
             "checked_at": datetime.now(UTC).isoformat(timespec="minutes"),
-            "unwatched": _carry(await unwatched(read), last.get("unwatched"), lambda x: bool(read.failed & set(x.get("sources") or []))),
-            "nowhere": _carry(read.nowhere, last.get("nowhere"), lambda x: dns or x.get("name") in read.unknown),
+            "unwatched": _carry(await unwatched(read), last.get("unwatched"), lambda x: x.get("key") not in read.dangling and bool(read.failed & set(x.get("sources") or []))),
+            "nowhere": _carry(read.nowhere, last.get("nowhere"), lambda x: dns or read.unknown.get(x.get("name")) == x.get("target")),
             "leftovers": _carry(read.leftovers, last.get("leftovers"), lambda _: dns), "unread": read.unread}, ensure_ascii=False))
 
 
@@ -363,6 +364,8 @@ def _listing(items: list[str], limit: int = 5) -> str:
 async def waiting() -> list[tuple[str, list[str], str]]:
     """[(kind, ids, the listing)] of what the Sunday message says, for
     «📋 Дела»; an address watched since the daily read is not there."""
+    if not cloudflare.configured() and not github.available():
+        return []                       # nobody to say that it is mended
     last, ignored = await _load(LAST, {}), set(await _load(IGNORED, []))
     covered = await _covered()
 

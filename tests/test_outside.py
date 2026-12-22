@@ -229,6 +229,16 @@ async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db
     assert await bad() == ([], []) and len(bot.sent) == 4
 
 
+async def test_a_refusal_at_a_marks_address_may_be_the_routers(bot, db, ports):
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+    ports[IP] = set()                               # refused, not silent
+    await set_state("hb_from:nas", f"{IP} {(utcnow() - timedelta(hours=2)).isoformat()}")
+    await outside.run()
+    assert (await outside.verdicts())["job:nas"].bad == [445] and len(bot.sent) == 1
+
+
 async def test_two_machines_behind_one_address_are_not_told_apart(bot, db, ports):
     await machine("nas")
     await machine("vpn")

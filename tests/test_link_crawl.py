@@ -24,6 +24,7 @@ from monitors import dns_checker, ssl_checker
 from monitors.availability import check_availability
 from monitors.base import LinkCheck, LinksResult
 from monitors.links_checker import MAX_HOSTS, check_links, extract_links, pick_window
+from services import sitestatus
 
 
 def _app(routes: dict) -> web.Application:
@@ -144,6 +145,21 @@ async def test_a_broken_link_outside_the_window_keeps_the_problem_open(db):
         third = await check_links(url)
         assert [b.url.rsplit("/", 1)[1] for b in third.broken] == ["250"] and not third.incident_new
         assert [i["check_type"] for i in await db.get_active_incidents()] == ["links"]
+
+
+async def test_a_broken_link_that_did_not_answer_once_is_not_mended(db):
+    codes = [404, 503, 200]
+
+    async def page(_):
+        return web.Response(status=codes[0])
+
+    async with TestServer(_app({"/": _page('<a href="/p">1</a>'), "/p": page}), host="localhost") as site:
+        seen = []
+        while codes:
+            r = await check_links(str(site.make_url("/")))
+            seen.append((await sitestatus.known_marks(r.site_id, "links"))["marks"])
+            codes.pop(0)
+    assert seen[0] and seen[0] == seen[1] and not seen[2]
 
 
 async def test_the_problem_closes_after_a_clean_round(db):

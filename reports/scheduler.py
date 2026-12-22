@@ -1532,9 +1532,11 @@ async def _dns_back():
     """The old value is back, the name answers again, or it is not watched any more."""
     hosts = {host_of(u) for u in await get_active_host_urls()}
     hosts |= {registrable_domain(h) for h in hosts if h}
-    await todo.close([key for key, e in (await todo.events()).items() if key.startswith("dns:") and (
+    over = [key for key, e in (await todo.events()).items() if key.startswith("dns:") and (
         e["host"] not in hosts or (not dns_checker.failing(e["host"], e["rtype"]) if e["failing"]
-                                   else await dns_checker.came_back(e["host"], e["rtype"], e["was"])))])
+                                   else await dns_checker.came_back(e["host"], e["rtype"], e["was"])))]
+    await todo.close(over)
+    await todo.show([f"own:event:{key}" for key in over])       # the same once more is another trouble
 
 
 MAIL_RECHECK_MIN = 10
