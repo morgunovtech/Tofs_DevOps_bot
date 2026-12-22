@@ -43,7 +43,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from db.database import get_all_sites, get_state, set_state
 from monitors.dns_checker import resolve
-from monitors.mail_checker import PROVIDERS, Provider, provider_by_include, provider_for, spf_records
+from monitors.mail_checker import PROVIDERS, provider_by_include, provider_for, spf_records
 from services import cloudflare, github, integrations, notifier
 from services.cloudflare import CloudflareError
 from services.github import GitHubError
