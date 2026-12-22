@@ -61,7 +61,7 @@ async def test_the_menu_button_has_two_doors_for_the_owner_alone(monkeypatch):
     assert calls == ["deleted for everyone"]
     monkeypatch.setattr(runtime, "_chat_id", "777")
     await commands.publish_commands(Tg())
-    assert calls[2:] == [(["menu", "how"], "777"), "commands"]
+    assert calls[2:] == ["commands", (["menu", "how"], "777")]
 
 
 def test_how_i_work_names_the_levels_the_sections_and_the_silences(cfg):

@@ -298,6 +298,11 @@ def _dns_keyboard(account: str, zone: str) -> InlineKeyboardMarkup | None:
         text=t("🔗 DNS в Cloudflare"), url=f"https://dash.cloudflare.com/{account}/{zone}/dns/records")]])
 
 
+async def dangling() -> dict[str, str]:
+    """{record: where it leads}, said 🔴 and not mended yet."""
+    return await _load(DANGLING, {}) if cloudflare.configured() else {}
+
+
 async def _say_dangling(read: Read):
     told = await _load(DANGLING, {})
     for name, d in sorted(read.dangling.items()):

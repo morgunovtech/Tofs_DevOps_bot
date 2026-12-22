@@ -23,6 +23,7 @@ import json
 import logging
 import re
 from datetime import UTC, datetime, timedelta
+from html import unescape
 
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -153,6 +154,19 @@ async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str]
     return out, judged
 
 
+async def _told() -> dict[str, str]:
+    try:
+        told = json.loads(await get_state(TOLD) or "{}")
+    except ValueError:
+        return {}
+    return told if isinstance(told, dict) else {}
+
+
+async def behind_now() -> dict[str, str]:
+    """{key: its name}, said 🟠 and not deployed yet."""
+    return {k: unescape(name) for k, name in (await _told()).items()} if github.available() else {}
+
+
 async def run():
     """The daily comparison: a lag is said once; ✅ when a verdict says it
     is gone (a check that is down, or GitHub that did not answer, is no
@@ -171,11 +185,7 @@ async def run():
         judged |= worker_judged
     except CloudflareError as e:
         logger.info("Deployed vs released: Cloudflare said %s", e)
-    try:
-        told = json.loads(await get_state(TOLD) or "{}")
-    except ValueError:
-        told = {}
-    told = told if isinstance(told, dict) else {}
+    told = await _told()
     for key, (text, kb, name) in lags.items():
         if key not in told and await notifier.send(text, Priority.NORMAL, reply_markup=kb):
             told[key] = name

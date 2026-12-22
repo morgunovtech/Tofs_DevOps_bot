@@ -26,11 +26,14 @@ async def publish_commands(bot: Bot):
     await bot.delete_my_commands()
     if not runtime.admin_chat_id():
         return
-    for chat_id in {runtime.admin_chat_id(), runtime.owner_private_chat()} - {None}:     # a group, and the owner's own chat
-        await bot.set_my_commands([BotCommand(command="menu", description=t(HOME)),
-                                   BotCommand(command="how", description=t(HOW))],
-                                  scope=BotCommandScopeChat(chat_id=chat_id))
     await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+    for chat_id in dict.fromkeys(filter(None, (runtime.admin_chat_id(), runtime.owner_private_chat()))):
+        try:
+            await bot.set_my_commands([BotCommand(command="menu", description=t(HOME)),
+                                       BotCommand(command="how", description=t(HOW))],
+                                      scope=BotCommandScopeChat(chat_id=chat_id))
+        except TelegramAPIError as e:       # the owner of a group's bot may never have opened their own chat with it
+            logger.warning("Could not publish the commands to a chat: %s", type(e).__name__)
 
 
 async def try_publish_commands(bot: Bot | None):

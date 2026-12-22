@@ -22,18 +22,24 @@ from reports.scheduler import ACK_UNTIL_UP
 from services import (
     billing,
     bing,
+    cf_audit,
     deadlines,
+    docker_api,
     findings,
     gsc,
     heartbeats,
     humanize,
     index_status,
     integrations,
+    lag,
     outside,
+    published,
+    railway,
     register,
     search_closed,
     sitestatus,
     todo,
+    updates,
     yandex_webmaster,
 )
 from services import servers as servers_mod
@@ -105,15 +111,14 @@ async def _job_things(v: View) -> list[Thing]:
             out.append(Thing(f"job:{j.name}", j.icon, section, title, j.state, f"hb_show:{j.name}" if card_of(j.name) else None, said=True))
         if r is None or not servers_mod.in_touch(j):
             continue
-        raw = {i["name"]: i for i in (await heartbeats.job_status(j.name) or {}).get("items", [])}
-        rung = await heartbeats.red_said(j.name) if j.reporting else None
-        for icon, name, text in r.items:
+        raw = (await heartbeats.job_status(j.name) or {}).get("items", [])      # in touch: r.items, line by line
+        rung, first = await heartbeats.red_said(j.name) if j.reporting else None, heartbeats.red_item({"items": raw})
+        for (icon, name, text), item, line in zip(r.items, raw, heartbeats.line_names(raw), strict=False):
             if icon not in PROBLEM_ICONS:
                 continue
-            item = raw.get(name, {})
-            where = "copies" if section != "bots" and is_backup({"name": name, **item}) else section
-            out.append(Thing(f"report:{j.name}:{name}", icon, where, f"{title}: {name}", text, card_of(j.name),
-                             item.get("todo") or "", said=icon == "🔴" and name == rung))
+            where = "copies" if section != "bots" and is_backup(item) else section
+            out.append(Thing(f"report:{j.name}:{line}", icon, where, f"{title}: {name}", text, card_of(j.name),
+                             item.get("todo") or "", said=item is first and name == rung))
     return out
 
 
@@ -175,7 +180,8 @@ async def _state(key: str) -> dict:
 
 async def _said_things(v: View) -> list[Thing]:
     """What had one message of its own and is not mended yet: a service that
-    refuses the key, a container, what the search engines say."""
+    refuses the key, a container, a DNS record anyone can take over, merged
+    code that is not deployed, what the search engines say."""
     out = []
 
     def add(key: str, title: str, words: str, callback: str | None, icon: str = "🟠", section: str = "bots", do: str = ""):
@@ -185,15 +191,33 @@ async def _said_things(v: View) -> list[Thing]:
         if h.get("told") and integrations.is_broken(h):
             add(f"conn:{name}", t(title), t(h["reason"]) if h.get("reason") else t("не работает"), setup,
                 do="" if setup else t("подожди: сервис чужой, ключа у него нет — скажу, когда заработает"))
-    if await get_state("docker_api_down"):
-        add("docker", t("Docker на сервере бота"), t("не отвечает — контейнеры не перезапускаю"), None,
-            do=t("перезапусти контейнер бота: docker compose up -d"))
+    if config.autorestart_containers and await get_state("docker_api_down"):
+        add("docker", t("Docker на сервере бота"), t("не отвечает — контейнеры не перезапускаю"), "setup:docker",
+            do=t("подключи сокет Docker к контейнеру бота — «🔍 Подробно» покажет как") if not docker_api.docker_available()
+            else t("открой доступ к сокету: ALLOW_ROOT_GROUP_SOCKET=1 в .env или socket-proxy") if config.docker_socket_root_group
+            else t("перезапусти контейнер бота: docker compose up -d"))
     for name in config.autorestart_containers:
         if await get_state(f"container_missing:{name}"):
             add(f"container:{name}", name, t("не найден в Docker"), None, do=t("проверь имя контейнера: docker ps -a"))
         elif await get_state(f"container_gave_up:{name}") or await get_state(f"container_alerted:{name}"):
             add(f"container:{name}", name, t("контейнер не работает, перезапуск не помог"), None, "🔴",
                 do=t("посмотри лог контейнера: docker logs {name}").format(name=name))
+    for name, target in (await published.dangling()).items():
+        add(f"dns:{_short(name + target)}", name, t("адрес можно захватить: запись ведёт на {target}").format(target=target), None,
+            "🔴", "sites", t("удали запись в DNS у Cloudflare или создай у себя то, на что она ведёт"))
+    for key, name in (await lag.behind_now()).items():
+        add(f"lag:{key}", name, t("код влит, но не выложен"), None, section="sites",
+            do=t("запусти деплой ещё раз и посмотри, почему упал прошлый"))
+    if ids := await cf_audit.unconfirmed():
+        add(f"cf:{_short(''.join(sorted(ids)))}", "Cloudflare", t("опасное изменение с незнакомого адреса"), "cfa:list", "🔴", "sites",
+            t("это ты — нажми «✅ Это я» под моим сообщением; не ты — смени пароль Cloudflare и удали лишние токены"))
+    vulns = (await updates.last_check() or {}).get("vulns") if config.dependency_watch else None
+    if vulns and await get_state("deps:vulns_alerted"):
+        add(f"vulns:{_short(','.join(sorted(i for ids in vulns.values() for i in ids)))}", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
+            do=t("слей PR от Dependabot, когда он появится: {names}").format(names=", ".join(sorted(vulns))))
+    if await railway.asks() and await get_state(railway.REMINDED):
+        out.append(Thing("own:railway", "🟠", "ends", "Railway", t("заканчивается пробный период"), None,
+                         t("перейди на Hobby; уже на нём — нажми «✅ Уже на Hobby» под моим сообщением"), railway.PRICING_URL, said=True))
     out += await _search_things(v)
     return out
 
@@ -214,7 +238,7 @@ async def _search_things(v: View) -> list[Thing]:
             if await get_state(f"gsc_canon:{sid}"):
                 found.append(("canon", "🟠", t("Google считает главной копией другой адрес")))
             if rich := (await _state(f"gsc_rich:{sid}")).get("told"):
-                found.append((f"rich:{_short(''.join(map(str, rich)))}", "🟠", t("Google нашёл замечания к разметке")))
+                found.append((f"rich:{'+'.join(sorted(_short(str(x)) for x in rich))}", "🟠", t("Google нашёл замечания к разметке")))
         if host not in hosts:
             hosts.add(host)
             said = await _state(f"bing:{host}") if bing.available() else {}
@@ -225,8 +249,8 @@ async def _search_things(v: View) -> list[Thing]:
                     found.append(("yandex", "🟠", t("не подтверждён в Яндекс.Вебмастере")))
                 if not closed and (codes := await get_state(f"yx_problems:{short_host(site['url'])}")):
                     level = index_status.yandex_problem_level(dict.fromkeys(codes.split(",")))
-                    found.append((f"yx:{_short(codes)}", humanize.level_icon(level), t("Яндекс видит проблемы на сайте")))
-        out += [Thing(f"own:search:{sid}:{kind}", icon, "sites", site_label(site["url"]), words, f"seo_site:{sid}", said=True)
+                    found.append((f"yx:{'+'.join(sorted(codes.split(',')))}", humanize.level_icon(level), t("Яндекс видит проблемы на сайте")))
+        out += [Thing(f"search:{sid}-{kind}" if ":" in kind else f"search:{sid}-{kind}:said", icon, "sites", site_label(site["url"]), words, f"seo_site:{sid}", said=True)
                 for kind, icon, words in found]
     return out
 
@@ -259,7 +283,9 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
              and not findings.of_site(site["url"], await sitestatus.get(site["id"]), [])]
     things = await collect(v)
     own = {x.key for x in things if x.key.startswith("own:")}
-    await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine)))
+    search = {x.key.rpartition(":")[0] for x in things if x.key.startswith("search:")}
+    await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine))
+                      or key.startswith("search:") and key.rpartition(":")[0] not in search)
     await todo.narrow(x.key for x in things)
     marks = await todo.marks()
     aside = [x for x in things if todo.hiding(marks, x.key, x.icon)]

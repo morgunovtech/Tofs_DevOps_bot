@@ -3019,9 +3019,13 @@ async def send_evening_report():
             if i["severity"] == "critical" or since is None
             or (parse_sqlite_utc(i["created_at"]) or since) >= since.replace(microsecond=0)]
     things, aside = await todo.waiting()
-    open_ = {x.key.split(":")[1] for x in things if x.key.startswith("site:")}
-    put_off = {x.key.split(":")[1] for x in aside if x.key.startswith("site:")} - open_
-    if all(str(i["site_id"]) in put_off for i in news):         # «молчу, пока не станет хуже»
+
+    def subjects(found) -> set[tuple[str, str]]:      # («site» / «mail», the site it belongs to)
+        return {(kind, str(x.callback if kind == "mail" else x.key).split(":")[1])
+                for x in found if (kind := x.key.split(":")[0]) in ("site", "mail")}
+    put_off = subjects(aside) - subjects(things)
+    if all(("mail" if i["check_type"] in MAIL_CHECKS else "site", str(i["site_id"])) in put_off for i in news):
+        # «молчу, пока не станет хуже»
         return
     parts = chunks(await _status_snapshot("evening", extras=False))
     for part in parts[:-1]:

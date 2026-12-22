@@ -315,6 +315,14 @@ async def confirm(key: str) -> list[str]:
     return ips
 
 
+async def unconfirmed() -> list[str]:
+    """The ids of the day's dangerous changes from an address nobody has called theirs."""
+    if not cloudflare.configured():
+        return []
+    known = await _load(KNOWN, [])
+    return [c["id"] for c in await recent() if c.get("kind") in DANGER and c.get("ip") and c["ip"] not in known]
+
+
 # ── The morning line and the list ────────────────────────────────────────────
 
 async def recent(hours: int = 24) -> list[dict]:

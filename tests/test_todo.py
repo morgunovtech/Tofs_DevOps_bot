@@ -696,7 +696,7 @@ async def test_what_was_said_once_waits_in_the_list(bot, db, monkeypatch):
     await set_state("container_gave_up:web", "1")
     await set_state("int_health:github", json.dumps({"fail_since": "2026-01-01T00:00:00+00:00", "refused": True, "told": True}))
     found = await things()
-    assert sorted(x.key for x in found) == ["own:conn:github", "own:container:web", f"own:search:{sid}:google"]
+    assert sorted(x.key for x in found) == ["own:conn:github", "own:container:web", f"search:{sid}-google:said"]
     await scheduler._morning_news()
     assert bot.sent == []                   # each has had its own message
     await set_state("container_gave_up:web", None)
@@ -716,3 +716,48 @@ async def test_the_evening_respects_never(bot, db, monkeypatch):
         await press("never", x.tag)
     await scheduler.send_evening_report()
     assert len(bot.sent) == 1
+    await db.save_incident(sid, "mail", "no server", "critical")       # not what was put aside
+    await scheduler.send_evening_report()
+    assert len(bot.sent) == 2
+
+
+async def test_every_open_state_said_once_is_in_the_list(bot, db, monkeypatch):
+    """A message of its own is sent once: until it is mended the home screen may not say all is well."""
+    monkeypatch.setattr(todo, "config", dataclasses.replace(todo.config, dependency_watch=True))
+    monkeypatch.setattr(todo.published.cloudflare, "configured", lambda: True)
+    monkeypatch.setattr(todo.lag.github, "available", lambda: True)
+    await set_state(todo.published.DANGLING, json.dumps({"shop.ex.test": "gone.pages.dev"}))
+    await set_state(todo.lag.TOLD, json.dumps({"worker:api": "Worker a &amp; b"}))
+    await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ["CVE-1"]}}))
+    await set_state("deps:vulns_alerted", "CVE-1")
+
+    async def ids():
+        return ["1"]
+    monkeypatch.setattr(todo.cf_audit, "unconfirmed", ids)
+    found = {x.key.split(":")[1]: x for x in await things()}
+    assert set(found) == {"dns", "lag", "vulns", "cf"} and all(x.said for x in found.values())
+    assert found["dns"].icon == found["cf"].icon == "🔴" and found["lag"].title == "Worker a & b"
+    await set_state(todo.published.DANGLING, "{}")
+    await set_state(todo.lag.TOLD, "{}")
+    assert {x.key.split(":")[1] for x in await things()} == {"vulns", "cf"}
+
+
+async def test_fewer_remarks_of_a_search_engine_keep_the_answer(bot, db, monkeypatch):
+    monkeypatch.setattr(todo.yandex_webmaster, "available", lambda: True)
+    await site(db, status="ok")
+    await set_state("yx_problems:ex.test", "CRITICAL,FATAL")
+    [x] = await things()
+    assert x.icon == "🔴"
+    await press("never", x.tag)
+    assert await things() == []
+    await set_state("yx_problems:ex.test", "CRITICAL")
+    assert await things() == []
+    await set_state("yx_problems:ex.test", "")
+    await things()                                      # in order: the answer is over
+    await set_state("yx_problems:ex.test", "CRITICAL")
+    assert len(await things()) == 1
+
+
+def test_lines_of_one_name_are_told_apart():
+    items = [{"name": "Диск"}, {"name": "RAID"}, {"name": "Диск"}]
+    assert todo.heartbeats.line_names(items) == ["Диск", "RAID", "Диск#2"]

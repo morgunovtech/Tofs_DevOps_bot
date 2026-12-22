@@ -59,7 +59,7 @@ class Deadline(NamedTuple):
     url: str | None = None
     marked_by: str | None = None        # the job whose report has this line not ✅ already
     job: str | None = None              # the job whose report named the date
-    line: str | None = None             # and the name of its line
+    line: str | None = None             # and what its line is known by (heartbeats.line_names)
 
     def days(self, now: date) -> int:
         return (self.until - now).days
@@ -73,12 +73,13 @@ async def _from_reports() -> list[Deadline]:
         status = await heartbeats.job_status(job) or {}
         title = servers.plain_title(status.get("title") or job).split(" · ")[0]
         names = Counter()       # two lines of a report may share a name: each keeps its own steps
-        for item in status.get("items", []):
+        items = status.get("items", [])
+        for item, line in zip(items, heartbeats.line_names(items), strict=True):
             name = item["name"]
             if until := _day(item.get("until")):
                 out.append(Deadline(f"report:{job}:{names[name]}:{name}", f"{title} · {name}", until,
                                     item.get("todo") or "", marked_by=job if item["level"] != "ok" else None,
-                                    job=job, line=name))
+                                    job=job, line=line))
             names[name] += 1        # a line without its date this time keeps its number too
     return out
 

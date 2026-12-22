@@ -10,6 +10,7 @@ healthchecks.io answers a check that does not exist with HTTP 200 and
 import json
 import logging
 import sqlite3
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -313,6 +314,16 @@ async def forget_status(job: str):
 
 def status_title(job: Job, status: dict) -> str:
     return status.get("title") or t("⏰ Что видит {name}").format(name=job.name)
+
+
+def line_names(items: list[dict]) -> list[str]:
+    """What each line is known by: its name — numbered from the second of the
+    same name on, or an answer to one would be an answer to both."""
+    seen, out = Counter(), []
+    for i in items:
+        seen[i["name"]] += 1
+        out.append(i["name"] if seen[i["name"]] == 1 else f"{i['name']}#{seen[i['name']]}")
+    return out
 
 
 def status_items(job: Job, status: dict) -> list[tuple[str, str, str]]:
