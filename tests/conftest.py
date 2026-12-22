@@ -423,6 +423,7 @@ def _fresh_module_state(monkeypatch):
     monkeypatch.setattr(links_checker, "_loop_state", None)
     monkeypatch.setattr(dns_checker, "_slots", None)
     monkeypatch.setattr(dns_checker, "_failures", {})
+    monkeypatch.setattr(dns_checker, "_answers", {})
     monkeypatch.setattr(rdap, "_bootstrap_lock", asyncio.Lock())
     monkeypatch.setattr(rdap, "_bootstrap_failed_at", None)
     gsc.reset_token_cache()

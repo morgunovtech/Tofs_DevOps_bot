@@ -756,6 +756,50 @@ async def test_two_troubles_in_bing_are_answered_one_by_one(bot, db, monkeypatch
     assert await things() == [two] and await things() == [two]
 
 
+async def test_a_name_that_still_fails_is_back_tomorrow(bot, db):
+    await db.activate_or_create_site("https://ex.test")
+    await scheduler._dns_waits({"host": "ex.test", "rtype": "NS", "old": "ns1.a", "new": "", "critical": True, "failing": True})
+    [x] = await things()
+    await press("done", x.tag)
+    assert await things() == [] and list(await todo.todo.events()) == ["dns:ex.test:NS:down"]
+    found = await marks.marks()
+    found[x.key]["until"] = (utcnow() - timedelta(minutes=1)).isoformat()
+    await set_state(marks.MARKS, json.dumps(found))
+    assert await things() == [x]
+
+
+async def test_entries_skipped_in_the_payments_file_are_a_thing(bot, db, monkeypatch):
+    state = {"skipped": [["Token", "nodate"], ["VPS", "amount"]], "skipped_n": 2}
+
+    async def cache():
+        return state
+    monkeypatch.setattr(register, "configured", lambda: True)
+    monkeypatch.setattr(register, "cache", cache)
+    [x] = await things()
+    assert (x.icon, x.section, x.callback, x.said) == ("🟠", "ends", "bill:reg", False) and "2" in x.words
+    await press("never", x.tag)
+    state = {"skipped": [["VPS", "amount"]], "skipped_n": 1}
+    assert await things() == []
+    state = {"skipped": [["VPS", "amount"], ["Domain", "nodate"]], "skipped_n": 2}
+    assert len(await things()) == 1                     # another mistake is not behind the old answer
+
+
+async def test_updates_that_wait_for_the_owner_are_things(bot, db, monkeypatch):
+    monkeypatch.setattr(todo, "config", dataclasses.replace(todo.config, dependency_watch=True))
+    prs = [{"number": 7, "label": "aiohttp 3 → 4", "url": "https://github.com/a/b/pull/7", "major": True},
+           {"number": 5, "label": "yarl 1.1 → 1.2", "url": "https://github.com/a/b/pull/5", "major": False}]
+    await set_state("deps:last_check", json.dumps({"vulns": {}, "waiting_prs": prs}))
+    stuck, major = await things()
+    assert (stuck.key, major.key) == ("pr:stuck:5", "pr:major:7") and not stuck.said and not major.said
+    assert "yarl 1.1 → 1.2" in stuck.words and major.url.endswith("/7")
+
+    async def left(session):
+        return prs[:1]
+    monkeypatch.setattr(todo.updates, "waiting_prs", left)
+    await todo.updates._refresh_prs(None)               # merged on GitHub: gone within the hour
+    assert await things() == [major]
+
+
 async def test_another_ns_waits_until_it_is_back(bot, db):
     await db.activate_or_create_site("https://ex.test")
     await scheduler._dns_waits({"host": "ex.test", "rtype": "NS", "old": "ns1.a", "new": "ns1.evil", "critical": True})

@@ -289,6 +289,16 @@ async def failed_deploy(session: aiohttp.ClientSession) -> dict | None:
             "log": failed[0].get("target_url") or "", "running": running}
 
 
+async def _refresh_prs(session: aiohttp.ClientSession):
+    """The list is weekly, but a PR merged since then must leave «📋 Дела»
+    the same hour: asked again only while something waits."""
+    if not (await last_check() or {}).get("waiting_prs"):
+        return
+    prs = await waiting_prs(session)
+    if prs is not None and (last := await last_check()):
+        await set_state("deps:last_check", json.dumps({**last, "waiting_prs": prs, "prs_unknown": False}))
+
+
 async def run_deploy_watch():
     """Say once per commit that the newest version did not deploy: the bot
     keeps working on the old build, so nothing else would ever show it —
@@ -300,6 +310,7 @@ async def run_deploy_watch():
         await set_state("deploy:failed", None)   # a newer build is running: that failure is history
     try:
         async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            await _refresh_prs(session)
             failed = await failed_deploy(session)
     except _Unknown:
         return   # could not check — the last known state stays as it was

@@ -42,6 +42,7 @@ FAILS_TO_SAY = 3         # failed lookups in a row before «не отвечае�
 _slots: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
 # Failed lookups in a row per (name, rtype) — in memory: a restart starts the count over.
 _failures: dict[tuple[str, str], int] = {}
+_answers: dict[tuple[str, str], set[str]] = {}      # the last real answer to each question
 
 
 def failing(name: str, rtype: str) -> int:
@@ -90,6 +91,20 @@ async def resolve(host: str, rtype: str) -> list[str] | None:
     """Sorted answer strings; [] = NXDOMAIN/no answer; None = lookup failed."""
     answer = await query(host, rtype)
     return None if answer is None else sorted(r.to_text().rstrip(".") for r in answer)
+
+
+async def came_back(host: str, rtype: str, was: str) -> bool:
+    """The record holds again what it held before a change (`was`). An A/AAAA
+    answer of old addresses is «the same pool» to _pool_moved and never
+    reaches the baseline — it is put back here, and the pool forgets the
+    addresses of the change: the same move once more is news."""
+    if rtype not in ("A", "AAAA"):
+        return await get_dns_state(host, rtype) == was
+    if not _answers.get((host, rtype), set()) & (set(was.split(", ")) - {"—"}):
+        return False
+    await set_dns_state(host, rtype, was)
+    await set_state(f"dns_pool:{rtype}:{host}", None)
+    return True
 
 
 async def _pool_moved(host: str, rtype: str, values: list[str], previous: str) -> bool:
@@ -142,6 +157,7 @@ async def _check_record(host: str, rtype: str) -> dict | None:
                     "new": t("не отвечает"), "critical": rtype == "NS", "failing": True}
         return None
     _failures.pop((host, rtype), None)
+    _answers[(host, rtype)] = set(values)
     current = ", ".join(values) if values else "—"
     previous = await get_dns_state(host, rtype)
     if previous is None:
@@ -184,6 +200,9 @@ async def check_all_dns(urls: list[str]) -> list[dict]:
     rtypes = [HOST_RTYPES if isinstance(found, BaseException) else found for found in rtypes]
     pairs = [(h, rtype) for h, types in zip(hosts, rtypes, strict=True) for rtype in types]
     pairs += [(d, rtype) for d in sorted(domains) for rtype in DOMAIN_RTYPES]
+    for memory in (_failures, _answers):        # a name behind a CNAME again: its A is not asked any more
+        for old in set(memory) - set(pairs):
+            del memory[old]
     results = await asyncio.gather(*(_check_record(n, t) for n, t in pairs), return_exceptions=True)
     changes = []
     for r in results:

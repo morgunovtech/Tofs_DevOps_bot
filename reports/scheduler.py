@@ -32,7 +32,6 @@ from db.database import (
     get_active_page_urls,
     get_active_site_urls,
     get_all_sites,
-    get_dns_state,
     get_heartbeats,
     get_incident,
     get_last_check,
@@ -1523,7 +1522,7 @@ async def _dns_waits(change: dict):
     await todo.happened(
         key, icon="🔴" if change["critical"] or before.get("icon") == "🔴" else "🟠", section="sites", title=host, words=words,
         callback=None, host=host, rtype=rtype, failing=failing, was=before.get("was", change["old"]),
-        todo=t("проверь записи у регистратора; это ты менял — нажми «Сделал»") if failing else
+        todo=t("проверь записи у регистратора; дело закроется само, когда DNS ответит") if failing else
         t("менял сам — нажми «Сделал»; не менял — верни прежнее у регистратора: {old}").format(old=before.get("was", change["old"])))
 
 
@@ -1533,7 +1532,7 @@ async def _dns_back():
     hosts |= {registrable_domain(h) for h in hosts if h}
     await todo.close([key for key, e in (await todo.events()).items() if key.startswith("dns:") and (
         e["host"] not in hosts or (not dns_checker.failing(e["host"], e["rtype"]) if e["failing"]
-                                   else await get_dns_state(e["host"], e["rtype"]) == e["was"]))])
+                                   else await dns_checker.came_back(e["host"], e["rtype"], e["was"])))])
 
 
 MAIL_RECHECK_MIN = 10

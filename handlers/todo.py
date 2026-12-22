@@ -163,6 +163,10 @@ async def _end_things(v: View) -> list[Thing]:
     if state and (why := register.fail_words(state)):
         out.append(Thing("own:payments", "⚠️", "ends", t("Файл оплат"), why[0], "bill:reg",
                          t("открой «🔍 Подробно»: там написано, что исправить, и есть нужные кнопки")))
+    if skipped := [_short("\n".join(map(str, x))) for x in state.get("skipped") or []]:
+        out.append(Thing(f"skipped:file:{'+'.join(sorted(skipped))}", "🟠", "ends", t("Файл оплат"),
+                         t("пропущено записей: {n} — о них не напомню").format(n=max(int(state.get("skipped_n") or 0), len(skipped))),
+                         "bill:reg", t("открой «🔍 Подробно»: там написано, что исправить, и есть нужные кнопки")))
     return out
 
 
@@ -208,7 +212,8 @@ async def _said_things(v: View) -> list[Thing]:
     for key, name in (await lag.behind_now()).items():
         add(f"lag:{key}", name, t("код влит, но не выложен"), None, section="sites",
             do=t("запусти деплой ещё раз и посмотри, почему упал прошлый"))
-    out += [Thing(f"own:event:{key}", e["icon"], e["section"], e["title"], e["words"], e["callback"], e["todo"], said=True, event=key)
+    out += [Thing(f"own:event:{key}", e["icon"], e["section"], e["title"], e["words"], e["callback"], e["todo"], said=True,
+                  event=None if e.get("failing") else key)      # still failing: a state like any other, tomorrow it is back
             for key, e in (await todo.events()).items()]
     if broken := broken_jobs():
         add("jobs", t("Проверки бота"), t("не работает: {names}").format(names=", ".join(broken)), None, "⚠️",
@@ -216,7 +221,14 @@ async def _said_things(v: View) -> list[Thing]:
     if runtime.db_on_persistent_disk() is False:
         add("volume", t("База этого бота"), t("не на постоянном диске: обновление сотрёт настройки"), None, section="copies",
             do=t("в Railway: правый клик по сервису → Attach Volume → /app/data"))
-    vulns = (await updates.last_check() or {}).get("vulns") if config.dependency_watch else None
+    deps = await updates.last_check() or {} if config.dependency_watch else {}
+    for kind, words, do in (("stuck", t("не встали сами, тесты не прошли: {names}"), t("открой PR и посмотри, что упало")),
+                            ("major", t("ждут твоего решения: {names}"), t("открой PR, прочитай, что поменялось, и нажми Merge"))):
+        if prs := [p for p in deps.get("waiting_prs") or [] if bool(p.get("major")) == (kind == "major")]:
+            out.append(Thing(f"pr:{kind}:{'+'.join(sorted(str(p['number']) for p in prs))}", "🟠", "bots", t("Обновления этого бота"),
+                             words.format(names=", ".join(p.get("label") or p.get("title") or f"#{p['number']}" for p in prs)),
+                             None, do, prs[0].get("url") or None))
+    vulns = deps.get("vulns")
     if vulns and await get_state("deps:vulns_alerted"):
         ids = "+".join(sorted({i for ids in vulns.values() for i in ids}))
         out.append(Thing(f"vulns:bot:{ids}", "🟠", "bots", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
@@ -289,7 +301,7 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
              and not findings.of_site(site["url"], await sitestatus.get(site["id"]), [])]
     things = await collect(v)
     own = {x.key for x in things if x.key.startswith("own:")}
-    sets = ("search:", "vulns:")
+    sets = ("search:", "vulns:", "skipped:", "pr:")
     there = {x.key.rpartition(":")[0] for x in things if x.key.startswith(sets)}
     await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine))
                       or key.startswith(sets) and key.rpartition(":")[0] not in there)
