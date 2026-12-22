@@ -186,7 +186,7 @@ STRINGS: dict[str, str] = {
     "открой вкладку Security: обычно лечится обновлением пакета": "open the Security tab: usually a package update fixes it",
     "PR висят дольше недели: {names}": "PRs open for over a week: {names}",
     "влей или закрой": "merge or close them",
-    "проверь на машине, почему отчёт не отправляется: отметка приходит без него": "check on the machine why the report is not sent: the mark comes without it",
+    "проверь на машине, почему отчёт не отправляется: сама она на связи": "check on the machine why the report is not sent: the machine itself is in touch",
     "Убрал из дел": "Taken off the list",
     "… и ещё {n}": "… and {n} more",
     "📅 Сроки": "📅 Deadlines",

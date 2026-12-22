@@ -116,7 +116,7 @@ async def _job_things(v: View) -> list[Thing]:
         if heartbeats.outdated(j, status):      # one line instead of them all: not behind an answer to any of them
             icon, _, text = r.items[0]
             out.append(Thing(f"stale:{j.name}", icon, section, title, text, card_of(j.name),
-                             t("проверь на машине, почему отчёт не отправляется: отметка приходит без него")))
+                             t("проверь на машине, почему отчёт не отправляется: сама она на связи")))
             continue
         raw = status.get("items", [])      # in touch: r.items, line by line
         rung, first = await heartbeats.red_said(j.name) if j.reporting else None, heartbeats.red_item({"items": raw})
