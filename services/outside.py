@@ -209,18 +209,21 @@ async def _just_marked(key: str) -> bool:
 
 
 async def _awake(x: Target) -> bool:
-    """The machine is there now, so its silence is a closed port: a check of
+    """The machine is there now, so a port that is not open is closed: a check of
     its host, made this minute, passes — or a mark has just come. One that
-    marks in rarely is looked at right after its next mark (run_again)."""
+    marks in rarely is looked at right after its next mark (run_again).
+    A ping is believed when there is no check of a port, though a router may
+    answer it for a machine that is off: with nothing but a ping a closed port would stay in «📋 Дела» for
+    good, and one that was not closed is said again once the machine is back."""
     if x.key.startswith("job:"):
         return await _just_marked(x.key)
-    return any([(await check_availability(s["url"], manage=False)).status == "ok" for s in await get_all_sites()
-                if is_server_check(s["url"]) and host_of(s["url"]) == x.address])
+    urls = [s["url"] for s in await get_all_sites() if is_server_check(s["url"]) and host_of(s["url"]) == x.address]
+    urls = [u for u in urls if u.startswith("tcp://")] or urls
+    return any([(await check_availability(u, manage=False)).status == "ok" for u in urls])
 
 
 async def _probe(ip: str | None, others: set[str]) -> dict:
-    """{"open": […]} — and "silent", the ports that gave no answer at all —
-    or {"why": kind} for one address."""
+    """{"open": […]} or {"why": kind} for one address."""
     if ip is None:
         return {"why": "dns"}
     address = ipaddress.ip_address(ip)
@@ -234,10 +237,10 @@ async def _probe(ip: str | None, others: set[str]) -> dict:
     if found := [p for p, answer in said.items() if answer]:
         await asyncio.sleep(_AGAIN)
         said |= await _knock(ip, found)
-    found, silent = [p for p, answer in said.items() if answer], [p for p, answer in said.items() if answer is None]
+    found = [p for p, answer in said.items() if answer]
     if len(found) >= _ALL:
         return {"why": "all"}
-    return {"open": found, "silent": silent} if silent else {"open": found}
+    return {"open": found}
 
 
 async def run_again():
@@ -278,8 +281,8 @@ async def _look():
                     return
                 found = {"why": "net"}      # no way to this one alone
         old = await _before(before, known, x.key, ips[x.key])
-        silent = found.pop("silent", [])
-        lost = [p for p in old.get("open", []) if p in silent]
+        # Silent or refused: for a machine that is off the router may be the one who answers.
+        lost = [p for p in old.get("open", []) if not found.keys() & {"why", "private"} and p not in found["open"]]
         if lost and not await _awake(x):
             found |= {"open": sorted({*found["open"], *lost}), "unsure": True}
         if "why" in found:      # no verdict on this address: what was open is still said

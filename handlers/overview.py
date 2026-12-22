@@ -226,8 +226,8 @@ async def backup_state() -> tuple[str, str, str]:
                   "(на Zima — backup.sh).").format(when=when, took=took))
     if pulled:
         took = stamp(pulled)
-        return ("✅", t("{when}, сервер забрал в {took}").format(when=when, took=took),
-                t("✅ Резервная копия базы — {when}. Делаю каждую ночь; сервер забрал её в {took} — "
+        return ("✅", t("{when}, сервер забрал {took}").format(when=when, took=took),
+                t("✅ Резервная копия базы — {when}. Делаю каждую ночь; сервер забрал её {took} — "
                   "в Telegram по воскресеньям не присылаю, пока он забирает.").format(when=when, took=took))
     weekly = (t("по воскресеньям присылаю тебе в личку — без ключей подключений") if settings.weekly_backup()
               else t("в Telegram не присылаю (включить — «⚙️ Настройки → 💾 Копия базы»)"))

@@ -48,6 +48,43 @@ async def test_only_the_owners_servers_are_tried(bot, db, ports):
         "job:nas": (IP, set()), f"host:{VPS}": (VPS, {443})}
 
 
+async def test_a_refusal_for_a_host_is_believed_when_its_check_passes(bot, db, ports, monkeypatch):
+    await db.activate_or_create_site(f"tcp://{VPS}:443")
+    await db.activate_or_create_site(f"ping://{VPS}")
+    live = {"status": "down"}
+
+    async def check(url, manage=True):              # the router answers a ping for a machine that is off
+        return SimpleNamespace(**live) if url.startswith("tcp") else SimpleNamespace(status="ok")
+    monkeypatch.setattr(outside, "check_availability", check)
+    ports[VPS] = {445}
+    await outside.run()
+    ports[VPS] = set()
+    await outside.run()
+    assert (await outside.verdicts())[f"host:{VPS}"].bad == [445] and len(bot.sent) == 1
+    live["status"] = "ok"
+    await outside.run()
+    assert (await outside.verdicts())[f"host:{VPS}"].bad == [] and len(bot.sent) == 2
+
+
+async def test_a_host_moved_to_a_home_address_has_no_open_ports(bot, db, ports, monkeypatch):
+    await db.activate_or_create_site("tcp://nas.example.com:443")
+    at = {"ip": VPS}
+
+    async def where(address):
+        return at["ip"]
+
+    async def down(url, manage=True):
+        return SimpleNamespace(status="down")
+    monkeypatch.setattr(outside, "_resolve", where)
+    monkeypatch.setattr(outside, "check_availability", down)
+    ports[VPS] = {445}
+    await outside.run()
+    assert (await outside.verdicts())["host:nas.example.com"].bad == [445]
+    at["ip"] = "192.168.1.5"
+    await outside.run()
+    assert (await outside.verdicts())["host:nas.example.com"].bad == []
+
+
 @pytest.mark.parametrize("junk", [None, "", "x", "192.168.1.5", "127.0.0.1", "10.0.0.1", "100.64.0.1", "::1"])
 async def test_only_a_public_address_is_remembered(db, junk):
     await outside.note_address("nas", junk)
@@ -227,6 +264,16 @@ async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db
     live["status"] = "ok"
     await outside.run_again()
     assert await bad() == ([], []) and len(bot.sent) == 4
+
+
+async def test_a_refusal_at_a_marks_address_may_be_the_routers(bot, db, ports):
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+    ports[IP] = set()                               # refused, not silent
+    await set_state("hb_from:nas", f"{IP} {(utcnow() - timedelta(hours=2)).isoformat()}")
+    await outside.run()
+    assert (await outside.verdicts())["job:nas"].bad == [445] and len(bot.sent) == 1
 
 
 async def test_two_machines_behind_one_address_are_not_told_apart(bot, db, ports):

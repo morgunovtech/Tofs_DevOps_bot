@@ -154,7 +154,7 @@ async def test_the_backup_line_knows_the_server(db, monkeypatch):
     assert (await overview.backup_state())[0] == "✅" and "сервер" not in (await overview.backup_state())[1]
     await set_state("backup_pulled_at", (datetime.now(UTC) - timedelta(hours=1)).isoformat())
     icon, words, line = await overview.backup_state()
-    assert icon == "✅" and "сервер забрал в" in words and "не присылаю, пока он забирает" in line
+    assert icon == "✅" and "сервер забрал " in words and "не присылаю, пока он забирает" in line
     await set_state("backup_pulled_at", (datetime.now(UTC) - timedelta(hours=40)).isoformat())
     icon, words, line = await overview.backup_state()
     assert icon == "🟠" and words.startswith("сервер не забирает с") and "backup.sh" in line
