@@ -1,6 +1,6 @@
 # TofsDevOps — свой сервер, архитектура, разработка
 
-Продолжение [README.ru.md](../README.ru.md) для тех, кто ставит бота на свой сервер или хочет менять код. Установка на Railway по кликам — в [SETUP.md](SETUP.md), возможности — в [FEATURES.md](FEATURES.md).
+Продолжение [README.ru.md](../README.ru.md) для тех, кто ставит бота на свой сервер или хочет менять код. Установка на Railway по кликам — в [SETUP.md](SETUP.md), возможности — в [FEATURES.md](FEATURES.md), обновления, откат и база — в [HOSTING.md](HOSTING.md).
 
 ## Свой сервер (Docker Compose)
 
@@ -23,7 +23,7 @@ heartbeat-джобы управляются из чата; `.env` нужен т�
 
 | Что включается | Переменные |
 |---|---|
-| Ссылки задач и статус-страница на своём сервере (за reverse proxy с TLS — README, «Публичный адрес на своём сервере») | `PUBLIC_BASE_URL` |
+| Ссылки задач и статус-страница на своём сервере (за reverse proxy с TLS — [HOSTING.md](HOSTING.md#публичный-адрес-на-своём-сервере)) | `PUBLIC_BASE_URL` |
 | Кнопка передеплоя + автопередеплой | `DEPLOY_HOOKS`, `AUTO_REDEPLOY` |
 | Кнопка сброса кэша Cloudflare, журнал изменений аккаунта, деплои Pages в причине простоя, сверка «без присмотра» и висячие записи DNS | `CLOUDFLARE_API_TOKEN` (права — [SETUP.md](SETUP.md)), `CLOUDFLARE_ZONE_ID` |
 | Dead-man switch | `HEARTBEAT_JOBS` |
