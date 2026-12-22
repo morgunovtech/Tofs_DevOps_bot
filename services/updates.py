@@ -252,7 +252,7 @@ async def check_dependencies() -> dict:
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         vulns = await _vulnerabilities(session, versions)
         prs = await waiting_prs(session)
-    return {"vulns": vulns, "waiting_prs": prs,
+    return {"vulns": vulns, "waiting_prs": prs, "versions": {name: versions.get(name) for name in vulns or {}},
             "checked_at": datetime.now(UTC).isoformat(timespec="minutes")}
 
 
@@ -353,7 +353,7 @@ async def run_dependency_watch():
         result["prs_unknown"] = True
     if result["vulns"] is None:
         # OSV did not answer: keep last week's verdict, say nothing new.
-        result["vulns"] = last.get("vulns") or {}
+        result["vulns"], result["versions"] = last.get("vulns") or {}, last.get("versions") or {}
         result["vulns_unknown"] = True
         result["vulns_checked_at"] = last.get("vulns_checked_at")
         await set_state("deps:last_check", json.dumps(result))
@@ -389,6 +389,12 @@ async def last_check() -> dict | None:
         return json.loads(raw) if raw else None
     except ValueError:
         return None
+
+
+def open_vulns(result: dict) -> dict[str, list[str]]:
+    """Less the packages updated since that check: it is weekly, an update is not."""
+    then, now = result.get("versions") or {}, installed_versions()
+    return {name: ids for name, ids in (result.get("vulns") or {}).items() if name not in then or then[name] == now.get(name)}
 
 
 def _pr_links(prs: list[dict]) -> str:

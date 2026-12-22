@@ -254,6 +254,19 @@ async def test_the_old_address_back_closes_the_thing_and_the_same_move_is_news(b
         assert await scheduler.todo.events() == {} and await get_dns_state("ex.test", "A") == "1.1.1.1"
 
 
+async def test_a_record_that_was_not_there_is_gone_again(bot, db, monkeypatch):
+    zone = FakeZone(monkeypatch)
+    await db.activate_or_create_site("https://ex.test")
+    await scheduler.run_dns_checks()
+    zone.answers[("ex.test", "AAAA")] = ["2001:db8::1"]
+    for _ in range(2):
+        await scheduler.run_dns_checks()
+    assert list(await scheduler.todo.events()) == ["dns:ex.test:AAAA"]
+    zone.answers[("ex.test", "AAAA")] = []
+    await scheduler.run_dns_checks()
+    assert await scheduler.todo.events() == {}
+
+
 async def test_a_name_behind_a_cname_again_leaves_no_failing_a(bot, db, monkeypatch):
     zone = FakeZone(monkeypatch)
     await db.activate_or_create_site("https://www.ex.test")

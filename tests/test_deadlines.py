@@ -97,6 +97,13 @@ async def test_each_step_is_said_once_and_quietly(bot, db):
     assert "завтра" in said[16, 12]["text"] and "сегодня" in said[17, 12]["text"]
 
 
+async def test_what_a_reminder_said_the_morning_does_not_repeat(bot, db):
+    await report(item("2027-01-17", level="warning"))
+    await deadlines.run(at(NOW))
+    assert len(bot.sent) == 1
+    assert (await deadlines.todo._load(deadlines.todo.KNOWN))["report:home:Claude"] == "🟠"
+
+
 async def test_nothing_is_said_before_the_morning_hour(bot, db):
     await report(item("2027-01-05"))
     await deadlines.run(at(NOW, settings.morning_hour() - 1))

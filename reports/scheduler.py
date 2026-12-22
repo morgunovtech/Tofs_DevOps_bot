@@ -1524,6 +1524,8 @@ async def _dns_waits(change: dict):
         callback=None, host=host, rtype=rtype, failing=failing, was=before.get("was", change["old"]),
         todo=t("проверь записи у регистратора; дело закроется само, когда DNS ответит") if failing else
         t("менял сам — нажми «Сделал»; не менял — верни прежнее у регистратора: {old}").format(old=before.get("was", change["old"])))
+    if not failing:
+        await todo.show([f"own:event:{key}"])       # changed once more: not behind the answer to the change before
 
 
 async def _dns_back():
@@ -3143,6 +3145,7 @@ _JOB_TITLES = {
     "index_checks": "проверка индексации",
     "card_pictures": "снимки страниц для карточек", "card_pictures_soon": "снимки страниц для карточек",
     "links_checks": "обход ссылок",
+    "github_refresh": "сверка с GitHub",
     "dns_checks": "проверка DNS",
     "mail_checks": "проверка почты", "mail_checks_soon": "проверка почты", "mail_recheck": "проверка почты",
     "security_checks": "проверка безопасности", "security_checks_soon": "проверка безопасности",
@@ -3403,6 +3406,8 @@ def setup_scheduler() -> AsyncIOScheduler:
     job(deliver_missed_alerts, lambda: IntervalTrigger(minutes=1, timezone=UTC), "missed_alerts",
         misfire_grace_time=60)
     job(updates.run_deploy_watch, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC), "deploy_watch")
+    # The Sunday look at GitHub, asked again while something in it waits in «📋 Дела».
+    job(github.refresh, lambda: IntervalTrigger(hours=1, start_date=soon + timedelta(minutes=7), timezone=UTC), "github_refresh")
     job(run_integration_health, lambda: IntervalTrigger(hours=1, start_date=soon, timezone=UTC),
         "integration_health")
     # The Cloudflare account's audit log: a dangerous change rings within a quarter hour.

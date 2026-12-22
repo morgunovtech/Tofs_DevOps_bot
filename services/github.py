@@ -337,6 +337,38 @@ async def run_watch():
     await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
 
 
+ACTIONS = ("gone", "red_ci", "vulns", "stale_prs")     # what waits for the owner; the rest is tidying up
+
+
+async def refresh():
+    """Hourly, and only while something of the last look waits for the owner:
+    what is mended on GitHub leaves «📋 Дела» without waiting for Sunday.
+    A repository that is gone stays named until then, or until it is back."""
+    last = await last_report() or {}
+    if not available() or not any(last.get(kind) for kind in ACTIONS):
+        return
+    try:
+        report = await check()
+    except GitHubError as e:
+        logger.info("GitHub was not asked again: %s", err_text(e))
+        return
+    there = json.loads(await get_state(f"gh:repos:{report['owner'].lower()}") or "[]")
+    report["gone"] = sorted(({*report["gone"], *(last.get("gone") or [])}) - set(there))
+    await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
+
+
+def waiting(report: dict | None) -> list[tuple[str, list[tuple[str, str, str]]]]:
+    """[(one of ACTIONS, [(id, name, link)])] — only what there is."""
+    report = report or {}
+    owner = report.get("owner") or ""
+    found = {"gone": [(name, _short(name, owner), "") for name in report.get("gone") or []],
+             "red_ci": [(r["repo"], _short(r["repo"], owner), f"{r['url']}/actions") for r in report.get("red_ci") or []],
+             "vulns": [(name, _short(name, owner), f"https://github.com/{name}/security/dependabot")
+                       for name in sorted(report.get("vulns") or {})],
+             "stale_prs": [(p["url"], f"{_short(p['repo'], owner)}#{p['number']}", p["url"]) for p in report.get("stale_prs") or []]}
+    return [(kind, found[kind]) for kind in ACTIONS if found[kind]]
+
+
 async def last_report() -> dict | None:
     raw = await get_state("gh:last_report")
     try:

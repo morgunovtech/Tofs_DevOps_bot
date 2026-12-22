@@ -100,7 +100,8 @@ async def came_back(host: str, rtype: str, was: str) -> bool:
     addresses of the change: the same move once more is news."""
     if rtype not in ("A", "AAAA"):
         return await get_dns_state(host, rtype) == was
-    if not _answers.get((host, rtype), set()) & (set(was.split(", ")) - {"—"}):
+    now = _answers.get((host, rtype))
+    if now is None or (now if was == "—" else not now & set(was.split(", "))):
         return False
     await set_dns_state(host, rtype, was)
     await set_state(f"dns_pool:{rtype}:{host}", None)

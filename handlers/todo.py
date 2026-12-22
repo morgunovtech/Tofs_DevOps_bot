@@ -25,6 +25,7 @@ from services import (
     deadlines,
     docker_api,
     findings,
+    github,
     gsc,
     heartbeats,
     humanize,
@@ -182,6 +183,22 @@ async def _state(key: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+GITHUB_SAYS = {"gone": ("пропали репозитории: {names}", "если это не ты — проверь доступы аккаунта"),
+               "red_ci": ("тесты не прошли на основной ветке: {names}", "открой последний коммит и посмотри, что красное"),
+               "vulns": ("уязвимые пакеты: {names}", "открой вкладку Security: обычно лечится обновлением пакета"),
+               "stale_prs": ("PR висят дольше недели: {names}", "влей или закрой")}
+
+
+async def _github_things() -> list[Thing]:
+    out = []
+    for kind, found in github.waiting(await github.last_report()) if github.available() else []:
+        words, do = GITHUB_SAYS[kind]
+        names = ", ".join(name for _, name, _ in found[:4]) + (t(" и ещё {n}").format(n=len(found) - 4) if len(found) > 4 else "")
+        out.append(Thing(f"gh:{kind}:{'+'.join(sorted(_short(x) for x, *_ in found))}", "🟠", "bots", "GitHub",
+                         t(words).format(names=names), None, t(do), found[0][2] or None))
+    return out
+
+
 async def _said_things(v: View) -> list[Thing]:
     """What had one message of its own and is not mended yet: a service that
     refuses the key, a container, a DNS record anyone can take over, merged
@@ -228,7 +245,7 @@ async def _said_things(v: View) -> list[Thing]:
             out.append(Thing(f"pr:{kind}:{'+'.join(sorted(str(p['number']) for p in prs))}", "🟠", "bots", t("Обновления этого бота"),
                              words.format(names=", ".join(p.get("label") or p.get("title") or f"#{p['number']}" for p in prs)),
                              None, do, prs[0].get("url") or None))
-    vulns = deps.get("vulns")
+    vulns = updates.open_vulns(deps)
     if vulns and await get_state("deps:vulns_alerted"):
         ids = "+".join(sorted({i for ids in vulns.values() for i in ids}))
         out.append(Thing(f"vulns:bot:{ids}", "🟠", "bots", t("Пакеты этого бота"), t("есть известные уязвимости"), None,
@@ -236,7 +253,7 @@ async def _said_things(v: View) -> list[Thing]:
     if await railway.asks() and await get_state(railway.REMINDED):
         out.append(Thing("own:railway", "🟠", "ends", "Railway", t("заканчивается пробный период"), None,
                          t("перейди на Hobby; уже на нём — нажми «✅ Уже на Hobby» под моим сообщением"), railway.PRICING_URL, said=True))
-    out += await _search_things(v)
+    out += [*await _github_things(), *await _search_things(v)]
     return out
 
 
@@ -301,7 +318,7 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
              and not findings.of_site(site["url"], await sitestatus.get(site["id"]), [])]
     things = await collect(v)
     own = {x.key for x in things if x.key.startswith("own:")}
-    sets = ("search:", "vulns:", "skipped:", "pr:")
+    sets = ("search:", "vulns:", "skipped:", "pr:", "gh:")
     there = {x.key.rpartition(":")[0] for x in things if x.key.startswith(sets)}
     await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine))
                       or key.startswith(sets) and key.rpartition(":")[0] not in there)

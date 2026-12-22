@@ -243,6 +243,8 @@ async def run(now: datetime | None = None):
     for group in groups(due, lambda d: _due_words(d, today)):
         if not await notifier.send(reminder_text(group, today), Priority.NORMAL, reply_markup=_links(group)):
             said |= {d.key: before.get(d.key) for d in group}
+        else:                       # said: the morning message does not repeat it
+            await todo.remember((key, icon(d, today)) for d in group for key in _things(d))
     for group in groups(renewed, _renewed_words):
         if not await notifier.send("\n".join(map(_renewed_words, group)), Priority.NORMAL):
             said |= {d.key: before[d.key] for d in group}
