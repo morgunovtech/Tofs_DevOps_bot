@@ -34,6 +34,7 @@ import asyncio
 import hashlib
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -242,22 +243,24 @@ def _leftovers(read: Read, records: list[dict]):
                 read.leftovers.append({"name": f"{sel}._domainkey", "provider": p.name})
 
 
-async def unwatched(read: Read) -> list[dict]:
-    """[{key, url, sources}] the list does not cover, minus «Не надо»."""
+async def _covered() -> Callable[[str], bool]:
+    """Is an address watched already: a host by a site of it, a Worker route
+    by an API check under it."""
     sites = [s for s in await get_all_sites() if is_http_url(s["url"])]
     hosts = {host_of(s["url"]) for s in sites}
     api = [s["url"].split("://", 1)[1].split("?", 1)[0] for s in sites if not is_web_page(s["url"], s.get("http_method"))]
-    ignored = set(await _load(IGNORED, []))
+    return lambda key: any(a.startswith(key.rstrip("*")) for a in api) if "/" in key else key in hosts
+
+
+async def unwatched(read: Read) -> list[dict]:
+    """[{key, url, sources}] the list does not cover, minus «Не надо»."""
+    covered, ignored = await _covered(), set(await _load(IGNORED, []))
     out = []
     for key, item in sorted(read.candidates.items()):
         if key in ignored or key in read.dangling:      # a record anyone can take over is said on its own
             continue
-        if "/" in key:                                    # a Worker route: an API check under it covers it
-            if any(a.startswith(key.rstrip("*")) for a in api):
-                continue
-        elif key in hosts:
-            continue
-        out.append({"key": key, **item})
+        if not covered(key):
+            out.append({"key": key, **item})
     return out
 
 
@@ -349,11 +352,11 @@ async def waiting() -> list[tuple[str, list[str], str]]:
     """[(kind, ids, the listing)] of what the Sunday message says, for
     «📋 Дела»; an address watched since the daily read is not there."""
     last, ignored = await _load(LAST, {}), set(await _load(IGNORED, []))
-    hosts = {host_of(s["url"]) for s in await get_all_sites()}
+    covered = await _covered()
 
     def rows(kind: str) -> list[dict]:
         return [x for x in last.get(kind) or [] if isinstance(x, dict)]
-    free = [str(u["key"]) for u in rows("unwatched") if u.get("key") and u["key"] not in ignored and u["key"] not in hosts]
+    free = [str(u["key"]) for u in rows("unwatched") if u.get("key") and u["key"] not in ignored and not covered(str(u["key"]))]
     nowhere = [f"{x['name']} → {x['target']}" for x in rows("nowhere")]
     left = [f"{x['name']} ({x['provider']})" for x in rows("leftovers")]
     return [(kind, ids, _listing(ids)) for kind, ids in (("unwatched", free), ("nowhere", nowhere), ("leftovers", left)) if ids]

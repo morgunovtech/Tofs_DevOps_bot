@@ -255,6 +255,10 @@ async def test_what_sunday_says_of_the_addresses_waits_in_the_list(bot, db):
     assert [x.key.split(":")[1] for x in await things()] == ["unwatched", "nowhere", "leftovers"]
     await db.activate_or_create_site("https://a.ex.test")
     assert "unwatched" not in [x.key.split(":")[1] for x in await things()]
+    await set_state(todo.published.LAST, json.dumps({"unwatched": [{"key": "b.ex.test/api/*", "url": "https://b.ex.test/api/", "sources": ["Worker"]}]}))
+    assert [x.key.split(":")[1] for x in await things()] == ["unwatched"]
+    await db.activate_or_create_site("https://b.ex.test/api/health")
+    assert await things() == []                             # a check under the route covers it
 
 
 async def test_the_full_digest_leaves_nothing_unsaid(bot, db, monkeypatch):

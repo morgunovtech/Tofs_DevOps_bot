@@ -40,7 +40,8 @@ from typing import NamedTuple
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from db.database import get_all_sites, get_state, set_state
-from services import heartbeats, notifier, servers, settings, sitestatus
+from monitors.availability import check_availability
+from services import heartbeats, notifier, servers, settings
 from services.notifier import Priority
 from utils.clock import stamp, utcnow
 from utils.i18n import fmt_duration, t
@@ -209,11 +210,11 @@ async def _just_marked(key: str) -> bool:
 
 async def _awake(x: Target) -> bool:
     """The machine is there now, so its silence is a closed port: a check of
-    its host passes, or a mark has just come. One that marks in rarely is
-    looked at right after its next mark (run_again)."""
+    its host, made this minute, passes — or a mark has just come. One that
+    marks in rarely is looked at right after its next mark (run_again)."""
     if x.key.startswith("job:"):
         return await _just_marked(x.key)
-    return any([((await sitestatus.get(s["id"])).get("avail") or {}).get("status") == "ok" for s in await get_all_sites()
+    return any([(await check_availability(s["url"], manage=False)).status == "ok" for s in await get_all_sites()
                 if is_server_check(s["url"]) and host_of(s["url"]) == x.address])
 
 

@@ -5,6 +5,7 @@ import errno
 import json
 import sqlite3
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from conftest import FakeCall, buttons
@@ -199,9 +200,16 @@ async def test_the_bots_own_trouble_is_not_a_closed_port(monkeypatch, error, own
         assert await outside._is_open(IP, 22) is (False if error else None)       # refused; silent
 
 
-async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db, ports):
+async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db, ports, monkeypatch):
     await machine()
     sid = await db.activate_or_create_site(f"tcp://{VPS}:443")
+    await sitestatus.update(sid, "avail", status="ok", ms=5, error=None)       # it passed once: says nothing of now
+    live = {"status": "down"}
+
+    async def check(url, manage=True):
+        assert url == f"tcp://{VPS}:443" and not manage
+        return SimpleNamespace(**live)
+    monkeypatch.setattr(outside, "check_availability", check)
     ports |= {IP: {22, 445}, VPS: {22}}
     await outside.run()
     await outside.run_again()                       # nothing in doubt
@@ -216,7 +224,7 @@ async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db
     await outside.run_again()                       # marked since the last look, but is it still on?
     assert await bad() == ([22, 445], [22]) and len(bot.sent) == 2
     await set_state("hb_from:nas", f"{IP} {utcnow().isoformat()}")     # it is there: a firewall now
-    await sitestatus.update(sid, "avail", status="ok", ms=5, error=None)
+    live["status"] = "ok"
     await outside.run_again()
     assert await bad() == ([], []) and len(bot.sent) == 4
 
