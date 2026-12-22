@@ -248,6 +248,15 @@ async def test_what_was_put_off_is_said_in_the_morning(bot, db, monkeypatch, ful
     assert len(bot.sent) == 1 and await marks.marks() == {}
 
 
+async def test_what_sunday_says_of_the_addresses_waits_in_the_list(bot, db):
+    await set_state(todo.published.LAST, json.dumps({
+        "unwatched": [{"key": "a.ex.test", "url": "https://a.ex.test", "sources": ["DNS"]}],
+        "nowhere": [{"name": "old.ex.test", "target": "gone.test"}], "leftovers": [{"name": "k1.ex.test", "provider": "Zoho"}]}))
+    assert [x.key.split(":")[1] for x in await things()] == ["unwatched", "nowhere", "leftovers"]
+    await db.activate_or_create_site("https://a.ex.test")
+    assert "unwatched" not in [x.key.split(":")[1] for x in await things()]
+
+
 async def test_the_full_digest_leaves_nothing_unsaid(bot, db, monkeypatch):
     monkeypatch.setattr(todo.github, "available", lambda: True)
     await set_state("gh:last_report", json.dumps({"owner": "me", "vulns": {"me/bot": 1}}))

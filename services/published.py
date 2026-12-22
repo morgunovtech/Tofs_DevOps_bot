@@ -345,6 +345,20 @@ def _listing(items: list[str], limit: int = 5) -> str:
     return ", ".join(items[:limit]) + more
 
 
+async def waiting() -> list[tuple[str, list[str], str]]:
+    """[(kind, ids, the listing)] of what the Sunday message says, for
+    «📋 Дела»; an address watched since the daily read is not there."""
+    last, ignored = await _load(LAST, {}), set(await _load(IGNORED, []))
+    hosts = {host_of(s["url"]) for s in await get_all_sites()}
+
+    def rows(kind: str) -> list[dict]:
+        return [x for x in last.get(kind) or [] if isinstance(x, dict)]
+    free = [str(u["key"]) for u in rows("unwatched") if u.get("key") and u["key"] not in ignored and u["key"] not in hosts]
+    nowhere = [f"{x['name']} → {x['target']}" for x in rows("nowhere")]
+    left = [f"{x['name']} ({x['provider']})" for x in rows("leftovers")]
+    return [(kind, ids, _listing(ids)) for kind, ids in (("unwatched", free), ("nowhere", nowhere), ("leftovers", left)) if ids]
+
+
 async def sunday_message() -> tuple[str, InlineKeyboardMarkup | None] | None:
     last = await _load(LAST, {})
     lines, rows = [], []

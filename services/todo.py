@@ -32,7 +32,7 @@ from utils.text import esc, parse_iso_utc
 
 MARKS, KNOWN, EVENTS = "todo_marks", "todo_known", "todo_events"
 GONE_DAYS = 3
-SEVERAL = ("site", "mail", "open", "search", "vulns", "skipped", "pr", "gh", "jobs")      # one thing, several troubles: covers()
+SEVERAL = ("site", "mail", "open", "search", "vulns", "skipped", "pr", "gh", "jobs", "pub")      # one thing, several troubles: covers()
 
 
 _turn = asyncio.Lock()

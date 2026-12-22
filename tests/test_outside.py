@@ -202,20 +202,22 @@ async def test_the_bots_own_trouble_is_not_a_closed_port(monkeypatch, error, own
 async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db, ports):
     await machine()
     sid = await db.activate_or_create_site(f"tcp://{VPS}:443")
-    ports |= {IP: {445}, VPS: {22}}
+    ports |= {IP: {22, 445}, VPS: {22}}
     await outside.run()
+    await outside.run_again()                       # nothing in doubt
     assert len(bot.sent) == 2
 
     async def bad():
         v = await outside.verdicts()
         return v["job:nas"].bad, v[f"host:{VPS}"].bad
     ports["off"] = {IP, VPS}
-    await set_state("hb_from:nas", f"{IP} {(utcnow() - timedelta(hours=9)).isoformat()}")
+    await set_state("hb_from:nas", f"{IP} {(utcnow() - timedelta(hours=2)).isoformat()}")
     await outside.run()
-    assert await bad() == ([445], [22]) and len(bot.sent) == 2
-    await set_state("hb_from:nas", f"{IP} {(utcnow() + timedelta(minutes=1)).isoformat()}")     # it is there: a firewall now
+    await outside.run_again()                       # marked since the last look, but is it still on?
+    assert await bad() == ([22, 445], [22]) and len(bot.sent) == 2
+    await set_state("hb_from:nas", f"{IP} {utcnow().isoformat()}")     # it is there: a firewall now
     await sitestatus.update(sid, "avail", status="ok", ms=5, error=None)
-    await outside.run()
+    await outside.run_again()
     assert await bad() == ([], []) and len(bot.sent) == 4
 
 

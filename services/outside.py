@@ -34,7 +34,7 @@ import logging
 import socket
 from collections import Counter
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import NamedTuple
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -59,6 +59,7 @@ _TIMEOUT = 4
 _AGAIN = 5                      # seconds before an open port is asked once more
 _ALL = len(PORTS) * 3 // 4      # as many open at once is a middlebox, not the machine
 STALE = timedelta(hours=36)
+JUST = timedelta(minutes=15)     # a mark this fresh: the machine is on
 # kind of a check that gave no verdict → words
 WHY = {"none": "ещё не знаю адреса — узнаю из следующего отчёта",
        "ipv6": "выходит в сеть по IPv6 — отсюда такой адрес не проверить",
@@ -75,6 +76,7 @@ _OWN_TROUBLE = {errno.ENETUNREACH, errno.ENETDOWN, errno.EMFILE, errno.ENFILE, e
 _CONTROL = (("github.com", 22), ("gitlab.com", 22))
 
 
+_looking = asyncio.Lock()       # one look at a time: two would say the same twice
 _turn = asyncio.Lock()          # the row is read, changed and written back: one at a time
 
 
@@ -200,12 +202,17 @@ async def _knock(ip: str, ports: Iterable[int]) -> dict[int, bool | None]:
     return dict(zip(ports, await asyncio.gather(*(_is_open(ip, p) for p in ports)), strict=True))
 
 
-async def _awake(x: Target, since: datetime | None) -> bool:
-    """The machine was there lately, so its silence is a closed port: a check
-    of its host passes, or a mark has come since the last look."""
+async def _just_marked(key: str) -> bool:
+    at = parse_iso_utc((await get_state(f"{_FROM}{key.removeprefix('job:')}") or "").partition(" ")[2])
+    return at is not None and utcnow() - at <= JUST
+
+
+async def _awake(x: Target) -> bool:
+    """The machine is there now, so its silence is a closed port: a check of
+    its host passes, or a mark has just come. One that marks in rarely is
+    looked at right after its next mark (run_again)."""
     if x.key.startswith("job:"):
-        at = parse_iso_utc((await get_state(f"{_FROM}{x.key.removeprefix('job:')}") or "").partition(" ")[2])
-        return bool(at and since and at > since)
+        return await _just_marked(x.key)
     return any([((await sitestatus.get(s["id"])).get("avail") or {}).get("status") == "ok" for s in await get_all_sites()
                 if is_server_check(s["url"]) and host_of(s["url"]) == x.address])
 
@@ -232,7 +239,19 @@ async def _probe(ip: str | None, others: set[str]) -> dict:
     return {"open": found, "silent": silent} if silent else {"open": found}
 
 
+async def run_again():
+    """Every few minutes, and nearly always nothing: a port was open and the
+    machine is silent. Its mark has just come — it is on, look now."""
+    if any([row.get("unsure") and key.startswith("job:") and await _just_marked(key) for key, row in (await _load()).items()]):
+        await run()
+
+
 async def run():
+    async with _looking:
+        await _look()
+
+
+async def _look():
     """Twice a day: every machine, one after another; a port that has just
     turned up open is said once — then it waits in «📋 Дела»."""
     if not await _can_see():
@@ -258,9 +277,10 @@ async def run():
                     return
                 found = {"why": "net"}      # no way to this one alone
         old = await _before(before, known, x.key, ips[x.key])
-        lost = [p for p in old.get("open", []) if p in found.pop("silent", [])]
-        if lost and not await _awake(x, parse_iso_utc(old.get("at"))):
-            found["open"] = sorted({*found["open"], *lost})
+        silent = found.pop("silent", [])
+        lost = [p for p in old.get("open", []) if p in silent]
+        if lost and not await _awake(x):
+            found |= {"open": sorted({*found["open"], *lost}), "unsure": True}
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:

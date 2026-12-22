@@ -3174,7 +3174,7 @@ _JOB_TITLES = {
     "quiet_flush": "сводка отложенных сообщений",
     "billing": "оплаты серверов",
     "deadlines": "напоминания о сроках",
-    "outside": "проверка, что серверы закрыты снаружи", "outside_soon": "проверка, что серверы закрыты снаружи",
+    "outside": "проверка, что серверы закрыты снаружи", "outside_again": "проверка, что серверы закрыты снаружи", "outside_soon": "проверка, что серверы закрыты снаружи",
     "railway_trial": "напоминание о пробном периоде Railway",
     "retention": "ночная очистка базы",
     "db_backup": "ночная копия базы",
@@ -3430,6 +3430,7 @@ def setup_scheduler() -> AsyncIOScheduler:
     # Servers must be closed from the internet (services.outside).
     job(outside.run, lambda: _cron(**specs["outside"]), "outside", misfire_grace_time=3600)
     job(outside.run, lambda: DateTrigger(run_date=soon + timedelta(minutes=30), timezone=UTC), "outside_soon")
+    job(outside.run_again, lambda: IntervalTrigger(minutes=5, timezone=UTC), "outside_again")
     if config.on_railway:
         # One reminder around day 25 of Railway's 30-day trial (services.railway).
         job(railway.remind_if_due, lambda: IntervalTrigger(hours=6, start_date=soon, timezone=UTC),

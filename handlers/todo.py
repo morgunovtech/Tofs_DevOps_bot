@@ -189,6 +189,9 @@ async def _state(key: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+PUBLISHED_SAYS = {"unwatched": ("адреса без присмотра: {listing}", "добавь их через «➕ Добавить сайт» или ответь «🚫 Не надо»"),
+                  "nowhere": ("записи ведут в никуда: {listing}", "удали их в настройках DNS"),
+                  "leftovers": ("остались записи почтовых сервисов, которыми ты не пользуешься: {listing}", "удали их в настройках DNS")}
 GITHUB_SAYS = {"gone": ("пропали репозитории: {names}", "если это не ты — проверь доступы аккаунта"),
                "red_ci": ("тесты не прошли на основной ветке: {names}", "открой последний коммит и посмотри, что красное"),
                "vulns": ("уязвимые пакеты: {names}", "открой вкладку Security: обычно лечится обновлением пакета"),
@@ -235,6 +238,10 @@ async def _said_things(v: View) -> list[Thing]:
     for name, target in (await published.dangling()).items():
         add(f"dns:{_short(name + target)}", name, t("адрес можно захватить: запись ведёт на {target}").format(target=target), None,
             "🔴", "sites", t("удали запись в DNS у Cloudflare или создай у себя то, на что она ведёт"))
+    for kind, ids, listing in await published.waiting():
+        words, do = PUBLISHED_SAYS[kind]
+        out.append(Thing(f"pub:{kind}:{'+'.join(sorted(map(_short, ids)))}", "🟠", "sites", t("Адреса") if kind == "unwatched" else "DNS",
+                         t(words).format(listing=listing), None, t(do), said=True))
     for key, name in (await lag.behind_now()).items():
         add(f"lag:{key}", name, t("код влит, но не выложен"), None, section="sites",
             do=t("запусти деплой ещё раз и посмотри, почему упал прошлый"))
@@ -329,7 +336,7 @@ async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     things = await collect(v)
     states = ("own:", "stale:", "job:")
     own = {x.key for x in things if x.key.startswith(states)}
-    sets = ("jobs:", "search:", "vulns:", "skipped:", "pr:", "gh:")
+    sets = ("pub:", "jobs:", "search:", "vulns:", "skipped:", "pr:", "gh:")
     there = {x.key.rpartition(":")[0] for x in things if x.key.startswith(sets)}
     await todo.healed(lambda key: key.startswith(states) and key not in own or key.startswith(tuple(fine))
                       or key.startswith(sets) and key.rpartition(":")[0] not in there)
