@@ -24,6 +24,7 @@ have gone a full round without one.
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import re
@@ -400,6 +401,7 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     await save_check(site_id, "links", r.status, details=details)
     await sitestatus.update(site_id, "links", status=r.status, broken=len(r.broken),
                             pending=len(r.pending), total=r.total_links,
+                            marks=sorted(hashlib.sha1(b.url.encode()).hexdigest()[:8] for b in r.broken),
                             # the card lists them — no separate «🔗 Ссылки» screen to tap
                             items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]])
     if not manage:

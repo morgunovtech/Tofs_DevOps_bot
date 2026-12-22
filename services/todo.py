@@ -7,6 +7,10 @@ A thing is known by its key and its level. Three answers:
 - «Не надо» hides it while the problem lasts at this level.
 A thing that got worse (🟠 → 🔴) is back at once, whatever was said.
 
+One site has many troubles at once, so its key is a set of findings
+(SEVERAL): an answer holds for the findings it was given to. narrow() takes
+out of it what has been repaired — back again, it is a new one.
+
 An answer is dropped as soon as its thing is seen in order (healed), or
 has been gone for GONE_DAYS: a line that missed one report keeps its answer,
 the same trouble after a recovery is a new one. The names of things may be the owner's private ones
@@ -109,15 +113,48 @@ def hidden(mark: dict | None, icon: str) -> bool:
     return mark.get("until") is None or (until is not None and utcnow() < until)
 
 
+def _set(key: str) -> tuple[str, set[str]]:
+    """(whose, its findings): «site:<id>:<finding+finding!>», «!» — critical,
+    «?seo» — the last look at search said nothing (narrow)."""
+    head, _, kinds = key.rpartition(":")
+    return (head, set(kinds.split("+"))) if head.split(":")[0] in SEVERAL else (key, set())
+
+
+def _group(finding: str) -> str:
+    return finding.rstrip("!").split(".")[0]
+
+
 def covers(said: str, key: str) -> bool:
-    """An answer about a thing with several troubles in it («site:<id>:<kind+kind!>»,
-    «!» — critical) holds while they are the same, fewer or milder; one more,
-    or one that got worse, is a new thing."""
-    if said == key:
-        return True
-    (whose, _, before), (head, _, now) = said.rpartition(":"), key.rpartition(":")
-    had = set(before.split("+"))
-    return whose == head and head.split(":")[0] in SEVERAL and all(k in had or f"{k}!" in had for k in now.split("+"))
+    """Said about the same thing, whose findings are now the same, fewer or milder."""
+    (whose, had), (head, now) = _set(said), _set(key)
+    return whose == head and all(k in had or f"{k}!" in had for k in now if k[0] != "?")
+
+
+def _narrowed(said: str, key: str) -> str | None:
+    """What is left of an old key; None — nothing."""
+    (head, had), (_, now) = _set(said), _set(key)
+    unsure = {k[1:] for k in now if k[0] == "?"}
+    left = set()
+    for k in had:
+        if k in now or f"{k}!" in now or (k[0] != "?" and _group(k) in unsure):
+            left.add(k)
+        elif k.rstrip("!") in now:
+            left.add(k.rstrip("!"))
+    return f"{head}:{'+'.join(sorted(left))}" if any(k[0] != "?" for k in left) else None
+
+
+async def narrow(present: Iterable[str]):
+    """A finding that is no longer there leaves the answers and the list of
+    what has been seen."""
+    now = {_set(key)[0]: key for key in present if key.split(":")[0] in SEVERAL}
+    for state, found in ((MARKS, await marks()), (KNOWN, await _load(KNOWN))):
+        left = {}
+        for key, value in found.items():
+            whose = _set(key)[0]
+            if (new_key := _narrowed(key, now[whose]) if whose in now else key):
+                left[new_key] = value
+        if left != found:
+            await set_state(state, json.dumps(left, ensure_ascii=False) if left else None)
 
 
 async def healed(is_fine: Callable[[str], bool]):
@@ -174,18 +211,23 @@ async def new(things: Iterable[tuple[str, str]]) -> set[str]:
 
 
 async def grown(keys: Iterable[str]) -> set[str]:
-    """The sites with one more dead link than the owner has seen: it joins
-    the incident already announced, and no message says so."""
+    """The sites with one more finding of a kind the owner has seen: it joins
+    the open incident, and no message says so. (Security has a message for
+    each; a 🔴 where all was 🟠 is an alert too.)"""
     seen: dict[str, set[str]] = {}
-    for key in await _load(KNOWN):
-        head, _, kinds = key.rpartition(":")
-        seen.setdefault(head, set()).update(kinds.split("+"))
+    for key in (*await _load(KNOWN), *await marks()):
+        head, had = _set(key)
+        seen.setdefault(head, set()).update(k for k in had if "." in k)
 
     def more(key: str) -> bool:
-        head, _, kinds = key.rpartition(":")
+        head, now = _set(key)
         had = seen.get(head, set())
-        return any(k.startswith("links") and "." in k and k not in had and
-                   any(h.startswith(k.split(".")[0] + ".") for h in had) for k in kinds.split("+"))
+        for k in now - had:
+            peers = [h for h in had if _group(h) == _group(k)]
+            rung = k.endswith("!") and not any(h.endswith("!") for h in peers)
+            if "." in k and peers and not rung and not k.startswith("security") and not {f"{k}!", k.rstrip("!")} & had:
+                return True
+        return False
     return {key for key in keys if more(key)}
 
 

@@ -596,6 +596,7 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
                             critical=sum(p.severity == "critical" for p in problems),
                             improve=sum(p.severity != "critical" for p in problems),
                             problems=[p.as_dict() for p in problems[:12]],
+                            marks=sorted({p.code + "!" * (p.severity == "critical") for p in problems}),
                             pages=r.pages_checked, no_js_chars=r.no_js_chars, incomplete=not complete,
                             cf_ai=cf_ai, closed=marked, hidden=[p.as_dict() for p in hidden[:12]])
     if not manage:

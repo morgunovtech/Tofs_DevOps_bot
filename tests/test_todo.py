@@ -396,6 +396,7 @@ async def test_a_second_finding_joins_the_incident_but_not_the_answer(bot, db):
 
     async def audit(*codes):
         await sitestatus.update(sid, "seo", status="warning", critical=0, improve=len(codes),
+                                marks=sorted(codes),
                                 problems=[{"code": c, "severity": "warning", "message": c} for c in codes])
         await db.save_incident(sid, "seo", ", ".join(codes), "warning")
     await audit("no_sitemap")
@@ -404,6 +405,39 @@ async def test_a_second_finding_joins_the_incident_but_not_the_answer(bot, db):
     await audit("no_sitemap", "no_https")
     [x] = await things()
     assert not x.said and await marks.new(marks.seen([x])) == {x.key}
+
+
+async def test_a_repaired_finding_leaves_the_answer(bot, db):
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
+
+    async def look(*found, status="warning"):
+        await sitestatus.update(sid, "seo", status=status, critical=0, improve=len(found), marks=list(found), problems=[])
+        return await things()
+    [x] = await look("no_https", "no_sitemap")
+    await press("never", x.tag)
+    await db.save_incident(sid, "seo", "x", "warning")      # the first day is over: the same thing
+    assert await look("no_https", "no_sitemap") == [] == await look("no_https")
+    await look(status="error")                              # a look that saw nothing repairs nothing
+    assert await look("no_https") == []
+    assert len(await look("no_https", "no_sitemap")) == 1   # repaired, then broken again
+
+
+async def test_one_more_country_is_news(bot, db):
+    sid = await db.activate_or_create_site("https://ex.test")
+    await sitestatus.update(sid, "avail", status="up", ms=100, error=None)
+    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [3, 3]})
+    await db.save_incident(sid, "reach", "x", "critical")
+    await db.mark_incident_alerted((await db.get_open_incident(sid, "reach"))["id"])
+    await scheduler._morning_news()
+    assert bot.sent == []                                   # the alert has said it
+    await press("never", (await things())[0].tag)
+    assert await things() == []
+    await scheduler._morning_news()
+    await sitestatus.update(sid, "reach", seen={"ru": [0, 3], "kz": [0, 3]})
+    assert len(await things()) == 1
+    await scheduler._morning_news()
+    assert len(bot.sent) == 1
 
 
 async def test_an_own_trouble_that_is_over_takes_its_answer_along(bot, db):
@@ -424,7 +458,7 @@ async def test_one_more_dead_link_is_morning_news(bot, db):
 
     async def links(*urls):
         await sitestatus.update(sid, "links", status="broken", broken=len(urls), pending=0,
-                                items=[{"url": u, "code": 404, "error": None} for u in urls])
+                                marks=[u[-1] for u in urls], items=[])
         await db.save_incident(sid, "links", str(len(urls)), "warning")
     await links("https://a.test/1")
     await db.mark_incident_alerted((await db.get_open_incident(sid, "links"))["id"])

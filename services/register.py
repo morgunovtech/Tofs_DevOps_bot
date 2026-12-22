@@ -493,8 +493,13 @@ async def _remind_silent(now: datetime):
     today, told, hushed, marks = now.date(), await _told(), await billing.quiet(), await todo.marks()
     soon = [c for c in charges(await cache() if configured() else {}, today)
             if c.due and (c.due - today).days <= SILENT_STEP]
-    due = [c for c in soon if _key(c.name) not in hushed and told.get(_key(c.name)) != c.due.isoformat()
-           and not todo.hidden(marks.get(f"charge:{_key(c.name)}:{c.due}"), "🟠")]
+    due = [c for c in soon if _key(c.name) not in hushed and told.get(_key(c.name)) != c.due.isoformat()]
+    # Put aside in «📋 Дела»: counts as said, the morning message brings it back.
+    aside = [c for c in due if todo.hidden(marks.get(f"charge:{_key(c.name)}:{c.due}"), "🟠")]
+    due = [c for c in due if c not in aside]
+    if aside:
+        told |= {_key(c.name): c.due.isoformat() for c in aside}
+        await set_state(TOLD, json.dumps(told, ensure_ascii=False))
     if not due:
         return
     kb = InlineKeyboardMarkup(inline_keyboard=[[billing.hush_button(c.name, ":a", named=True)] for c in due[:8]])

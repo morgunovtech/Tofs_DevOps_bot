@@ -16,6 +16,7 @@ from handlers.blocks import machines_page
 from handlers.common import STALE_TAP, ack, cb_int, render, show
 from handlers.overview import PROBLEM_ICONS, View, card_of, gather, is_backup, plain_title
 from monitors.mail_checker import MAIL_CHECKS
+from monitors.reach import is_down
 from reports.scheduler import ACK_UNTIL_UP
 from services import billing, deadlines, heartbeats, outside, register, sitestatus, todo
 from services import servers as servers_mod
@@ -46,42 +47,53 @@ def _said(v: View, site_id: int, *, mail: bool = False) -> bool:
     return bool(mine) and all(i["alerted_at"] and (i["check_type"] != "seo" or i["severity"] == "critical") for i in mine)
 
 
+def _from_looks(status: dict) -> dict[str, list[str]]:
+    """Search obstacles and dead links by the last look, with an incident or
+    not yet (the first day of a site); «?…» — that look did not see all."""
+    out = {}
+    for kind in ("seo", "links"):
+        found = status.get(kind) or {}
+        marks = [f"{kind}.{x}" for x in found.get("marks") or [] if found.get("status") != "error"]
+        if found.get("status") == "error" or found.get("incomplete"):
+            marks.append(f"?{kind}")
+        if marks:
+            out[kind] = marks
+    return out
+
+
+def _of_incident(i: dict, status: dict) -> list[str]:
+    """The number tells this trouble from the next one of its kind."""
+    kind, name, red = i["check_type"], f"{i['check_type']}{i['id']}", "!" * (i["severity"] == "critical")
+    found = status.get(kind) or {}
+    if kind == "reach":
+        down = [f"{name}.{c}{red}" for c, seen in sorted((found.get("seen") or {}).items()) if is_down(*seen)]
+        return down or [name + red]
+    if kind == "deep":      # other pages at every look: twice as many is news, not another page
+        return [name + red, f"?{name}", *(f"{name}.{n}{red}" for n in (2, 4, 8, 16, 32) if n <= (found.get("errors") or 0))]
+    if kind == "security":
+        return [name + red, *(f"{name}.{f['code']}" for f in found.get("findings") or [])]
+    return [name + red]
+
+
 async def _kinds(v: View, site_id: int, words: str) -> tuple[str, int | None]:
     """(everything the site suffers from, the incident when it is down):
     «Не надо» to one trouble must not hide another (services.todo.covers) —
     nor the next fall of a site that got up."""
     mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] not in MAIL_CHECKS]
     down = next((i["id"] for i in mine if i["check_type"] == "availability"), None)
-    status = await sitestatus.get(site_id) if mine else {}
-    return "+".join(x for x in (_joined(mine), *(k for i in mine for k in _inside(i, status))) if x) or _same(words.replace(t("чинится, "), "")), down
-
-
-def _inside(incident: dict, status: dict) -> list[str]:
-    """The findings of one incident: a second dead link or search obstacle
-    joins the open incident, and the bot writes nothing about it."""
-    kind = incident["check_type"]
-    found = status.get(kind) or {}
-    if kind == "seo":
-        out = {f["code"] + "!" * (f.get("severity") == "critical") for f in found.get("problems") or []}
-    elif kind == "links":
-        out = {hashlib.sha1(x["url"].encode()).hexdigest()[:8] for x in found.get("items") or []}
-    elif kind == "security":
-        out = {f["code"] for f in found.get("findings") or []}
-    else:
-        out = set()
-    return [f"{kind}{incident['id']}.{x}" for x in sorted(out)]
-
-
-def _joined(incidents: list[dict]) -> str:
-    """The number tells this trouble from the next one of its kind."""
-    return "+".join(sorted(f"{i['check_type']}{i['id']}{'!' * (i['severity'] == 'critical')}" for i in incidents))
+    status = await sitestatus.get(site_id)
+    looks = _from_looks(status)
+    out = {k for marks in looks.values() for k in marks}
+    out |= {k for i in mine if i["check_type"] not in looks for k in _of_incident(i, status)}
+    return "+".join(sorted(out)) or _same(words.replace(t("чинится, "), "")), down
 
 
 async def _mail_kinds(v: View, site_id: int, words: str) -> str:
     """Every finding by its code: the line names only the first."""
-    mine = [i for i in v.incidents if i["site_id"] == site_id and i["check_type"] in MAIL_CHECKS]
-    codes = [f["code"] for f in ((await sitestatus.get(site_id)).get("mail") or {}).get("findings") or []]
-    return "+".join(x for x in (_joined(mine), *sorted(codes)) if x) or _same(words)
+    codes = {f["code"] for f in ((await sitestatus.get(site_id)).get("mail") or {}).get("findings") or []}
+    mine = {f"{i['check_type']}{i['id']}{'!' * (i['severity'] == 'critical')}" for i in v.incidents
+            if i["site_id"] == site_id and (i["check_type"] == "mail" or i["check_type"] in MAIL_CHECKS and not codes)}
+    return "+".join(sorted(codes | mine)) or _same(words)
 
 
 async def _site_things(v: View) -> list[Thing]:
@@ -185,10 +197,14 @@ async def collect(v: View) -> list[Thing]:
 
 async def split(v: View) -> tuple[list[Thing], list[Thing]]:
     """(what to show, what the owner has put aside)"""
-    fine = tuple(f"open:{key}:" for key, x in v.outside.items() if x.icon == "✅")
+    fine = [f"open:{key}:" for key, x in v.outside.items() if x.icon == "✅"]
+    fine += [f"mail:{domain}:" for icon, domain, *_ in v.mail if icon == "✅"]
+    fine += [f"site:{site['id']}:" for site, icon, _ in v.states if icon == "✅"
+             and not any(k[0] == "?" for marks in _from_looks(await sitestatus.get(site["id"])).values() for k in marks)]
     things = await collect(v)
     own = {x.key for x in things if x.key.startswith("own:")}
-    await todo.healed(lambda key: key.startswith("own:") and key not in own or bool(fine) and key.startswith(fine))
+    await todo.healed(lambda key: key.startswith("own:") and key not in own or key.startswith(tuple(fine)))
+    await todo.narrow(x.key for x in things)
     marks = await todo.marks()
     aside = [x for x in things if todo.hiding(marks, x.key, x.icon)]
     return [x for x in things if x not in aside], aside
