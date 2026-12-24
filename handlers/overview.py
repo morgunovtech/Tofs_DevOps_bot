@@ -272,12 +272,13 @@ class Copy(NamedTuple):
 
 def _report_copies(r: servers_mod.Report, raw: dict) -> list[Copy]:
     """The backup lines of one report; one «не знаю» line while its sender is out of touch."""
-    names = {i["name"] for i in raw.get("items", []) if is_backup(i)}
+    items = raw.get("items", [])
     title = servers_mod.plain_title(r.title).split(" · ")[0]
-    if not names:
+    if not any(map(is_backup, items)):
         return []
     found = [Copy(icon, f"{title}: {name}", text, card_of(r.job.name), r.job.name)
-             for icon, name, text in r.items if name in names]
+             for (icon, name, text), item in zip(r.items, items, strict=False)      # line by line; a «не на связи» line is none of them
+             if is_backup(item) and item["name"] == name]
     return found or [Copy(humanize.UNCHECKED, title, t("не на связи — не знаю, свежие ли копии"),
                           card_of(r.job.name), r.job.name)]
 

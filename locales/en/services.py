@@ -524,6 +524,8 @@ STRINGS: dict[str, str] = {
         "🟠 Branches are not deleted after merge: {listing} — Settings → General → «Automatically delete head branches».",
     "🟠 Dependabot видит уязвимости: {listing} — вкладка Security, обычно лечится обновлением пакета.":
         "🟠 Dependabot sees vulnerabilities: {listing} — the Security tab, usually fixed by updating the package.",
+    "⚠️ Уязвимости, для которых исправления пока нет: {listing} — появится, скажу в «📋 Дела».":
+        "⚠️ Vulnerabilities with no fix yet: {listing} — once there is one, it will be in “📋 To do”.",
     # ── services/updates.py ─────────────────────────────────────────────────
     "📄 Лог сборки": "📄 Build log",
     "🔗 Что в этой версии": "🔗 What is in this version",
@@ -653,6 +655,8 @@ STRINGS: dict[str, str] = {
     "закончится завтра, {date}": "ends tomorrow, {date}",
     "закончится через {days} дн., {date}": "ends in {days} days, {date}",
     "Что сделать: {todo}.": "What to do: {todo}.",
+    "В отчёте: {text}.": "In the report: {text}.",
+    "{n} {remarks}: {names}": "{n} {remarks}: {names}",
     "🟠 Заканчиваются сроки: {n}": "🟠 Deadlines coming up: {n}",
     "✅ {name}: продлено, теперь до {date}.": "✅ {name}: renewed, now until {date}.",
     "без напоминаний уже {silent} — больше не показываю": "{silent} entries without reminders already — I show no more",
@@ -869,6 +873,7 @@ PLURALS: dict[str, tuple[str, str]] = {
     "изменение": ("change", "changes"),
     "опасное изменение": ("dangerous change", "dangerous changes"),
     "адрес": ("address", "addresses"),
+    "замечание": ("remark", "remarks"),
     "ошибка": ("error", "errors"),
     "предупреждение": ("warning", "warnings"),
 }

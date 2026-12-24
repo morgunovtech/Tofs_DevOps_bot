@@ -6,13 +6,16 @@ the token's own account) and the report names only what needs a hand —
 silent when healthy:
 
   * repositories that were there last week and are gone now (the list is
-    kept in bot_state per owner; the first run only remembers it);
+    kept in bot_state per owner; the first run only remembers it) — less a
+    fork whose pull request its parent has merged, and what the owner says
+    he deleted himself («🗑 Удалил сам» in «📋 Дела»);
   * open pull requests older than PR_STALE_AFTER;
   * branches beyond the default one and the heads of open PRs;
   * «Automatically delete head branches» switched off;
   * the default branch's latest commit with a red CI (checks + statuses);
   * open Dependabot alerts — when the token may read them; without that
-    permission the line is simply absent.
+    permission the line is simply absent. Alerts with no patched version yet
+    are told apart: there is nothing to do but wait for one.
 
 Archived repositories and forks are only watched for disappearance: there
 is nothing to merge or switch on in them. A failed request never breaks
@@ -22,6 +25,7 @@ Token: a fine-grained personal access token, read-only — Metadata, Contents,
 Pull requests, Commit statuses, optionally Dependabot alerts (docs/SETUP.md).
 """
 
+import asyncio
 import json
 import logging
 import sqlite3
@@ -48,9 +52,10 @@ PR_STALE_AFTER = timedelta(days=7)
 KEEP_BRANCHES = frozenset({"gh-pages"})
 MAX_PAGES = 5          # 500 repositories — far beyond a personal account
 LIST_LIMIT = 5         # items per report line before «и ещё N»
+MAX_ASKED = 10         # gone forks whose parent is asked about in one look
 
 _REPO_FIELDS = """
-nameWithOwner url isArchived isFork isTemplate deleteBranchOnMerge
+nameWithOwner url isArchived isFork isTemplate deleteBranchOnMerge parent { nameWithOwner }
 defaultBranchRef { name target { ... on Commit { oid statusCheckRollup { state } } } }
 pullRequests(states: OPEN, first: 50) {
   totalCount
@@ -58,7 +63,11 @@ pullRequests(states: OPEN, first: 50) {
 }
 refs(refPrefix: "refs/heads/", first: 100) { totalCount nodes { name } }
 """
-_ALERT_FIELDS = "nameWithOwner vulnerabilityAlerts(states: OPEN, first: 1) { totalCount }"
+_ALERT_FIELDS = ("nameWithOwner vulnerabilityAlerts(states: OPEN, first: 100) { totalCount "
+                 "nodes { securityVulnerability { firstPatchedVersion { identifier } package { name } } } }")
+# What the owner has sent from a fork to its parent: merged, and not decided yet.
+_SENT = ("query($merged: String!, $open: String!) { merged: search(type: ISSUE, query: $merged, first: 1) { issueCount } "
+         "open: search(type: ISSUE, query: $open, first: 1) { issueCount } }")
 TOKEN_END = "github-authentication-token-expiration"
 _VIEWER = "query { viewer { login } }"
 
@@ -180,6 +189,7 @@ def _repo(node: dict) -> dict:
     return {
         "name": node["nameWithOwner"], "url": node.get("url") or f"https://github.com/{node['nameWithOwner']}",
         "archived": bool(node.get("isArchived")), "fork": bool(node.get("isFork")),
+        "parent": (node.get("parent") or {}).get("nameWithOwner"),
         "delete_branch_on_merge": bool(node.get("deleteBranchOnMerge")),
         "default": ref.get("name"), "ci": rollup.get("state"),
         "prs": [{"number": p.get("number"), "title": p.get("title") or "", "url": p.get("url") or "",
@@ -232,10 +242,21 @@ def analyze(repos: list[dict], previous: list[str] | None, *, now: datetime | No
     return report
 
 
-async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, int] | None:
-    """{repo: open Dependabot alerts, zero included} of what was read — {}
-    when GitHub did not answer; None when the token may not read them
-    (neither is «zero»)."""
+def _by_patch(alerts: dict) -> tuple[int, list[str]]:
+    """(how many can be fixed now, the packages that wait for a patched
+    version). An alert that was not read in full counts as one to look at."""
+    waits = []
+    for a in alerts.get("nodes") or []:
+        hole = a.get("securityVulnerability") if isinstance(a, dict) else None
+        if isinstance(hole, dict) and "firstPatchedVersion" in hole and not hole["firstPatchedVersion"]:
+            waits.append(str((hole.get("package") or {}).get("name") or "?"))
+    return max((alerts.get("totalCount") or 0) - len(waits), 0), waits
+
+
+async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple[int, list[str]]] | None:
+    """{repo: its open Dependabot alerts by _by_patch, none included} of what
+    was read — {} when GitHub did not answer; None when the token may not
+    read them (neither is «zero»)."""
     try:
         _, nodes, _, _ = await _repositories(session, _ALERT_FIELDS, owner)
     except GitHubError as e:
@@ -244,8 +265,28 @@ async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, int] 
     readable = [n for n in nodes if n.get("vulnerabilityAlerts") is not None]
     if not readable:
         return None
-    return {n["nameWithOwner"]: n["vulnerabilityAlerts"].get("totalCount") or 0
-            for n in readable}
+    return {n["nameWithOwner"]: _by_patch(n["vulnerabilityAlerts"]) for n in readable}
+
+
+def _known_key(login: str) -> str:
+    return f"gh:repos:{login.lower()}"
+
+
+async def _known(login: str) -> list[str] | None:
+    """The repositories «gone» is told from; None — never read."""
+    try:
+        return json.loads(await get_state(_known_key(login)) or "null")
+    except ValueError:
+        return None
+
+
+async def _parents(login: str) -> dict[str, str]:
+    """{fork: whose copy it is}: once the fork is gone GitHub does not say."""
+    try:
+        found = json.loads(await get_state(f"gh:parents:{login.lower()}") or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 async def check(weekly: bool = True) -> dict:
@@ -259,17 +300,16 @@ async def check(weekly: bool = True) -> dict:
     repos = [_repo(n) for n in nodes]
     # An archive or a fork is nobody's to patch here: its alerts are not a line.
     readonly = {r["name"] for r in repos if r["archived"] or r["fork"]}
-    vulns = {name: n for name, n in (alerts or {}).items() if n and name not in readonly}
-    key = f"gh:repos:{login.lower()}"
-    raw = await get_state(key)
-    try:
-        previous = json.loads(raw) if raw else None
-    except ValueError:
-        previous = None
+    mine = {name: found for name, found in (alerts or {}).items() if name not in readonly}
+    previous = await _known(login)
+    was = await _parents(login)
+    if (parents := {**was, **{r["name"]: r["parent"] for r in repos if r["fork"] and r["parent"]}}) != was:
+        await set_state(f"gh:parents:{login.lower()}", json.dumps(parents))
     deps = await updates.last_check() or {}
     skip = frozenset(p.get("url") or "" for p in deps.get("waiting_prs") or [])
     report = analyze(repos, previous if complete else None, skip_pr_urls=skip)
-    report.update(owner=login, vulns=vulns, partial=holes,
+    report.update(owner=login, vulns={name: n for name, (n, _) in mine.items() if n},
+                  unpatched={name: sorted(set(waits)) for name, (_, waits) in mine.items() if waits}, partial=holes,
                   checked_at=datetime.now(UTC).isoformat(timespec="minutes"))
     active = [r for r in repos if r["name"] not in readonly]
     report["unread"] = {        # what this look could not tell: _carry()
@@ -279,7 +319,7 @@ async def check(weekly: bool = True) -> dict:
         "prs": [r["name"] for r in active if not r["prs_read"]],
         "alerts": [r["name"] for r in active if r["name"] not in (alerts or {})], "refused": alerts is None}
     if complete and (weekly or previous is None):
-        await set_state(key, json.dumps(sorted(r["name"] for r in repos)))
+        await set_state(_known_key(login), json.dumps(sorted(r["name"] for r in repos)))
     return report
 
 
@@ -305,11 +345,17 @@ _PUBLISHED_FIELDS = ("nameWithOwner url homepageUrl isArchived isFork defaultBra
 
 
 async def published_repos() -> list[dict]:
-    """The owner's repositories that say where they live (the «homepage»
+    """published_read() for whoever needs only what was read."""
+    return (await published_read())[0]
+
+
+async def published_read() -> tuple[list[dict], bool]:
+    """(the owner's repositories that say where they live (the «homepage»
     field), with their latest release: {name, url, homepage, branch,
-    release, released_at, fork}. Archived ones are left out. Raises GitHubError."""
+    release, released_at, fork}; were all of them read?). Archived ones are
+    left out. Raises GitHubError."""
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
-        _, nodes, _, _ = await _repositories(session, _PUBLISHED_FIELDS, integrations.github_owner())
+        _, nodes, complete, _ = await _repositories(session, _PUBLISHED_FIELDS, integrations.github_owner())
     out = []
     for n in nodes:
         home = str(n.get("homepageUrl") or "").strip()
@@ -320,7 +366,7 @@ async def published_repos() -> list[dict]:
         out.append({"name": n["nameWithOwner"], "url": n.get("url") or f"https://github.com/{n['nameWithOwner']}",
                     "homepage": home, "fork": bool(n.get("isFork")), "branch": branch.get("name") or "main",
                     "release": release.get("tagName"), "released_at": release.get("publishedAt")})
-    return out
+    return out, complete
 
 
 def repo_by_host(repos: list[dict]) -> dict[str, dict]:
@@ -349,8 +395,55 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     for kind, key, lists in (("red_ci", "repo", ("ci_runs",) if weekly else ("ci_runs", "ci_none")), ("stale_prs", "url", ("prs",))):
         now = {x[key] for x in report[kind]}
         report[kind] += [x for x in last.get(kind) or [] if x[key] not in now and kept(x["repo"], *lists)]
-    report["vulns"] = {**{repo: n for repo, n in (last.get("vulns") or {}).items() if kept(repo, "alerts") and not (weekly and unread["refused"])}, **report["vulns"]}
+    for kind in ("vulns", "unpatched"):
+        report[kind] = {**{repo: found for repo, found in (last.get(kind) or {}).items()
+                           if kept(repo, "alerts") and not (weekly and unread["refused"])}, **(report.get(kind) or {})}
     return report
+
+
+_turn = asyncio.Lock()      # the last report is read, asked about and written back: one at a time
+
+
+async def _taken(session: aiohttp.ClientSession, login: str, parent: str) -> bool:
+    """The parent has merged what the owner sent and nothing of theirs is
+    still open there: the fork has done its work. No answer — no."""
+    theirs = f"repo:{parent} is:pr author:{login}"
+    try:
+        data = await _graphql(session, _SENT, {"merged": f"{theirs} is:merged", "open": f"{theirs} is:open"})
+        return data["merged"]["issueCount"] > 0 and data["open"]["issueCount"] == 0
+    except (GitHubError, KeyError, TypeError) as e:
+        logger.info("Not known whether %s took the pull request: %s", parent, err_text(e))
+        return False
+
+
+async def _less_taken(report: dict) -> dict:
+    """The report without the forks that are gone because their work is done."""
+    login, parents = report["owner"], await _parents(report["owner"])
+    forks = [name for name in report["gone"] if name in parents][:MAX_ASKED]
+    if forks:
+        async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
+            taken = [name for name in forks if await _taken(session, login, parents[name])]
+        await _drop(report, taken)
+    return report
+
+
+async def _drop(report: dict, names: list[str]):
+    """These are not missed any more: neither now nor by the next look."""
+    if not names:
+        return
+    report["gone"] = [x for x in report.get("gone") or [] if x not in names]
+    known = await _known(report.get("owner") or "")
+    if known:
+        await set_state(_known_key(report["owner"]), json.dumps([x for x in known if x not in names]))
+
+
+async def forget(names: list[str]):
+    """The owner deleted these repositories himself."""
+    async with _turn:
+        report = await last_report()
+        if report and names:
+            await _drop(report, names)
+            await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
 
 
 async def run_watch():
@@ -359,43 +452,52 @@ async def run_watch():
     if not available():
         await set_state("gh:last_report", None)
         return
-    last = await last_report() or {}
-    try:
-        report = _carry(await check(), last, weekly=True)
-        await integrations.record_result("github", True)
-    except GitHubError as e:
-        report = {**last, "error": str(e), "checked_at": datetime.now(UTC).isoformat(timespec="minutes")}
-        await integrations.record_result("github", False, str(e), refused=e.refused)
-    await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
+    async with _turn:
+        last = await last_report() or {}
+        try:
+            report = await _less_taken(_carry(await check(), last, weekly=True))
+            await integrations.record_result("github", True)
+        except GitHubError as e:
+            report = {**last, "error": str(e), "checked_at": datetime.now(UTC).isoformat(timespec="minutes")}
+            await integrations.record_result("github", False, str(e), refused=e.refused)
+        await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
 
 
-ACTIONS = ("gone", "red_ci", "vulns", "stale_prs")     # what waits for the owner; the rest is tidying up
+# What «📋 Дела» knows of; «unpatched» waits for a patched version, not for the owner. The rest is tidying up.
+ACTIONS = ("gone", "red_ci", "vulns", "unpatched", "stale_prs")
 
 
 async def refresh():
-    """Hourly, and only while something of the last look waits for the owner:
-    what is mended on GitHub leaves «📋 Дела» without waiting for Sunday.
-    A repository that is gone stays named until then, or until it is back."""
-    last = await last_report() or {}
-    if not available() or not (last.get("error") or any(last.get(kind) for kind in ACTIONS)):
-        return
-    try:
-        report = _carry(await check(weekly=False), last, weekly=False)
-        await integrations.record_result("github", True)
-    except GitHubError as e:
-        logger.info("GitHub was not asked again: %s", err_text(e))
-        return
-    await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
+    """Hourly, and only while something of the last look is in «📋 Дела»:
+    what is mended on GitHub leaves it without waiting for Sunday, and a
+    patched version that has come out is told within the hour. A repository
+    that is gone stays named until then, until it is back, or until the
+    owner says he deleted it."""
+    async with _turn:
+        last = await last_report() or {}
+        if not available() or not (last.get("error") or any(last.get(kind) for kind in ACTIONS)):
+            return
+        try:
+            report = await _less_taken(_carry(await check(weekly=False), last, weekly=False))
+            await integrations.record_result("github", True)
+        except GitHubError as e:
+            logger.info("GitHub was not asked again: %s", err_text(e))
+            return
+        await set_state("gh:last_report", json.dumps(report, ensure_ascii=False))
 
 
 def waiting(report: dict | None) -> list[tuple[str, list[tuple[str, str, str]]]]:
     """[(one of ACTIONS, [(id, name, link)])] — only what there is."""
     report = report or {}
     owner = report.get("owner") or ""
+
+    def security(name: str) -> str:
+        return f"https://github.com/{name}/security/dependabot"
     found = {"gone": [(name, _short(name, owner), "") for name in report.get("gone") or []],
              "red_ci": [(r["repo"], _short(r["repo"], owner), f"{r['url']}/actions") for r in report.get("red_ci") or []],
-             "vulns": [(name, _short(name, owner), f"https://github.com/{name}/security/dependabot")
-                       for name in sorted(report.get("vulns") or {})],
+             "vulns": [(name, _short(name, owner), security(name)) for name in sorted(report.get("vulns") or {})],
+             "unpatched": [(name, f"{_short(name, owner)} ({', '.join(packages)})", security(name))
+                           for name, packages in sorted((report.get("unpatched") or {}).items())],
              "stale_prs": [(p["url"], f"{_short(p['repo'], owner)}#{p['number']}", p["url"]) for p in report.get("stale_prs") or []]}
     return [(kind, found[kind]) for kind in ACTIONS if found[kind]]
 
@@ -464,6 +566,11 @@ def summary_lines(report: dict | None) -> list[str]:
         items = [_link(f"https://github.com/{repo}/security/dependabot", f"{_short(repo, owner)} ({n})")
                  for repo, n in sorted(vulns.items())]
         lines.append(t("🟠 Dependabot видит уязвимости: {listing} — вкладка Security, обычно лечится обновлением пакета.").format(listing=_listing(items)))
+    unpatched = report.get("unpatched") or {}
+    if unpatched:
+        items = [_link(f"https://github.com/{repo}/security/dependabot", f"{_short(repo, owner)} ({', '.join(packages)})")
+                 for repo, packages in sorted(unpatched.items())]
+        lines.append(t("⚠️ Уязвимости, для которых исправления пока нет: {listing} — появится, скажу в «📋 Дела».").format(listing=_listing(items)))
     if lines:
         lines.insert(0, f"🐙 GitHub{f' · {esc(owner)}' if owner else ''}:")
     return lines

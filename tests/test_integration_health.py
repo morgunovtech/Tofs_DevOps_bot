@@ -498,9 +498,9 @@ async def test_a_partial_github_answer_is_said_and_archives_have_no_alerts(bot, 
         return "me", nodes, False, 2
 
     async def alerts(session, owner):
-        return {"me/old": 3, "me/site": 1}
+        return {"me/old": (3, []), "me/site": (1, ["pillow"])}
     monkeypatch.setattr(github, "_repositories", repositories)
     monkeypatch.setattr(github, "_alerts", alerts)
     report = await github.check()
-    assert report["vulns"] == {"me/site": 1}
+    assert report["vulns"] == {"me/site": 1} and report["unpatched"] == {"me/site": ["pillow"]}
     assert github.summary_lines(report)[1].startswith("⚠️ GitHub: 2 репозитория не прочитано")

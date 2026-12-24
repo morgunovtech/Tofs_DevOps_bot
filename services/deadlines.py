@@ -60,6 +60,7 @@ class Deadline(NamedTuple):
     marked_by: str | None = None        # the job whose report has this line not ✅ already
     job: str | None = None              # the job whose report named the date
     line: str | None = None             # and what its line is known by (heartbeats.line_names)
+    found: str = ""                     # what the report says of that line, when it is not ✅
 
     def days(self, now: date) -> int:
         return (self.until - now).days
@@ -79,7 +80,7 @@ async def _from_reports() -> list[Deadline]:
             if until := _day(item.get("until")):
                 out.append(Deadline(f"report:{job}:{names[name]}:{name}", f"{title} · {name}", until,
                                     item.get("todo") or "", marked_by=job if item["level"] != "ok" else None,
-                                    job=job, line=line))
+                                    job=job, line=line, found=item["text"] if item["level"] != "ok" else ""))
             names[name] += 1        # a line without its date this time keeps its number too
     return out
 
@@ -145,7 +146,9 @@ def _due_words(d: Deadline, now: date) -> str:
 
 
 def _todo(d: Deadline) -> list[str]:
-    return [t("Что сделать: {todo}.").format(todo=esc(d.todo.rstrip(".")))] if d.todo else []
+    """What the report found there too — it is not said again — and what to do."""
+    return [*([t("В отчёте: {text}.").format(text=esc(d.found.rstrip(".")))] if d.found else []),
+            *([t("Что сделать: {todo}.").format(todo=esc(d.todo.rstrip(".")))] if d.todo else [])]
 
 
 def _renewed_words(d: Deadline) -> str:

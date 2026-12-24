@@ -11,7 +11,9 @@ list — the sites and API checks — with what is really out there:
 
 What is out there and not on the list goes to the Sunday report as one 🟠
 line with «➕ Следить» / «Не надо» per address: a new product gets watched
-even when the owner forgot to add it. «Не надо» is remembered.
+even when the owner forgot to add it. «Не надо» is remembered. An address
+that only leads to one that is watched or stands on this list by itself
+(www., an old domain) is not named.
 
 The same read looks for records that point nowhere, over the whole zone and
 not only the watched hosts:
@@ -35,9 +37,10 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from urllib.parse import urljoin
 
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -50,14 +53,18 @@ from services.cloudflare import CloudflareError
 from services.github import GitHubError
 from services.notifier import Priority
 from utils.i18n import plural, t
+from utils.net import GuardedConnector
 from utils.text import esc
-from utils.urls import PLATFORM_DOMAINS, host_of, is_http_url, is_web_page, registrable_domain
+from utils.urls import PLATFORM_DOMAINS, USER_AGENT, host_of, is_http_url, is_web_page, registrable_domain
 
 logger = logging.getLogger(__name__)
 
 LAST = "published:last"          # the last read: unwatched, leftovers, nowhere, unread
 IGNORED = "published:ignored"    # addresses the owner said «Не надо» to
 DANGLING = "published:dangling"  # {record name: target} already said 🔴
+HOPS = 3                         # redirects followed from an address nobody watches
+_REDIRECTS = (301, 302, 303, 307, 308)
+_LOOK = aiohttp.ClientTimeout(total=10)
 BUTTONS = 5                      # «➕ Следить» rows under the Sunday message
 # DKIM selectors too common to say whose they are.
 _GENERIC_SELECTORS = frozenset({"mail", "default", "selector1", "selector2", "dkim", "k1", "s1", "s2"})
@@ -150,7 +157,9 @@ async def collect() -> Read:
             await _dangling(read, records, projects, scripts, sub)
             _leftovers(read, records)
     if github.available():
-        repos = await _ask(read, "репозитории GitHub", github.published_repos(), "GitHub")
+        repos, whole = await _ask(read, "репозитории GitHub", github.published_read(), "GitHub") or (None, True)
+        if not whole:
+            read.failed.add("GitHub")       # an address whose repository was not read is not gone
         mine = {registrable_domain(host_of(s["url"])) for s in await get_all_sites() if is_http_url(s["url"])}
         for repo in repos or []:
             # A site is watched by its host (its pages come from the sitemap):
@@ -284,6 +293,46 @@ async def unwatched(read: Read) -> list[dict]:
     return out
 
 
+async def _leads(session: aiohttp.ClientSession, url: str, covered: Callable[[str], bool], own: Collection[str]) -> bool | None:
+    """Does the address only redirect to one that is watched, or end at
+    another one of the owner's? None — it did not answer."""
+    start = host_of(url)
+    try:
+        for _ in range(HOPS):
+            async with session.get(url, allow_redirects=False) as resp:
+                location = resp.headers.get("Location")
+                if resp.status not in _REDIRECTS or not location:
+                    return None if resp.status >= 500 or resp.status == 429 else host_of(url) != start and host_of(url) in own
+            url = urljoin(url, location)
+            if not is_http_url(url):
+                return False
+            if host_of(url) != start and covered(host_of(url)):
+                return True
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+        logger.info("Where an unwatched address leads is not known: %s", type(e).__name__)
+        return None
+    return False
+
+
+async def _redirects(free: list[dict], own: Collection[str], before: list) -> list[str]:
+    """The keys of the addresses that only lead to another one; an address
+    that does not answer today is what it was at the last look."""
+    if not free:
+        return []
+    covered = await _covered()
+    async with aiohttp.ClientSession(timeout=_LOOK, headers={"User-Agent": USER_AGENT},
+                                     connector=GuardedConnector(limit=5)) as s:
+        found = await asyncio.gather(*(_leads(s, u["url"], covered, own) for u in free))
+    return [u["key"] for u, leads in zip(free, found, strict=True) if leads or leads is None and u["key"] in before]
+
+
+def _with_sources(new: list[dict], last: list | None, failed: set[str]) -> list[dict]:
+    """A source that did not answer today still names the address it named."""
+    said = {x.get("key"): x.get("sources") or [] for x in last or [] if isinstance(x, dict)}
+    return [{**u, "sources": [*u["sources"], *(s for s in said.get(u["key"], []) if s in failed and s not in u["sources"])]}
+            for u in new]
+
+
 def _carry(new: list[dict], last: list | None, unread: Callable[[dict], bool]) -> list[dict]:
     """What the last read found and this one could not look at is still so."""
     there = {str(x.get("key") or x.get("name")) for x in new}
@@ -362,9 +411,13 @@ async def run():
             if dns_refused is None and read.zone:
                 await _say_dangling(read)
         last, dns = await _load(LAST, {}), "DNS" in read.failed
+        free = await unwatched(read)
+        away = await _redirects(free, read.candidates.keys() - read.dangling, last.get("redirects") or [])
+        free = _with_sources([u for u in free if u["key"] not in away], last.get("unwatched"), read.failed)
         await set_state(LAST, json.dumps({
-            "checked_at": datetime.now(UTC).isoformat(timespec="minutes"),
-            "unwatched": _carry(await unwatched(read), last.get("unwatched"), lambda x: x.get("key") not in read.dangling and bool(read.failed & set(x.get("sources") or []))),
+            "checked_at": datetime.now(UTC).isoformat(timespec="minutes"), "redirects": away,
+            "unwatched": _carry(free, last.get("unwatched"), lambda x: x.get("key") not in read.dangling and x.get("key") not in away
+                                and bool(read.failed & set(x.get("sources") or []))),
             "nowhere": _carry(read.nowhere, last.get("nowhere"), lambda x: dns or read.unknown.get(x.get("name")) == x.get("target")),
             "leftovers": _carry(read.leftovers, last.get("leftovers"), lambda _: dns), "unread": read.unread}, ensure_ascii=False))
 

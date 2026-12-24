@@ -97,6 +97,13 @@ async def test_each_step_is_said_once_and_quietly(bot, db):
     assert "завтра" in said[16, 12]["text"] and "сегодня" in said[17, 12]["text"]
 
 
+async def test_a_reminder_answers_for_the_trouble_of_its_line_only_when_it_says_it(bot, db):
+    await report(item("2027-01-17", level="warning", text="the <key> is refused.", todo="claude auth login"))
+    await deadlines.run(at(date(2027, 1, 16)))
+    text = bot.sent[-1]["text"]
+    assert "В отчёте: the &lt;key&gt; is refused." in text and "Что сделать: claude auth login." in text
+
+
 async def test_what_a_reminder_said_the_morning_does_not_repeat(bot, db):
     await report(item("2027-01-17", level="warning"))
     await deadlines.run(at(NOW))

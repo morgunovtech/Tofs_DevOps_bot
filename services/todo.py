@@ -20,7 +20,7 @@ the same trouble after a recovery is a new one. The names of things may be the o
 import asyncio
 import hashlib
 import json
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Hashable, Iterable
 from datetime import datetime, timedelta
 from functools import wraps
 from typing import NamedTuple
@@ -28,6 +28,7 @@ from typing import NamedTuple
 from db.database import get_state, set_state
 from services.humanize import RANK
 from utils.clock import utcnow
+from utils.i18n import plural, t
 from utils.text import esc, parse_iso_utc
 
 MARKS, KNOWN, EVENTS = "todo_marks", "todo_known", "todo_events"
@@ -62,20 +63,53 @@ class Thing(NamedTuple):
     said: bool = False              # the bot writes about it by itself: the morning message leaves it out
     event: str | None = None        # something that happened (events): «Сделал» closes it
     ports: tuple[str, tuple[int, ...]] | None = None     # a machine's open ports: «Так и должно быть»
+    waits: str = ""                 # nothing for the owner to do yet, and why: kept with what is put aside
+    report: tuple[str, str, str] | None = None      # a line that fold() may join: (job, its title, the line's name)
+    parts: tuple["Thing", ...] = ()     # several lines of one report, drawn as one thing: each keeps its key
 
     @property
     def tag(self) -> str:
         """Whose it is and what is wrong: a button of a thing that has
         changed since finds the thing as it is now."""
-        return "".join(hashlib.sha1(x.encode()).hexdigest()[:6] for x in (_whose(self.key), self.key))
+        whose = f"lines:{self.report[0]}:{self.section}" if self.report else _whose(self.key)
+        return "".join(hashlib.sha1(x.encode()).hexdigest()[:6] for x in (whose, self.key))
+
+    @property
+    def each(self) -> tuple["Thing", ...]:
+        """What is stored, answered and healed: the lines, not their sum."""
+        return self.parts or (self,)
+
+
+NAMED = 4       # lines of a joined thing named in the list; the card has them all
+
+
+def fold(things: Iterable[Thing], apart: Callable[[Thing], Hashable] = lambda _: None) -> list[Thing]:
+    """One report — one thing: its lines about one section are drawn
+    together, in the place of the first. For the screen only: answers, what
+    has been seen and what has healed stay with each line. apart: lines that
+    differ in it are not joined."""
+    groups: dict[Hashable, list[Thing]] = {}
+    for i, x in enumerate(things):
+        groups.setdefault((x.report[0], x.section, apart(x)) if x.report else i, []).append(x)
+    return [_joined(mine) if len(mine) > 1 else mine[0] for mine in groups.values()]
+
+
+def _joined(mine: list[Thing]) -> Thing:
+    job, title, _ = mine[0].report
+    names = [x.report[2] for x in mine]
+    more = t(" и ещё {n}").format(n=len(names) - NAMED) if len(names) > NAMED else ""
+    words = t("{n} {remarks}: {names}").format(n=len(mine), remarks=plural(len(mine), "замечание", "замечания", "замечаний"),
+                                               names=", ".join(names[:NAMED]) + more)
+    return mine[0]._replace(key=f"lines:{job}:{'+'.join(sorted(x.key for x in mine))}", title=title, words=words,
+                            report=(job, title, ""), parts=tuple(mine))
 
 
 def line(x: Thing) -> str:
     return f"{x.icon} {esc(x.title)} — {esc(x.words)}"
 
 
-def seen(things: list[Thing]) -> list[tuple[str, str]]:
-    return [(x.key, x.icon) for x in things]
+def seen(things: Iterable[Thing]) -> list[tuple[str, str]]:
+    return [(x.key, x.icon) for thing in things for x in thing.each]
 
 
 _collect: Callable[[], Awaitable[tuple[list[Thing], list[Thing]]]] | None = None
