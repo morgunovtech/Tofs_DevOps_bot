@@ -541,8 +541,8 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
             problems.append(_own("ai_cf_blocked", "warning",
                                t("в Cloudflare включено «Block AI bots» — ИИ-ассистенты получают отказ")))
 
-        status = await _status(session, f"{base}/__devopsbot-404-probe")
-        if status == 200:
+        probe = await _status(session, f"{base}/__devopsbot-404-probe")
+        if probe == 200:
             # A homepage that is nearly empty without JavaScript is an
             # application in the browser: its catch-all rule must stay, so
             # the steps differ (services.seo_fixes «soft404_spa»).
@@ -595,8 +595,13 @@ async def check_seo(url: str, manage: bool = True) -> SeoResult:
         shown = before["severity"]
     old = (await sitestatus.known_marks(site_id, "seo")).get("marks", [])
     marks = {p.code + "!" * (p.severity == "critical") for p in problems}
-    if not complete:        # what this audit could not read is not repaired by it
-        marks |= {m for m in old if f"{m}!" not in marks}
+    silent = set()          # a probe without an answer has not seen its finding repaired
+    if scan.pages is None:
+        silent |= {"sitemap_foreign"} if declared else {"sitemap_foreign", "sitemap_missing"}
+    if probe is None or probe >= 500 or probe == 429:
+        silent |= {"soft404", "soft404_spa"}
+    if kept := {m for m in old if (not complete or m.rstrip("!") in silent) and f"{m}!" not in marks}:
+        marks |= kept
         marks -= {m.rstrip("!") for m in marks if m.endswith("!")}
     await sitestatus.update(site_id, "seo", status=shown,
                             critical=sum(p.severity == "critical" for p in problems),

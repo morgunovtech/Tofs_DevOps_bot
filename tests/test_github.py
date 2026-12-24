@@ -19,11 +19,11 @@ OLD =(datetime.now(UTC) - timedelta(days=12)).isoformat().replace("+00:00", "Z")
 FRESH = (datetime.now(UTC) - timedelta(days=1)).isoformat().replace("+00:00", "Z")
 
 
-def repo(name, *, archived=False, fork=False, auto_delete=True, ci="SUCCESS", branches=("main",), prs=()):
+def repo(name, *, archived=False, fork=False, parent=None, auto_delete=True, ci="SUCCESS", branches=("main",), prs=()):
     full = f"me/{name}"
     return {
         "nameWithOwner": full, "url": f"https://github.com/{full}", "isArchived": archived, "isFork": fork,
-        "isTemplate": False, "deleteBranchOnMerge": auto_delete,
+        "parent": {"nameWithOwner": parent} if parent else None, "isTemplate": False, "deleteBranchOnMerge": auto_delete,
         "defaultBranchRef": {"name": "main", "target": {"oid": "abc", "statusCheckRollup": {"state": ci} if ci else None}},
         "pullRequests": {"totalCount": len(prs), "nodes": [
             {"number": n, "title": f"PR {n}", "url": f"https://github.com/{full}/pull/{n}", "createdAt": at,
@@ -44,20 +44,33 @@ MESSY = [
 
 async def _github(state: dict):
     """Fake api.github.com/graphql: state["repos"] are the owner's repos,
-    state["status"] the HTTP status, state["alerts"] what Dependabot says."""
+    state["status"] the HTTP status, state["alerts"] what Dependabot says —
+    state["unpatched"] of it have no fix yet; state["sent"] is {parent: (merged, open)}."""
     async def graphql(request: web.Request):
         state.setdefault("auth", []).append(request.headers.get("Authorization"))
         if state.get("status", 200) != 200:
             return web.json_response({"message": "Bad credentials"}, status=state["status"])
-        query = (await request.json())["query"]
+        body = await request.json()
+        query = body["query"]
+        if "search(" in query:
+            asked = body["variables"]["merged"].split()
+            assert asked[1:] == ["is:pr", "author:me", "is:merged"]
+            state.setdefault("asked", []).append(asked[0])
+            merged, still_open = state["sent"][asked[0].removeprefix("repo:")]
+            return web.json_response({"data": {"merged": {"nodes": [None, *merged]}, "open": {"issueCount": still_open}}})
         if "viewer { login }" in query:
             return web.json_response({"data": {"viewer": {"login": "me"}}})
         if "vulnerabilityAlerts" in query:
             if state.get("alerts") is None:
                 return web.json_response({"data": None, "errors": [
                     {"type": "FORBIDDEN", "message": "Resource not accessible by personal access token"}]})
-            nodes = [{"nameWithOwner": r["nameWithOwner"],
-                      "vulnerabilityAlerts": {"totalCount": state["alerts"].get(r["nameWithOwner"], 0)}}
+            def hole(package, fixed):
+                return {"securityVulnerability": {"firstPatchedVersion": {"identifier": fixed} if fixed else None,
+                                                  "package": {"name": package}}}
+            nodes = [{"nameWithOwner": (name := r["nameWithOwner"]), "vulnerabilityAlerts": {
+                "totalCount": state["alerts"].get(name, 0) + len(state.get("unpatched", {}).get(name, [])),
+                "nodes": [*(hole("lib", "2.0") for _ in range(state["alerts"].get(name, 0))),
+                          *(hole(p, None) for p in state.get("unpatched", {}).get(name, []))]}}
                      for r in state["repos"]]
         else:
             nodes = state["repos"]
@@ -181,6 +194,61 @@ async def test_gone_midweek_is_still_named_on_sunday(bot, db, monkeypatch):
         state["repos"] = [repo("bot"), repo("site")]
         await github.refresh()                         # back
         assert await gone() == []
+
+
+# A pull request whose fork is gone: GitHub names the owner only.
+GONE_HEAD = {"headRepository": None, "headRepositoryOwner": {"login": "me"}}
+
+
+async def test_a_fork_whose_work_was_taken_is_not_missed(bot, db, monkeypatch):
+    forks = [repo(name, fork=True, parent=f"up/{name}") for name in ("taken", "waits", "never")]
+    state = {"repos": [repo("bot", ci="FAILURE"), *forks], "alerts": {},
+             "sent": {"up/taken": ([GONE_HEAD], 0), "up/waits": ([GONE_HEAD], 1), "up/never": ([
+                 {"headRepository": {"nameWithOwner": "up/never"}, "headRepositoryOwner": {"login": "up"}},
+                 {"headRepository": None, "headRepositoryOwner": None}], 0)}}
+    async with await _github(state) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        await integrations.set_value("github_token", "github_pat_" + "f" * 40)
+        await github.run_watch()
+        assert "asked" not in state                     # nothing is gone: nobody is asked
+        state["repos"] = [repo("bot", ci="FAILURE")]
+        await github.refresh()
+        assert (await github.last_report())["gone"] == ["me/never", "me/waits"]
+        assert json.loads(await get_state("gh:repos:me")) == ["me/bot", "me/never", "me/waits"]
+        await github.forget(["me/never", "me/waits"])       # «🗑 Удалил сам»
+        for look in (github.refresh, github.run_watch, github.refresh):
+            await look()
+            assert (await github.last_report())["gone"] == []
+        assert state["asked"].count("repo:up/taken") == 1
+        # A repository of the owner's own under the name of a fork that is gone.
+        await github.run_watch()
+        state["repos"] = [repo("bot", ci="FAILURE"), repo("taken"), repo("waits", fork=True, parent="up/waits")]
+        await github.run_watch()
+        state["repos"][2] = repo("waits")
+        await github.run_watch()
+        state.update(repos=[repo("bot", ci="FAILURE")], sent={"up/taken": ([GONE_HEAD], 0), "up/waits": ([GONE_HEAD], 0)})
+        await github.run_watch()
+        assert (await github.last_report())["gone"] == ["me/taken", "me/waits"]
+
+
+async def test_a_hole_without_a_patch_waits_for_one(bot, db, monkeypatch):
+    state = {"repos": [repo("bot"), repo("site")], "alerts": {}, "unpatched": {"me/site": ["pillow", "pillow"]}}
+    async with await _github(state) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        await integrations.set_value("github_token", "github_pat_" + "a" * 40)
+        await github.run_watch()
+        report = await github.last_report()
+        assert [(kind, [name for _, name, _ in found]) for kind, found in github.waiting(report)] == [("unpatched", ["site (pillow)"])]
+        [_, said] = github.summary_lines(report)
+        assert said.startswith("⚠️ Уязвимости, для которых исправления пока нет") and "site (pillow)" in said
+        state.update(alerts={"me/site": 2}, unpatched={})           # the fix is out: the hourly look sees it
+        await github.refresh()
+        report = await github.last_report()
+        assert report["vulns"] == {"me/site": 2} and report["unpatched"] == {}
+
+
+def test_an_alert_not_read_in_full_is_one_to_look_at():
+    assert github._by_patch({"totalCount": 3, "nodes": [None, {"securityVulnerability": None}]}) == (3, [])
 
 
 async def test_a_hole_in_the_answer_is_not_a_gone_repository(bot, db, monkeypatch):

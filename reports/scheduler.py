@@ -1881,9 +1881,9 @@ async def _bing_change(site: dict, state: dict):
         now["issues"] = issues
     feeds = state.get("bad_feeds")
     if isinstance(feeds, list):
-        if feeds and not prev.get("bad_feeds"):
+        if new := [f for f in feeds if f not in (prev.get("bad_feeds") or [])]:       # one more is news too
             says.append(("feeds", t("🟠 Bing не может прочитать sitemap {host}: {feeds}").format(
-                host=esc(host), feeds=esc(", ".join(feeds[:3]))) + "\n"
+                host=esc(host), feeds=esc(", ".join(new[:3]) + (t(" и ещё {n}").format(n=len(new) - 3) if len(new) > 3 else ""))) + "\n"
                 + t("Что делать: открой sitemap по ссылке — он должен открываться и быть XML; потом Bing Webmaster → "
                     "Sitemaps → Resubmit.")))
         elif not feeds and prev.get("bad_feeds"):
@@ -2985,6 +2985,7 @@ async def send_morning_report(late: bool = False):
 
 
 MORNING_THINGS = 8
+MORNING_CHARS = 3400    # of one message, for its things: what is cut off has not been seen
 _IN_DIGEST = ("site:", "mail:", "report:", "stale:", "job:")      # what the full digest has a line for
 
 
@@ -3007,15 +3008,18 @@ async def _morning_news(after_digest: bool = False):
     if not news:
         await todo.show(back)       # seen on a screen since
         return
-    lines = [t("🌅 Новое к утру: {n}").format(n=len(news)), ""]
-    lines += [f"{i}. {todo.line(x)}" for i, x in enumerate(news[:MORNING_THINGS], 1)]
-    if len(news) > MORNING_THINGS:
-        lines.append(t("… и ещё {n}").format(n=len(news) - MORNING_THINGS))
-    kb = InlineKeyboardMarkup(inline_keyboard=[[_todo_button(things[0].icon, len(things))]])
+    news = todo.fold(news)
+    lines = [f"{i}. {todo.line(x)}" for i, x in enumerate(news[:MORNING_THINGS], 1)]
+    while len(lines) > 1 and len("\n".join(lines)) > MORNING_CHARS:
+        lines.pop()
+    said, rest = news[:len(lines)], len(news) - len(lines)       # the rest is news still, until seen
+    lines = [t("🌅 Новое к утру: {n}").format(n=len(news)), "", *lines]
+    if rest:
+        lines.append(t("… и ещё {n}").format(n=rest))
+    kb = InlineKeyboardMarkup(inline_keyboard=[[_todo_button(things[0].icon, len(todo.fold(things)))]])
     if await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=kb):
-        said = news[:MORNING_THINGS]        # the rest is news still, until seen
-        await todo.remember(todo.seen(said))
-        unsaid = [x.key for x in news[MORNING_THINGS:]]
+        await todo.remember(named := todo.seen(said))
+        unsaid = {x.key for thing in news for x in thing.each} - {key for key, _ in named}
         await todo.show(b for b in back if not any(todo.concerns(b, key) for key in unsaid))
 
 
@@ -3084,7 +3088,7 @@ def _fit(lines: list[str], limit: int) -> list[str]:
 async def _send_week():
     """One message: how the sites did and how much waits for the owner; the
     whole report — search, incidents, speed, GitHub — is behind a button."""
-    things, _ = await todo.waiting()
+    things = todo.fold((await todo.waiting())[0])
     lines = _fit((await build_weekly_summary()).split("\n"), WEEK_CHARS)
     rows = [[InlineKeyboardButton(text=t("📊 Подробно"), callback_data="weekly:full:a")]]
     if things:

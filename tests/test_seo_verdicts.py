@@ -300,6 +300,35 @@ async def test_a_sitemap_of_the_old_domain_is_a_finding(db, cfg, monkeypatch):
     assert found["sitemap_foreign"] == "карта сайта ведёт на другой адрес: old-domain.example"
 
 
+async def test_a_probe_without_an_answer_repairs_nothing(db, cfg, monkeypatch):
+    """The answer the owner gave to a finding must outlive an audit that could not look at it."""
+    cfg(seo_pages_sample=1)
+    monkeypatch.setattr(seo_checker, "plain_http_opens", _no)
+    down = False
+
+    async def sitemap(request):
+        return web.Response(status=503 if down else 404)
+
+    async def anything(request):
+        return web.Response(status=503 if down else 200, text=GOOD, content_type="text/html")
+    app = web.Application()
+    app.router.add_get("/", _answer(text=GOOD, content_type="text/html"))
+    app.router.add_get("/robots.txt", _answer(text="User-agent: *\nAllow: /", content_type="text/plain"))
+    app.router.add_get("/sitemap.xml", sitemap)
+    app.router.add_get("/{rest:.*}", anything)
+    async with TestServer(app) as server:
+        url = str(server.make_url("")).rstrip("/")
+        site_id = await db.get_or_create_site(url)
+
+        async def marks() -> set[str]:
+            await seo_checker.check_seo(url, manage=False)
+            return {m for m in (await sitestatus.known_marks(site_id, "seo"))["marks"] if m.startswith(("sitemap", "soft404"))}
+        found = await marks()
+        assert "sitemap_missing" in found and any(m.startswith("soft404") for m in found)
+        down = True
+        assert await marks() == found
+
+
 async def test_deep_check_without_sitemap_and_with_silent_pages(bot, db, monkeypatch):
     async def page(request):
         if request.path.startswith("/slow"):

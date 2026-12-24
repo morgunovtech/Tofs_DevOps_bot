@@ -151,8 +151,105 @@ async def test_a_broken_state_is_an_empty_one(db):
         assert await marks.marks() == {}
 
 
+async def test_the_lines_of_one_report_are_one_thing(bot, db):
+    await reporting("nas", line("A"), line("RAID", "critical", "выпал диск"), line("B"), line("Ключ", until="2099-01-01"),
+                    line("C", text="плохо"), line("D"), line("E"), line("Копия", text="старая"))
+    text, kb = await todo.page()
+    assert text.split("\n")[2:6] == ["1. 🔴 NAS: RAID — выпал диск", "2. 🟠 NAS — 6 замечаний: A, B, C, D и ещё 2",
+                                     "3. 🟠 NAS: Ключ — 88 %", ""]
+    assert (await menu.build_main_menu())[0].startswith("🔴 Нужно от тебя: 3")
+    tag = kb.inline_keyboard[1][0].callback_data.split(":")[1]
+    call = await press("", tag)
+    assert call.message.texts[-1] == "🟠 <b>NAS</b>\n🟠 A — 88 %\n🟠 B — 88 %\n🟠 C — плохо\n🟠 D — 88 %\n🟠 E — 88 %\n🟠 Копия — старая"
+    call = await press("never", tag)
+    assert "2. 🟠 NAS: Ключ" in call.message.texts[-1] and "💤 Отложено: 1" in buttons(call.message.markups[-1])
+    assert set(await marks.marks()) == {f"report:nas:{x}" for x in (*"ABCDE", "Копия")}     # each line keeps its own answer
+    assert (await todo.aside_page())[0].count("молчу") == 1
+
+    await reporting("nas", line("A"), line("B", "critical"), line("F"))         # one is worse, one is new
+    assert sorted(x.title for x in await things()) == ["NAS: B", "NAS: F"]
+    await todo.cb_back(FakeCall("todo:back"))
+    call = await press("", tag)                 # an old button: the lines are others now
+    assert "Дело изменилось" in call.answers[-1] and "🔴 <b>NAS: B</b>" in call.message.texts[-1]     # the worst of them
+    await reporting("nas", line("F"))
+    call = await press("done", tag)
+    assert "<b>NAS: F</b>" in call.message.texts[-1]
+
+
+async def test_a_button_of_a_line_that_became_red_opens_it(bot, db):
+    await reporting("nas", line("A"), line("B"))
+    _, kb = await todo.page()
+    both = kb.inline_keyboard[0][0].callback_data.split(":")[1]
+    one = (await things())[1].tag
+    await reporting("nas", line("A", "ok"), line("B", "critical"))
+    for tag in (both, one):
+        call = await press("", tag)
+        assert call.message.texts[-1].startswith("🔴 <b>NAS: B</b>")
+
+
+async def test_a_card_that_has_no_room_has_not_shown_the_rest(bot, db):
+    await reporting("nas", *(line(f"{x}{'&' * 38}", text="&" * 120) for x in "ABCDEFGHIJKLMNOP"))
+    [x] = (await todo.folded(await overview.gather()))[0]
+    call = await press("", x.tag)
+    text = call.message.texts[-1]
+    left = await marks.new(marks.seen([x], 16))
+    assert len(text) < 3900 and 0 < len(left) < 16 and f"… и ещё {len(left)}" in text
+
+
+async def test_a_line_behind_and_n_more_is_news_until_it_is_named(bot, db):
+    await reporting("nas", *(line(x) for x in "ABCDE"))
+    await menu.send_main_menu(FakeCall("menu_main"))
+    assert await marks.new([("report:nas:D", "🟠"), ("report:nas:E", "🟠")]) == {"report:nas:E"}
+    await scheduler._morning_news()
+    assert "NAS: E" in bot.sent[-1]["text"]
+    await reporting("nas", *(line(x) for x in "ABCDEF"))
+    _, kb = await todo.page()
+    await press("", kb.inline_keyboard[0][0].callback_data.split(":")[1])
+    assert not await marks.new([("report:nas:F", "🟠")])           # the card has them all
+
+
+async def test_lines_put_off_to_different_days_are_apart(bot, db):
+    await reporting("nas", line("A"), line("B"), line("C"))
+    a, b, c = await things()
+    await press("never", a.tag)
+    await press("never", b.tag)
+    await press("d7", c.tag)
+    text, _ = await todo.aside_page()
+    assert "NAS — 2 замечания: A, B\n   ↳ молчу" in text and "NAS: C — 88 %\n   ↳ вернётся" in text
+
+
+async def test_a_screen_that_did_not_arrive_was_not_seen(bot, db, monkeypatch):
+    await reporting("nas", line("A"))
+
+    async def lost(*a, **kw):
+        raise RuntimeError("no network")
+    for module, open_it in ((todo, lambda: todo.cb_page(FakeCall("todo"))), (menu, lambda: menu.send_main_menu(FakeCall("menu_main")))):
+        with monkeypatch.context() as m:
+            m.setattr(module, "render", lost)
+            m.setattr(todo.open_page, "__defaults__", (0, "", lost))
+            with pytest.raises(RuntimeError):
+                await open_it()
+        assert await marks.new([("report:nas:A", "🟠")])
+    await menu.send_main_menu(FakeCall("menu_main"))
+    assert not await marks.new([("report:nas:A", "🟠")])
+
+
+async def test_the_morning_has_seen_only_what_fits(bot, db):
+    for i in range(6):
+        await reporting(f"nas{i}", *(line(f"{n}" * 40) for n in range(5)), title=f"{i}" * 40)
+    sent = len(bot.sent)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(scheduler, "MORNING_CHARS", 500)
+        await scheduler._morning_news()
+    [message] = bot.sent[sent:]
+    assert "🌅 Новое к утру: 6" in message["text"] and "2. " in message["text"] and "3. " not in message["text"]
+    assert "… и ещё 4" in message["text"] and "(6)" in buttons(message["reply_markup"])[0]
+    assert len(await marks.new(marks.seen(await things()))) == 22
+
+
 async def test_the_list_turns_its_pages(bot, db):
-    await reporting("nas", *(line(f"L{i}") for i in range(todo.PER_PAGE + 2)))
+    for i in range(todo.PER_PAGE + 2):
+        await reporting(f"nas{i}", line("L"))
     text, kb = await todo.page()
     assert f"{todo.PER_PAGE}. " in text and "▶" in buttons(kb) and "◀" not in buttons(kb)
     call = FakeCall("todo:p:1")
@@ -377,6 +474,15 @@ async def test_home_never_calls_a_stale_copy_fresh(bot, db):
         await press("never", x.tag)
     shown, aside = await todo.split(v)
     assert "свежие" not in copies(v, shown, aside)
+
+
+async def test_a_fresh_copy_is_not_its_namesakes_trouble(bot, db):
+    """Two lines of one name: only the one that is a copy speaks on «Копии»."""
+    items = [{"name": "Диск", "text": "88 %", "level": "warning"}, {"name": "Копия", "text": "9 дн", "level": "warning"},
+             {"name": "Копия", "text": "сегодня", "level": "ok"}]
+    await reporting("nas", *items)
+    found = [(c.icon, c.words) for c in (await overview.gather()).copies if c.name == "NAS: Копия"]
+    assert sorted(found) == sorted([("🟠", "9 дн"), ("✅", "сегодня")])
 
 
 async def test_how_i_work_says_what_really_rings(db):
@@ -879,6 +985,34 @@ async def test_what_github_wants_of_the_owner_is_a_thing_until_it_is_mended(bot,
     assert len(await things()) == 1                     # not asked is not mended
 
 
+async def test_deleted_by_the_owner_and_no_fix_yet(bot, db, monkeypatch):
+    monkeypatch.setattr(todo.github, "available", lambda: True)
+    await set_state("gh:repos:me", json.dumps(["me/a", "me/b", "me/bot"]))
+    report = {"owner": "me", "gone": ["me/a", "me/b"], "vulns": {}, "unpatched": {"me/bot": ["pillow"]}}
+    await set_state("gh:last_report", json.dumps(report))
+    [gone] = await things()
+    call = await press("", gone.tag)
+    assert "🗑 Удалил сам" in buttons(call.message.markups[-1])
+    text, kb = await todo.aside_page()
+    assert "уязвимые пакеты: bot (pillow)\n   ↳ исправления пока нет" in text and buttons(kb) == ["← Дела"]
+    call = FakeCall(f"todo:gone:{gone.tag}")
+    await todo.cb_deleted(call)
+    assert call.message.texts[-1].startswith("🗑 Запомнил") and await things() == []
+    assert json.loads(await get_state("gh:repos:me")) == ["me/bot"]
+    await set_state("gh:last_report", json.dumps({**report, "gone": [f"me/{x}" for x in "cdefgh"]}))
+    [six] = await things()
+    assert "ещё 2" in six.words and "c, d, e, f, g, h" in todo.card(six)[0]         # nothing is closed unnamed
+    await set_state("gh:last_report", json.dumps({**report, "gone": [f"me/{x}{'x' * 90}{x}" for x in range(60)]}))
+    [many] = await things()
+    assert "🗑 Удалил сам" not in buttons(todo.card(many)[1]) and len(todo.card(many)[0]) < 4000
+    await set_state("gh:last_report", json.dumps({**report, "gone": ["me/c"]}))
+    call = FakeCall(f"todo:gone:{gone.tag}")
+    await todo.cb_deleted(call)                     # an old button does not speak for another repository
+    assert "Дело изменилось" in call.answers[-1] and len(await things()) == 1
+    await set_state("gh:last_report", json.dumps({**report, "gone": [], "vulns": {"me/bot": 1}, "unpatched": {}}))
+    assert [x.key.split(":")[1] for x in await things()] == ["vulns"]       # the fix is out
+
+
 async def test_a_package_of_another_version_is_judged_again(bot, db, monkeypatch):
     monkeypatch.setattr(todo, "config", dataclasses.replace(todo.config, dependency_watch=True))
     await set_state("deps:last_check", json.dumps({"vulns": {"aiohttp": ["CVE-1"]}, "versions": {"aiohttp": "0.1"}}))
@@ -1004,4 +1138,6 @@ async def test_fewer_remarks_of_a_search_engine_keep_the_answer(bot, db, monkeyp
 
 def test_lines_of_one_name_are_told_apart():
     items = [{"name": "Диск"}, {"name": "RAID"}, {"name": "Диск"}]
-    assert todo.heartbeats.line_names(items) == ["Диск", "RAID", "Диск#2"]
+    assert todo.heartbeats.line_names(items) == ["Диск", "RAID", f"{'Диск':<40}#2"]
+    n = "Daily backup of the production database"
+    assert len(set(todo.heartbeats.line_names([{"name": x} for x in (n, n, f"{n} ", f"{n} ")]))) == 4

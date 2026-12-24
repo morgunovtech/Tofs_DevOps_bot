@@ -100,6 +100,11 @@ def home_head(v: View, things: list[todo_marks.Thing], aside: list[todo_marks.Th
 
 
 async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
+    return (await _main_menu())[:2]
+
+
+async def _main_menu() -> tuple[str, InlineKeyboardMarkup, list[todo_marks.Thing]]:
+    """(text, keyboard, the things it names)"""
     v = await gather()
     if not v.sites and not v.jobs:
         ends = [e for e in v.ends if not e.auto]
@@ -111,11 +116,10 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
                   "{minutes} мин и напишу, только если что-то сломается. Там же "
                   "можно добавить бота или задачу по расписанию: скажу, если замолчит.")
                 .format(minutes=settings.check_interval_minutes())
-                + (f"\n\n📅 {t('Сроки')} · {_section_words(v, 'ends')}" if ends else ""), kb)
+                + (f"\n\n📅 {t('Сроки')} · {_section_words(v, 'ends')}" if ends else ""), kb, [])
 
-    things, aside = await todo.split(v)
+    things, aside = await todo.folded(v)
     shown = things[:HOME_THINGS]
-    await todo_marks.remember(todo_marks.seen(shown))
     lines = [home_head(v, things, aside), ""]
     lines += [f"{i}. {todo_marks.line(x)}" for i, x in enumerate(shown, 1)]
     if len(things) > len(shown):
@@ -151,7 +155,7 @@ async def build_main_menu() -> tuple[str, InlineKeyboardMarkup]:
              [InlineKeyboardButton(text=t("🔔 Снова писать"), callback_data="mute:off") if mute_until
               else InlineKeyboardButton(text=t("🔕 Помолчать"), callback_data="menu_mute"),
               InlineKeyboardButton(text=t("⚙️ Настройки"), callback_data="menu_settings")]]
-    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows), shown
 
 
 @router.callback_query(F.data == notifier.HOME_NEW)
@@ -159,12 +163,15 @@ async def cb_home_below(call: CallbackQuery):
     """Under an alert: the main screen comes below, the alert stays."""
     await ack(call)
     if call.message:
-        await call.message.answer(**dict(zip(("text", "reply_markup"), await build_main_menu(), strict=True)))
+        text, kb, shown = await _main_menu()
+        await call.message.answer(text=text, reply_markup=kb)
+        await todo_marks.remember(todo_marks.seen(shown))
 
 
 async def send_main_menu(target: Message | CallbackQuery):
-    header, kb = await build_main_menu()
+    header, kb, shown = await _main_menu()
     await render(target, header, kb)
+    await todo_marks.remember(todo_marks.seen(shown))       # seen once Telegram has taken the screen
 
 
 @router.message(Command("menu"))

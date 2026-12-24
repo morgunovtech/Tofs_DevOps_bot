@@ -4,8 +4,10 @@ zone points nowhere: a takeover risk rings once and says when it is gone,
 a dead end and a leftover of a former mail service wait for Sunday.
 Cloudflare is a local server, DNS lookups and GitHub are stubs."""
 
+import contextlib
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
@@ -20,6 +22,7 @@ from reports import scheduler
 from services import cloudflare, github, integrations, published, sitestatus
 from utils import i18n
 
+_real_leads = published._leads
 ZONE = "b" * 32
 ACCOUNT = "acc2"
 
@@ -87,20 +90,106 @@ async def cf(monkeypatch):
         return ["192.0.2.50"]
 
     async def repos():
-        return [{"name": "me/good", "url": "https://github.com/me/good", "homepage": "https://good.ex.test/",
+        return state.get("repos", [{"name": "me/good", "url": "https://github.com/me/good", "homepage": "https://good.ex.test/",
                  "release": "v1.0.0", "released_at": "2026-11-01T00:00:00Z"},
                 # a page on someone else's site is not the owner's site (2026-11-24: Railway templates)
                 {"name": "me/bot", "url": "https://github.com/me/bot", "homepage": "https://railway.com/deploy/abc",
-                 "release": None, "released_at": None}]
+                 "release": None, "released_at": None}]), state.get("whole", True)
 
+    async def leads(session, url, covered, own):
+        return state.get("leads", {}).get(url, False)
+    monkeypatch.setattr(published, "_leads", leads)
     monkeypatch.setattr(published, "resolve", resolve)
-    monkeypatch.setattr(github, "published_repos", repos)
+    monkeypatch.setattr(github, "published_read", repos)
     monkeypatch.setattr(github, "available", lambda: True)
     async with TestServer(app) as server:
         monkeypatch.setattr(cloudflare, "API", str(server.make_url("/client/v4")))
         await integrations.set_value("cf_api_token", "t" * 40)
         await integrations.set_value("cf_zone_id", ZONE)
         yield state
+
+
+async def _free() -> list[str]:
+    return next((ids for kind, ids, _ in await published.waiting() if kind == "unwatched"), [])
+
+
+async def test_an_address_that_only_leads_to_a_watched_one_is_not_named(bot, db, cf):
+    await db.activate_or_create_site("https://shop.ex.test")
+    cf["leads"] = {"https://ex.test": True}
+    await published.run()
+    assert "ex.test" not in await _free() and "wk.ex.test" in await _free()
+    cf["leads"] = {"https://ex.test": None, "https://wk.ex.test": None}     # neither answers today
+    await published.run()
+    assert "ex.test" not in await _free() and "wk.ex.test" in await _free()
+    cf["leads"] = {u: True for u in ("https://fprint.ex.test/api", "https://fprint.ex.test/api/", "https://fprint.ex.test/api/*", "https://fprint.ex.test")}
+    await published.run()
+    assert any("/" in key for key in await _free())                         # a Worker route is not let go by a redirect
+    cf["leads"] = {}                                                        # a site of its own now
+    await published.run()
+    assert "ex.test" in await _free()
+
+
+class _Hops:
+    """A session that answers from a table: url → (status, Location) or an error."""
+    def __init__(self, table: dict):
+        self.table = table
+
+    @contextlib.asynccontextmanager
+    async def get(self, url, allow_redirects=True):
+        assert allow_redirects is False
+        answer = self.table[url]
+        if isinstance(answer, Exception):
+            raise answer
+        yield SimpleNamespace(status=answer[0], headers={"Location": answer[1]} if answer[1] else {})
+
+
+@pytest.mark.parametrize(("table", "verdict"), [
+    ({"https://old.test": (301, "https://shop.test/")}, True),
+    ({"https://old.test": (308, "/en/"), "https://old.test/en/": (301, "https://shop.test/x")}, True),
+    ({"https://old.test": (302, "/en/"), "https://old.test/en/": (301, "https://shop.test/x")}, True),
+    ({"https://old.test": (302, "https://shop.test/login")}, False),
+    ({"https://old.test": (308, "https://good.test/"), "https://good.test/": (200, None)}, True),
+    ({"https://old.test": (308, "https://good.test/"), "https://good.test/": (301, "https://old.test")}, False),
+    ({"https://old.test": (301, "https://good.test/"), "https://good.test/": (302, "https://login.test/")}, True),
+    ({"https://old.test": (301, "https://b.test/"), "https://b.test/": (301, "https://c.test/"),
+      "https://c.test/": (301, "https://good.test/"), "https://good.test/": (200, None)}, True),
+    ({"https://old.test": (200, None)}, False),
+    ({"https://old.test": (301, "https://stranger.test/"), "https://stranger.test/": (200, None)}, False),
+    ({"https://old.test": (301, "/a"), "https://old.test/a": (301, "/a")}, False),
+    ({"https://old.test": (301, "ftp://shop.test/")}, False),
+    ({"https://old.test": (503, None)}, None),
+    ({"https://old.test": TimeoutError()}, None)])
+async def test_where_an_address_leads(table, verdict):
+    assert await _real_leads(_Hops(table), "https://old.test", {"shop.test"}.__contains__, {"old.test", "good.test"}) is verdict
+
+
+async def test_a_redirect_is_remembered_while_a_source_is_silent(bot, db, cf):
+    cf["leads"] = {"https://good.ex.test": True}
+    await published.run()
+    assert "good.ex.test" not in await _free()
+    projects = cf["projects"]
+    cf.update(repos=[], whole=False, projects=[], leads={})      # nobody names it today
+    await published.run()
+    cf.update(projects=projects, whole=True, leads={"https://good.ex.test": None})     # named again, and silent
+    await published.run()
+    assert "good.ex.test" not in await _free()
+
+
+async def test_an_address_stays_named_while_one_of_its_sources_is_silent(bot, db, cf):
+    await published.run()
+    assert "good.ex.test" in await _free()                  # Pages and GitHub name it
+    projects = cf["projects"]
+    cf.update(repos=[], whole=False, projects=[])            # GitHub was read in part, Pages names it no more
+    await published.run()
+    assert "good.ex.test" in await _free()
+    cf.update(projects=projects)
+    await published.run()                                   # the GitHub source is still remembered here…
+    cf.update(projects=[])
+    await published.run()
+    assert "good.ex.test" in await _free()
+    cf["whole"] = True                                      # …until GitHub is read in full
+    await published.run()
+    assert "good.ex.test" not in await _free()
 
 
 async def test_what_is_published_but_not_watched(bot, db, cf):
@@ -192,11 +281,11 @@ async def test_a_record_anyone_can_take_over_rings_once_and_says_when_it_is_gone
 async def test_a_mail_key_and_a_fork_are_nobodys_mistake(bot, db, cf, monkeypatch):
     """A DKIM record has no address by design: «delete it» would break the owner's mail."""
     cf["records"].append(rec("CNAME", "protonmail._domainkey.ex.test", "nothing.example.org"))
-    real = published.github.published_repos
+    real = published.github.published_read
 
     async def repos():
-        return [*await real(), {"name": "me/fork", "url": "", "homepage": "https://someone.github.io/x/", "fork": True}]
-    monkeypatch.setattr(github, "published_repos", repos)
+        return [*(await real())[0], {"name": "me/fork", "url": "", "homepage": "https://someone.github.io/x/", "fork": True}], True
+    monkeypatch.setattr(github, "published_read", repos)
     await published.run()
     said = " ".join(listing for *_, listing in await published.waiting())
     assert "dead.ex.test" in said and "_domainkey.ex.test" not in said and "someone.github.io" not in said
