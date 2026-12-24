@@ -187,6 +187,15 @@ async def test_a_button_of_a_line_that_became_red_opens_it(bot, db):
         assert call.message.texts[-1].startswith("🔴 <b>NAS: B</b>")
 
 
+async def test_a_card_that_has_no_room_has_not_shown_the_rest(bot, db):
+    await reporting("nas", *(line(f"{x}{'&' * 38}", text="&" * 120) for x in "ABCDEFGHIJKLMNOP"))
+    [x] = (await todo.folded(await overview.gather()))[0]
+    call = await press("", x.tag)
+    text = call.message.texts[-1]
+    left = await marks.new(marks.seen([x], 16))
+    assert len(text) < 3900 and 0 < len(left) < 16 and f"… и ещё {len(left)}" in text
+
+
 async def test_a_line_behind_and_n_more_is_news_until_it_is_named(bot, db):
     await reporting("nas", *(line(x) for x in "ABCDE"))
     await menu.send_main_menu(FakeCall("menu_main"))
@@ -1130,3 +1139,5 @@ async def test_fewer_remarks_of_a_search_engine_keep_the_answer(bot, db, monkeyp
 def test_lines_of_one_name_are_told_apart():
     items = [{"name": "Диск"}, {"name": "RAID"}, {"name": "Диск"}]
     assert todo.heartbeats.line_names(items) == ["Диск", "RAID", f"{'Диск':<40}#2"]
+    n = "Daily backup of the production database"
+    assert len(set(todo.heartbeats.line_names([{"name": x} for x in (n, n, f"{n} ", f"{n} ")]))) == 4

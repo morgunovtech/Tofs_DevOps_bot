@@ -57,7 +57,7 @@ async def _github(state: dict):
             assert asked[1:] == ["is:pr", "author:me", "is:merged"]
             state.setdefault("asked", []).append(asked[0])
             merged, still_open = state["sent"][asked[0].removeprefix("repo:")]
-            return web.json_response({"data": {"merged": {"issueCount": merged}, "open": {"issueCount": still_open}}})
+            return web.json_response({"data": {"merged": {"nodes": [None, *merged]}, "open": {"issueCount": still_open}}})
         if "viewer { login }" in query:
             return web.json_response({"data": {"viewer": {"login": "me"}}})
         if "vulnerabilityAlerts" in query:
@@ -196,10 +196,16 @@ async def test_gone_midweek_is_still_named_on_sunday(bot, db, monkeypatch):
         assert await gone() == []
 
 
+# A pull request whose fork is gone: GitHub names the owner only.
+GONE_HEAD = {"headRepository": None, "headRepositoryOwner": {"login": "me"}}
+
+
 async def test_a_fork_whose_work_was_taken_is_not_missed(bot, db, monkeypatch):
     forks = [repo(name, fork=True, parent=f"up/{name}") for name in ("taken", "waits", "never")]
     state = {"repos": [repo("bot", ci="FAILURE"), *forks], "alerts": {},
-             "sent": {"up/taken": (1, 0), "up/waits": (1, 1), "up/never": (0, 0)}}
+             "sent": {"up/taken": ([GONE_HEAD], 0), "up/waits": ([GONE_HEAD], 1), "up/never": ([
+                 {"headRepository": {"nameWithOwner": "up/never"}, "headRepositoryOwner": {"login": "up"}},
+                 {"headRepository": None, "headRepositoryOwner": None}], 0)}}
     async with await _github(state) as server:
         monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
         await integrations.set_value("github_token", "github_pat_" + "f" * 40)
@@ -220,7 +226,7 @@ async def test_a_fork_whose_work_was_taken_is_not_missed(bot, db, monkeypatch):
         await github.run_watch()
         state["repos"][2] = repo("waits")
         await github.run_watch()
-        state.update(repos=[repo("bot", ci="FAILURE")], sent={"up/taken": (1, 0), "up/waits": (1, 0)})
+        state.update(repos=[repo("bot", ci="FAILURE")], sent={"up/taken": ([GONE_HEAD], 0), "up/waits": ([GONE_HEAD], 0)})
         await github.run_watch()
         assert (await github.last_report())["gone"] == ["me/taken", "me/waits"]
 

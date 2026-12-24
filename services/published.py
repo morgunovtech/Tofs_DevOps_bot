@@ -299,14 +299,16 @@ async def _leads(session: aiohttp.ClientSession, url: str, covered: Callable[[st
     another one of the owner's? None — it did not answer."""
     start = host_of(url)
     try:
-        for _ in range(HOPS):
+        for _ in range(HOPS + 1):        # the last look is at where the last hop ends
             async with session.get(url, allow_redirects=False) as resp:
                 location = resp.headers.get("Location")
                 if resp.status not in _REDIRECTS or not location:
                     return None if resp.status >= 500 or resp.status == 429 else host_of(url) != start and host_of(url) in own
             here, url = host_of(url), urljoin(url, location)
-            if not is_http_url(url) or host_of(url) != here and resp.status not in _MOVED:
+            if not is_http_url(url):
                 return False
+            if host_of(url) != here and resp.status not in _MOVED:      # it lives here, whoever it sends to
+                return here != start and here in own
             if host_of(url) != start and covered(host_of(url)):
                 return True
     except (aiohttp.ClientError, TimeoutError, ValueError) as e:
@@ -318,6 +320,7 @@ async def _leads(session: aiohttp.ClientSession, url: str, covered: Callable[[st
 async def _redirects(free: list[dict], own: Collection[str], before: list) -> list[str]:
     """The keys of the addresses that only lead to another one; an address
     that does not answer today is what it was at the last look."""
+    free = [u for u in free if "/" not in u["key"]]     # a Worker route wants a check of its API, wherever it leads
     if not free:
         return []
     covered = await _covered()

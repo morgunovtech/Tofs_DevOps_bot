@@ -102,7 +102,7 @@ def _joined(mine: list[Thing]) -> Thing:
     more = t(" и ещё {n}").format(n=len(names) - NAMED) if len(names) > NAMED else ""
     words = t("{n} {remarks}: {names}").format(n=len(mine), remarks=plural(len(mine), "замечание", "замечания", "замечаний"),
                                                names=", ".join(names[:NAMED]) + more)
-    return mine[0]._replace(key=f"lines:{job}:{'+'.join(sorted(x.key for x in mine))}", title=title, words=words,
+    return mine[0]._replace(key=f"lines:{job}:{json.dumps(sorted(x.key for x in mine))}", title=title, words=words,
                             report=(job, title, ""), parts=tuple(mine))
 
 
@@ -110,9 +110,9 @@ def line(x: Thing) -> str:
     return f"{x.icon} {esc(x.title)} — {esc(x.words)}"
 
 
-def seen(things: Iterable[Thing], *, card: bool = False) -> list[tuple[str, str]]:
-    """What a list names — «и ещё N» names nothing — or a card, which has it all."""
-    return [(x.key, x.icon) for thing in things for x in (thing.each if card else thing.each[:NAMED])]
+def seen(things: Iterable[Thing], named: int = NAMED) -> list[tuple[str, str]]:
+    """What a screen names of them: «и ещё N» names nothing."""
+    return [(x.key, x.icon) for thing in things for x in thing.each[:named]]
 
 
 _collect: Callable[[], Awaitable[tuple[list[Thing], list[Thing]]]] | None = None

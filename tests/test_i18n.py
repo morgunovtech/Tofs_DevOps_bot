@@ -7,6 +7,7 @@ its argument."""
 import ast
 import contextlib
 import glob
+import json
 import re
 import sqlite3
 from datetime import date, timedelta
@@ -19,8 +20,9 @@ from test_auto_actions import StaleCall
 from test_docs import _config_with
 
 import main
+import services.deadlines
 from db import database
-from db.database import heartbeat_ping, queue_notification, save_incident
+from db.database import heartbeat_ping, queue_notification, save_incident, set_state
 from handlers import (
     about,
     alerts,
@@ -242,6 +244,19 @@ async def test_sections_and_cards(bot, db, monkeypatch):
             await todo.cb_answer(call)
             screen_english(call.message.texts[-1], call.message.markups[-1])
     screen_english(*await todo.aside_page())
+    monkeypatch.setattr(todo.github, "available", lambda: True)
+    gh = {"owner": "me", "gone": ["me/a"], "vulns": {}, "unpatched": {"me/bot": ["pillow"]}}
+    await set_state("gh:last_report", json.dumps(gh))
+    [gone] = [x for x in await todo.collect(await overview.gather()) if x.key.startswith(todo.GONE)]
+    screen_english(*todo.card(gone))
+    screen_english(*await todo.aside_page())
+    screen_english("\n".join(todo.github.summary_lines(gh)))
+    call = FakeCall(f"todo:gone:{gone.tag}")
+    await todo.cb_deleted(call)
+    screen_english(call.message.texts[-1], call.message.markups[-1])
+    joined = todo.todo.fold([todo.Thing(f"report:x:{i}", "🟠", "bots", f"X: L{i}", "late", None, report=("x", "X", f"L{i}")) for i in range(6)])
+    screen_english(todo.todo.line(joined[0]), todo.card(joined[0])[1])
+    screen_english("\n".join(services.deadlines._todo(services.deadlines.Deadline(key="k", name="T", until=billing.today(), todo="renew", found="late"))))
     screen_english(*await menu.build_main_menu())
     screen_english(*await bill_screens.bells_screen())
 

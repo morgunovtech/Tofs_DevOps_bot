@@ -436,10 +436,21 @@ async def aside_page() -> tuple[str, InlineKeyboardMarkup]:
     return "\n".join(lines[:60]), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def _card_lines(x: Thing) -> list[str]:
+    """The lines of a joined thing that fit its card."""
+    lines = [f"{p.icon} {esc(p.report[2])} — {esc(p.words)}" for p in x.parts]
+    while len("\n".join(lines)) > CARD_CHARS:
+        lines.pop()
+    return lines
+
+
 def card(x: Thing) -> tuple[str, InlineKeyboardMarkup]:
+    parts = _card_lines(x)
+    if len(parts) < len(x.parts):
+        parts.append(t("… и ещё {n}").format(n=len(x.parts) - len(parts)))
     whole = x.full if len(x.full) <= CARD_CHARS else ""
     said = whole or x.words
-    lines = [f"{x.icon} <b>{esc(x.title)}</b>", *([f"{p.icon} {esc(p.report[2])} — {esc(p.words)}" for p in x.parts] or
+    lines = [f"{x.icon} <b>{esc(x.title)}</b>", *(parts or
                                                   [esc(said[:1].upper() + said[1:])])]
     if x.todo:
         lines += ["", t("Что сделать: {todo}.").format(todo=esc(x.todo.rstrip(".")))]
@@ -473,12 +484,12 @@ async def _all() -> list[Thing]:
 
 
 async def _find(tag: str) -> Thing | None:
-    return next((x for x in await _all() if x.tag == tag), None)
+    return next((x for x in await _all() if x.tag[6:] == tag[6:]), None)       # by what is wrong: it is enough
 
 
 async def _open_card(call: CallbackQuery, x: Thing):
     await render(call, *card(x))
-    await todo.remember(todo.seen([x], card=True))
+    await todo.remember(todo.seen([x], len(_card_lines(x)) or 1))
 
 
 async def _gone(call: CallbackQuery, tag: str):

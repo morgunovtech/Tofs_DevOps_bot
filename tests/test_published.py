@@ -121,6 +121,9 @@ async def test_an_address_that_only_leads_to_a_watched_one_is_not_named(bot, db,
     cf["leads"] = {"https://ex.test": None, "https://wk.ex.test": None}     # neither answers today
     await published.run()
     assert "ex.test" not in await _free() and "wk.ex.test" in await _free()
+    cf["leads"] = {u: True for u in ("https://fprint.ex.test/api", "https://fprint.ex.test/api/", "https://fprint.ex.test/api/*", "https://fprint.ex.test")}
+    await published.run()
+    assert any("/" in key for key in await _free())                         # a Worker route is not let go by a redirect
     cf["leads"] = {}                                                        # a site of its own now
     await published.run()
     assert "ex.test" in await _free()
@@ -147,6 +150,9 @@ class _Hops:
     ({"https://old.test": (302, "https://shop.test/login")}, False),
     ({"https://old.test": (308, "https://good.test/"), "https://good.test/": (200, None)}, True),
     ({"https://old.test": (308, "https://good.test/"), "https://good.test/": (301, "https://old.test")}, False),
+    ({"https://old.test": (301, "https://good.test/"), "https://good.test/": (302, "https://login.test/")}, True),
+    ({"https://old.test": (301, "https://b.test/"), "https://b.test/": (301, "https://c.test/"),
+      "https://c.test/": (301, "https://good.test/"), "https://good.test/": (200, None)}, True),
     ({"https://old.test": (200, None)}, False),
     ({"https://old.test": (301, "https://stranger.test/"), "https://stranger.test/": (200, None)}, False),
     ({"https://old.test": (301, "/a"), "https://old.test/a": (301, "/a")}, False),

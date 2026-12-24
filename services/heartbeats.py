@@ -322,8 +322,9 @@ def line_names(items: list[dict]) -> list[str]:
     is past the longest name a report may have: no line can be called that."""
     seen, out = Counter(), []
     for i in items:
-        seen[i["name"]] += 1
-        out.append(i["name"] if seen[i["name"]] == 1 else f"{i['name']:<40}#{seen[i['name']]}")
+        name = i["name"].rstrip()       # cut at 40, it may end with a space
+        seen[name] += 1
+        out.append(name if seen[name] == 1 else f"{name:<40}#{seen[name]}")
     return out
 
 

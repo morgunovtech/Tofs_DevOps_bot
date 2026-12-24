@@ -66,7 +66,8 @@ refs(refPrefix: "refs/heads/", first: 100) { totalCount nodes { name } }
 _ALERT_FIELDS = ("nameWithOwner vulnerabilityAlerts(states: OPEN, first: 100) { totalCount "
                  "nodes { securityVulnerability { firstPatchedVersion { identifier } package { name } } } }")
 # What the owner has sent from a fork to its parent: merged, and not decided yet.
-_SENT = ("query($merged: String!, $open: String!) { merged: search(type: ISSUE, query: $merged, first: 1) { issueCount } "
+_SENT = ("query($merged: String!, $open: String!) { merged: search(type: ISSUE, query: $merged, first: 50) { "
+         "nodes { ... on PullRequest { headRepository { nameWithOwner } headRepositoryOwner { login } } } } "
          "open: search(type: ISSUE, query: $open, first: 1) { issueCount } }")
 TOKEN_END = "github-authentication-token-expiration"
 _VIEWER = "query { viewer { login } }"
@@ -407,14 +408,23 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
 _turn = asyncio.Lock()      # the last report is read, asked about and written back: one at a time
 
 
-async def _taken(session: aiohttp.ClientSession, login: str, parent: str) -> bool:
-    """The parent has merged what the owner sent and nothing of theirs is
-    still open there: the fork has done its work. No answer — no."""
+def _from(pr: dict, fork: str) -> bool:
+    """Did it come from this fork? A repository that is gone has no name on
+    GitHub any more, only its owner — and one owner has one fork of a parent."""
+    head = pr.get("headRepository")
+    if head:
+        return head.get("nameWithOwner") == fork
+    return ((pr.get("headRepositoryOwner") or {}).get("login") or "").lower() == fork.split("/")[0].lower()
+
+
+async def _taken(session: aiohttp.ClientSession, login: str, fork: str, parent: str) -> bool:
+    """The parent has merged what the owner sent from the fork and nothing of
+    theirs is still open there: the fork has done its work. No answer — no."""
     theirs = f"repo:{parent} is:pr author:{login}"
     try:
         data = await _graphql(session, _SENT, {"merged": f"{theirs} is:merged", "open": f"{theirs} is:open"})
-        return data["merged"]["issueCount"] > 0 and data["open"]["issueCount"] == 0
-    except (GitHubError, KeyError, TypeError) as e:
+        return any(_from(pr, fork) for pr in data["merged"]["nodes"] if pr) and data["open"]["issueCount"] == 0
+    except (GitHubError, KeyError, TypeError, AttributeError) as e:
         logger.info("Not known whether %s took the pull request: %s", parent, err_text(e))
         return False
 
@@ -425,7 +435,7 @@ async def _less_taken(report: dict) -> dict:
     forks = [name for name in report["gone"] if name in parents][:MAX_ASKED]
     if forks:
         async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
-            taken = [name for name in forks if await _taken(session, login, parents[name])]
+            taken = [name for name in forks if await _taken(session, login, name, parents[name])]
         await _drop(report, taken)
     return report
 
