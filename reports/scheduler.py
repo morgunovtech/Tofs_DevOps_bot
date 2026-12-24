@@ -1883,7 +1883,7 @@ async def _bing_change(site: dict, state: dict):
     if isinstance(feeds, list):
         if new := [f for f in feeds if f not in (prev.get("bad_feeds") or [])]:       # one more is news too
             says.append(("feeds", t("🟠 Bing не может прочитать sitemap {host}: {feeds}").format(
-                host=esc(host), feeds=esc(", ".join(new[:3]))) + "\n"
+                host=esc(host), feeds=esc(", ".join(new[:3]) + (t(" и ещё {n}").format(n=len(new) - 3) if len(new) > 3 else ""))) + "\n"
                 + t("Что делать: открой sitemap по ссылке — он должен открываться и быть XML; потом Bing Webmaster → "
                     "Sitemaps → Resubmit.")))
         elif not feeds and prev.get("bad_feeds"):
@@ -3012,14 +3012,14 @@ async def _morning_news(after_digest: bool = False):
     lines = [f"{i}. {todo.line(x)}" for i, x in enumerate(news[:MORNING_THINGS], 1)]
     while len(lines) > 1 and len("\n".join(lines)) > MORNING_CHARS:
         lines.pop()
-    said, rest = news[:len(lines)], news[len(lines):]       # the rest is news still, until seen
+    said, rest = news[:len(lines)], len(news) - len(lines)       # the rest is news still, until seen
     lines = [t("🌅 Новое к утру: {n}").format(n=len(news)), "", *lines]
     if rest:
-        lines.append(t("… и ещё {n}").format(n=len(rest)))
+        lines.append(t("… и ещё {n}").format(n=rest))
     kb = InlineKeyboardMarkup(inline_keyboard=[[_todo_button(things[0].icon, len(todo.fold(things)))]])
     if await notifier.send("\n".join(lines), Priority.DIGEST, reply_markup=kb):
-        await todo.remember(todo.seen(said))
-        unsaid = [key for key, _ in todo.seen(rest)]
+        await todo.remember(named := todo.seen(said))
+        unsaid = {x.key for thing in news for x in thing.each} - {key for key, _ in named}
         await todo.show(b for b in back if not any(todo.concerns(b, key) for key in unsaid))
 
 

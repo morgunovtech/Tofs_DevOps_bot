@@ -142,9 +142,11 @@ class _Hops:
 
 @pytest.mark.parametrize(("table", "verdict"), [
     ({"https://old.test": (301, "https://shop.test/")}, True),
-    ({"https://old.test": (308, "/en/"), "https://old.test/en/": (302, "https://shop.test/x")}, True),
+    ({"https://old.test": (308, "/en/"), "https://old.test/en/": (301, "https://shop.test/x")}, True),
+    ({"https://old.test": (302, "/en/"), "https://old.test/en/": (301, "https://shop.test/x")}, True),
+    ({"https://old.test": (302, "https://shop.test/login")}, False),
     ({"https://old.test": (308, "https://good.test/"), "https://good.test/": (200, None)}, True),
-    ({"https://old.test": (308, "https://good.test/"), "https://good.test/": (302, "https://old.test")}, False),
+    ({"https://old.test": (308, "https://good.test/"), "https://good.test/": (301, "https://old.test")}, False),
     ({"https://old.test": (200, None)}, False),
     ({"https://old.test": (301, "https://stranger.test/"), "https://stranger.test/": (200, None)}, False),
     ({"https://old.test": (301, "/a"), "https://old.test/a": (301, "/a")}, False),
@@ -153,6 +155,18 @@ class _Hops:
     ({"https://old.test": TimeoutError()}, None)])
 async def test_where_an_address_leads(table, verdict):
     assert await _real_leads(_Hops(table), "https://old.test", {"shop.test"}.__contains__, {"old.test", "good.test"}) is verdict
+
+
+async def test_a_redirect_is_remembered_while_a_source_is_silent(bot, db, cf):
+    cf["leads"] = {"https://good.ex.test": True}
+    await published.run()
+    assert "good.ex.test" not in await _free()
+    projects = cf["projects"]
+    cf.update(repos=[], whole=False, projects=[], leads={})      # nobody names it today
+    await published.run()
+    cf.update(projects=projects, whole=True, leads={"https://good.ex.test": None})     # named again, and silent
+    await published.run()
+    assert "good.ex.test" not in await _free()
 
 
 async def test_an_address_stays_named_while_one_of_its_sources_is_silent(bot, db, cf):

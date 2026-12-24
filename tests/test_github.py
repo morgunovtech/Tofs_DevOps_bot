@@ -214,6 +214,15 @@ async def test_a_fork_whose_work_was_taken_is_not_missed(bot, db, monkeypatch):
             await look()
             assert (await github.last_report())["gone"] == []
         assert state["asked"].count("repo:up/taken") == 1
+        # A repository of the owner's own under the name of a fork that is gone.
+        await github.run_watch()
+        state["repos"] = [repo("bot", ci="FAILURE"), repo("taken"), repo("waits", fork=True, parent="up/waits")]
+        await github.run_watch()
+        state["repos"][2] = repo("waits")
+        await github.run_watch()
+        state.update(repos=[repo("bot", ci="FAILURE")], sent={"up/taken": (1, 0), "up/waits": (1, 0)})
+        await github.run_watch()
+        assert (await github.last_report())["gone"] == ["me/taken", "me/waits"]
 
 
 async def test_a_hole_without_a_patch_waits_for_one(bot, db, monkeypatch):

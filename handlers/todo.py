@@ -55,6 +55,7 @@ router = Router(name="todo")
 PAGE = "todo"
 GONE = "gh:gone:"
 PER_PAGE = 8
+CARD_CHARS = 3000        # of the names on one card
 SNOOZES = {1: "🕘 Завтра утром", 7: "🗓 Через неделю", 30: "📆 Через месяц"}
 
 
@@ -125,10 +126,10 @@ async def _job_things(v: View) -> list[Thing]:
             if icon not in PROBLEM_ICONS:
                 continue
             where = "copies" if section != "bots" and is_backup(item) else section
-            alone = icon == "🔴" or item.get("until")       # its own alarm, its own date and steps
+            alone = icon == "🔴" or bool(item.get("until"))       # its own alarm, its own date and steps
             out.append(Thing(f"report:{j.name}:{line}", icon, where, f"{title}: {name}", text, card_of(j.name),
                              item.get("todo") or "", said=item is first and name == rung,
-                             report=None if alone else (j.name, title, name)))
+                             report=(j.name, title, name), alone=alone))
     return out
 
 
@@ -206,12 +207,14 @@ async def _github_things() -> list[Thing]:
     out, report = [], await github.last_report() or {}
     for kind, found in github.waiting(report) if github.available() else []:
         words, do = GITHUB_SAYS[kind]
-        names = ", ".join(name for _, name, _ in found[:4]) + (t(" и ещё {n}").format(n=len(found) - 4) if len(found) > 4 else "")
+        every = ", ".join(name for _, name, _ in found)
+        names = ", ".join(name for _, name, _ in found[:4]) + t(" и ещё {n}").format(n=len(found) - 4) if len(found) > 4 else every
         ids = [_short(x) for x, *_ in found]
         if kind == "vulns":     # one more hole in the same repository is not behind the answer to the first
             ids = [f"{_short(x)}-{n + 1}" for x, *_ in found for n in range(min(report["vulns"][x], 100))]
         out.append(Thing(f"gh:{kind}:{'+'.join(sorted(ids))}", "🟠", "bots", "GitHub",
                          t(words).format(names=names), None, t(do) if do else "", found[0][2] or None,
+                         full=t(words).format(names=every),
                          waits=t("исправления пока нет — появится, верну в дела") if kind == "unpatched" else ""))
     return out
 
@@ -434,8 +437,10 @@ async def aside_page() -> tuple[str, InlineKeyboardMarkup]:
 
 
 def card(x: Thing) -> tuple[str, InlineKeyboardMarkup]:
+    whole = x.full if len(x.full) <= CARD_CHARS else ""
+    said = whole or x.words
     lines = [f"{x.icon} <b>{esc(x.title)}</b>", *([f"{p.icon} {esc(p.report[2])} — {esc(p.words)}" for p in x.parts] or
-                                                  [esc(x.words[:1].upper() + x.words[1:])])]
+                                                  [esc(said[:1].upper() + said[1:])])]
     if x.todo:
         lines += ["", t("Что сделать: {todo}.").format(todo=esc(x.todo.rstrip(".")))]
     rows = []
@@ -445,7 +450,7 @@ def card(x: Thing) -> tuple[str, InlineKeyboardMarkup]:
         rows.append([InlineKeyboardButton(text=t("🔍 Подробно"), callback_data=x.callback)])
     if x.ports:
         rows.append([outside.allow_button(x.ports[0], list(x.ports[1]))])
-    if x.key.startswith(GONE):
+    if x.key.startswith(GONE) and whole:       # only for what the card has named
         rows.append([InlineKeyboardButton(text=t("🗑 Удалил сам"), callback_data=f"todo:gone:{x.tag}")])
     rows.append([InlineKeyboardButton(text=t("✅ Сделал"), callback_data=f"todo:done:{x.tag}"),
                  InlineKeyboardButton(text=t("🕘 Напомнить позже"), callback_data=f"todo:later:{x.tag}")])
@@ -471,6 +476,11 @@ async def _find(tag: str) -> Thing | None:
     return next((x for x in await _all() if x.tag == tag), None)
 
 
+async def _open_card(call: CallbackQuery, x: Thing):
+    await render(call, *card(x))
+    await todo.remember(todo.seen([x], card=True))
+
+
 async def _gone(call: CallbackQuery, tag: str):
     """No such thing: over, or it has changed since the list was drawn."""
     now = next((x for x in await _all() if x.tag[:6] == tag[:6]), None)
@@ -479,7 +489,7 @@ async def _gone(call: CallbackQuery, tag: str):
         await open_page(call)
         return
     await ack(call, t("Дело изменилось — вот что сейчас"), show_alert=True)
-    await render(call, *card(now))
+    await _open_card(call, now)
 
 
 def _morning(days: int) -> datetime:
@@ -598,7 +608,7 @@ async def cb_card(call: CallbackQuery):
         await _gone(call, call.data.split(":")[1])
         return
     await ack(call)
-    await render(call, *card(x))
+    await _open_card(call, x)
 
 
 @router.callback_query(F.data.startswith("out:ok:"))

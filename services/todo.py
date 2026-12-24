@@ -64,7 +64,9 @@ class Thing(NamedTuple):
     event: str | None = None        # something that happened (events): «Сделал» closes it
     ports: tuple[str, tuple[int, ...]] | None = None     # a machine's open ports: «Так и должно быть»
     waits: str = ""                 # nothing for the owner to do yet, and why: kept with what is put aside
-    report: tuple[str, str, str] | None = None      # a line that fold() may join: (job, its title, the line's name)
+    report: tuple[str, str, str] | None = None      # a line of a report: (job, its title, the line's name)
+    alone: bool = False             # fold() leaves it as it is
+    full: str = ""                  # the words of the card, when the list cuts them short
     parts: tuple["Thing", ...] = ()     # several lines of one report, drawn as one thing: each keeps its key
 
     @property
@@ -90,7 +92,7 @@ def fold(things: Iterable[Thing], apart: Callable[[Thing], Hashable] = lambda _:
     differ in it are not joined."""
     groups: dict[Hashable, list[Thing]] = {}
     for i, x in enumerate(things):
-        groups.setdefault((x.report[0], x.section, apart(x)) if x.report else i, []).append(x)
+        groups.setdefault((x.report[0], x.section, apart(x)) if x.report and not x.alone else i, []).append(x)
     return [_joined(mine) if len(mine) > 1 else mine[0] for mine in groups.values()]
 
 
@@ -108,8 +110,9 @@ def line(x: Thing) -> str:
     return f"{x.icon} {esc(x.title)} — {esc(x.words)}"
 
 
-def seen(things: Iterable[Thing]) -> list[tuple[str, str]]:
-    return [(x.key, x.icon) for thing in things for x in thing.each]
+def seen(things: Iterable[Thing], *, card: bool = False) -> list[tuple[str, str]]:
+    """What a list names — «и ещё N» names nothing — or a card, which has it all."""
+    return [(x.key, x.icon) for thing in things for x in (thing.each if card else thing.each[:NAMED])]
 
 
 _collect: Callable[[], Awaitable[tuple[list[Thing], list[Thing]]]] | None = None

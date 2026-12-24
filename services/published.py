@@ -64,6 +64,7 @@ IGNORED = "published:ignored"    # addresses the owner said «Не надо» to
 DANGLING = "published:dangling"  # {record name: target} already said 🔴
 HOPS = 3                         # redirects followed from an address nobody watches
 _REDIRECTS = (301, 302, 303, 307, 308)
+_MOVED = (301, 308)              # «moved for good»; the others send to a sign-in page or a page of the day
 _LOOK = aiohttp.ClientTimeout(total=10)
 BUTTONS = 5                      # «➕ Следить» rows under the Sunday message
 # DKIM selectors too common to say whose they are.
@@ -294,7 +295,7 @@ async def unwatched(read: Read) -> list[dict]:
 
 
 async def _leads(session: aiohttp.ClientSession, url: str, covered: Callable[[str], bool], own: Collection[str]) -> bool | None:
-    """Does the address only redirect to one that is watched, or end at
+    """Has the address moved for good to one that is watched, or end at
     another one of the owner's? None — it did not answer."""
     start = host_of(url)
     try:
@@ -303,8 +304,8 @@ async def _leads(session: aiohttp.ClientSession, url: str, covered: Callable[[st
                 location = resp.headers.get("Location")
                 if resp.status not in _REDIRECTS or not location:
                     return None if resp.status >= 500 or resp.status == 429 else host_of(url) != start and host_of(url) in own
-            url = urljoin(url, location)
-            if not is_http_url(url):
+            here, url = host_of(url), urljoin(url, location)
+            if not is_http_url(url) or host_of(url) != here and resp.status not in _MOVED:
                 return False
             if host_of(url) != start and covered(host_of(url)):
                 return True
@@ -412,7 +413,11 @@ async def run():
                 await _say_dangling(read)
         last, dns = await _load(LAST, {}), "DNS" in read.failed
         free = await unwatched(read)
-        away = await _redirects(free, read.candidates.keys() - read.dangling, last.get("redirects") or [])
+        before = last.get("redirects") or []
+        silent = {x.get("key") for x in last.get("unwatched") or [] if read.failed & set(x.get("sources") or [])}
+        away = await _redirects(free, (read.candidates.keys() | silent) - read.dangling.keys(), before)
+        if read.failed:     # one that nobody named today is what it was
+            away += [key for key in before if key not in read.candidates and key not in read.dangling]
         free = _with_sources([u for u in free if u["key"] not in away], last.get("unwatched"), read.failed)
         await set_state(LAST, json.dumps({
             "checked_at": datetime.now(UTC).isoformat(timespec="minutes"), "redirects": away,

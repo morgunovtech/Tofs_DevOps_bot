@@ -303,7 +303,10 @@ async def check(weekly: bool = True) -> dict:
     mine = {name: found for name, found in (alerts or {}).items() if name not in readonly}
     previous = await _known(login)
     was = await _parents(login)
-    if (parents := {**was, **{r["name"]: r["parent"] for r in repos if r["fork"] and r["parent"]}}) != was:
+    now = {r["name"]: r["parent"] or was.get(r["name"]) for r in repos if r["fork"]}
+    parents = {name: parent for name, parent in was.items() if name not in {r["name"] for r in repos}}     # a name may be another repository now
+    parents.update((name, parent) for name, parent in now.items() if parent)
+    if parents != was:
         await set_state(f"gh:parents:{login.lower()}", json.dumps(parents))
     deps = await updates.last_check() or {}
     skip = frozenset(p.get("url") or "" for p in deps.get("waiting_prs") or [])
@@ -432,9 +435,13 @@ async def _drop(report: dict, names: list[str]):
     if not names:
         return
     report["gone"] = [x for x in report.get("gone") or [] if x not in names]
-    known = await _known(report.get("owner") or "")
+    login = report.get("owner") or ""
+    parents = await _parents(login)
+    if any(x in parents for x in names):
+        await set_state(f"gh:parents:{login.lower()}", json.dumps({x: p for x, p in parents.items() if x not in names}))
+    known = await _known(login)
     if known:
-        await set_state(_known_key(report["owner"]), json.dumps([x for x in known if x not in names]))
+        await set_state(_known_key(login), json.dumps([x for x in known if x not in names]))
 
 
 async def forget(names: list[str]):

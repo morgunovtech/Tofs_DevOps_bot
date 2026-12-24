@@ -170,10 +170,33 @@ async def test_the_lines_of_one_report_are_one_thing(bot, db):
     assert sorted(x.title for x in await things()) == ["NAS: B", "NAS: F"]
     await todo.cb_back(FakeCall("todo:back"))
     call = await press("", tag)                 # an old button: the lines are others now
-    assert "Дело изменилось" in call.answers[-1] and "<b>NAS</b>\n🟠 A — 88 %\n🟠 F" in call.message.texts[-1]
+    assert "Дело изменилось" in call.answers[-1] and "🔴 <b>NAS: B</b>" in call.message.texts[-1]     # the worst of them
     await reporting("nas", line("F"))
     call = await press("done", tag)
     assert "<b>NAS: F</b>" in call.message.texts[-1]
+
+
+async def test_a_button_of_a_line_that_became_red_opens_it(bot, db):
+    await reporting("nas", line("A"), line("B"))
+    _, kb = await todo.page()
+    both = kb.inline_keyboard[0][0].callback_data.split(":")[1]
+    one = (await things())[1].tag
+    await reporting("nas", line("A", "ok"), line("B", "critical"))
+    for tag in (both, one):
+        call = await press("", tag)
+        assert call.message.texts[-1].startswith("🔴 <b>NAS: B</b>")
+
+
+async def test_a_line_behind_and_n_more_is_news_until_it_is_named(bot, db):
+    await reporting("nas", *(line(x) for x in "ABCDE"))
+    await menu.send_main_menu(FakeCall("menu_main"))
+    assert await marks.new([("report:nas:D", "🟠"), ("report:nas:E", "🟠")]) == {"report:nas:E"}
+    await scheduler._morning_news()
+    assert "NAS: E" in bot.sent[-1]["text"]
+    await reporting("nas", *(line(x) for x in "ABCDEF"))
+    _, kb = await todo.page()
+    await press("", kb.inline_keyboard[0][0].callback_data.split(":")[1])
+    assert not await marks.new([("report:nas:F", "🟠")])           # the card has them all
 
 
 async def test_lines_put_off_to_different_days_are_apart(bot, db):
@@ -212,7 +235,7 @@ async def test_the_morning_has_seen_only_what_fits(bot, db):
     [message] = bot.sent[sent:]
     assert "🌅 Новое к утру: 6" in message["text"] and "2. " in message["text"] and "3. " not in message["text"]
     assert "… и ещё 4" in message["text"] and "(6)" in buttons(message["reply_markup"])[0]
-    assert len(await marks.new(marks.seen(await things()))) == 20
+    assert len(await marks.new(marks.seen(await things()))) == 22
 
 
 async def test_the_list_turns_its_pages(bot, db):
@@ -967,6 +990,12 @@ async def test_deleted_by_the_owner_and_no_fix_yet(bot, db, monkeypatch):
     await todo.cb_deleted(call)
     assert call.message.texts[-1].startswith("🗑 Запомнил") and await things() == []
     assert json.loads(await get_state("gh:repos:me")) == ["me/bot"]
+    await set_state("gh:last_report", json.dumps({**report, "gone": [f"me/{x}" for x in "cdefgh"]}))
+    [six] = await things()
+    assert "ещё 2" in six.words and "c, d, e, f, g, h" in todo.card(six)[0]         # nothing is closed unnamed
+    await set_state("gh:last_report", json.dumps({**report, "gone": [f"me/{x}{'x' * 90}{x}" for x in range(60)]}))
+    [many] = await things()
+    assert "🗑 Удалил сам" not in buttons(todo.card(many)[1]) and len(todo.card(many)[0]) < 4000
     await set_state("gh:last_report", json.dumps({**report, "gone": ["me/c"]}))
     call = FakeCall(f"todo:gone:{gone.tag}")
     await todo.cb_deleted(call)                     # an old button does not speak for another repository
