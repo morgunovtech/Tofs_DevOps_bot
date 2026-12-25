@@ -523,6 +523,19 @@ def _links_lines(links: dict | None) -> list[str]:
     if not links:
         return []
     total = links.get("total")
+
+    def listed(found: list | None) -> list[str]:
+        return [f"    • {esc(i['url'])} — {esc(humanize.link_reason(i.get('code'), i.get('error'), i['url']))}"
+                for i in (found or [])[:5]]
+
+    waiting = listed(links.get("waiting"))
+    if waiting:
+        waiting.insert(0, t("⚠️ Ссылки: не знаю, починены ли те, что не открывались, — перепроверю при следующем обходе"))
+        more = (links.get("waiting_total") or 0) - 5
+        if more > 0:
+            waiting.append(t("    … и ещё {n}").format(n=more))
+    if links.get("status") == "ok" and waiting:
+        return waiting
     if links.get("status") == "ok":
         return [t("✅ Ссылки: {words} открываются").format(words=t("{total} из {total}").format(total=total) if total else t("все"))]
     if links.get("status") != "warning":
@@ -530,10 +543,9 @@ def _links_lines(links: dict | None) -> list[str]:
     n = links.get("broken", links.get("internal")) or 0
     of = t(" из {total}").format(total=total) if total else ""
     lines = [t("🟠 Ссылки: {n}{of} {words}").format(n=n, of=of, words=plural(n, 'не открывается', 'не открываются', 'не открываются'))]
-    lines += [f"    • {esc(i['url'])} — {esc(humanize.link_reason(i.get('code'), i.get('error'), i['url']))}"
-              for i in (links.get("items") or [])[:5]]
+    lines += listed(links.get("items"))
     lines.append(t("    Что сделать: поставь новый адрес, убери ссылку или дай копию из web.archive.org."))
-    return lines
+    return lines + waiting
 
 
 def _seo_lines(st: dict, cf_pending: bool = False, on: tuple = ()) -> list[str]:

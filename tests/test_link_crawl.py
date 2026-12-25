@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from handlers import links
+from handlers.sites import _links_lines
 from monitors import dns_checker, ssl_checker
 from monitors.availability import check_availability
 from monitors.base import LinkCheck, LinksResult
@@ -159,8 +160,90 @@ async def test_a_broken_link_that_did_not_answer_once_is_not_mended(db):
             r = await check_links(str(site.make_url("/")))
             seen.append((await sitestatus.known_marks(r.site_id, "links"))["marks"])
             assert r.recovered == (codes[0] == 200)
+            # The card names the link while the to-do about it is open.
+            card = "\n".join(_links_lines((await sitestatus.get(r.site_id))["links"]))
+            assert ("/p — " in card) == (codes[0] != 200) and ("✅" in card) == (codes[0] == 200)
+            assert ("перепроверю" in card) == (codes[0] == 503)
             codes.pop(0)
     assert seen[0] and seen[0] == seen[1] and not seen[2]
+
+
+async def test_the_card_names_the_dead_and_the_unsure_links(db):
+    second = {"code": 404}
+
+    async def flaky(_):
+        return web.Response(status=second["code"])
+
+    async def gone(_):
+        raise web.HTTPNotFound()
+
+    routes = {"/": _page('<a href="/a">1</a><a href="/b">2</a>'), "/a": gone, "/b": flaky}
+    async with TestServer(_app(routes), host="localhost") as site:
+        await check_links(str(site.make_url("/")))
+        second["code"] = 503
+        r = await check_links(str(site.make_url("/")))
+    card = "\n".join(_links_lines((await sitestatus.get(r.site_id))["links"]))
+    dead, unsure = card.split("⚠️")
+    assert "🟠 Ссылки: 1 из 2" in dead and "/a — " in dead and "/b" not in dead
+    assert "/b — " in unsure and "/a — " not in unsure
+
+
+async def test_a_dead_link_a_tap_found_is_rechecked_in_every_crawl(db):
+    """700 links; a tap finds /p/010 dead. The scheduled crawl gets 503 from
+    it, the next one's window is past it — it is asked again all the same."""
+    code = {"now": 404}
+
+    async def page(request):
+        return web.Response(status=code["now"] if request.match_info["n"] == "010" else 200)
+
+    async def card():
+        return "\n".join(_links_lines((await sitestatus.get(r.site_id))["links"]))
+
+    html = "".join(f'<a href="/p/{i:03d}">{i}</a>' for i in range(700))
+    async with TestServer(_app({"/": _page(html), "/p/{n}": page}), host="localhost") as site:
+        url = str(site.make_url("/"))
+        r = await check_links(url, manage=False)
+        code["now"] = 503
+        for _ in range(2):
+            r = await check_links(url)
+            assert "/p/010 — " in await card() and "✅" not in await card()
+        assert r.checked == 301                                          # on top of the window
+        code["now"] = 200
+        await check_links(url)
+        assert "✅" in await card()
+
+
+async def test_a_tap_between_two_crawls_does_not_hide_an_unsure_link(db):
+    """404 in a crawl, 200 for a tap, 503 in the next crawl: the problem is
+    still open, so the card does not say that every link opens."""
+    code = {"now": 404}
+
+    async def page(_):
+        return web.Response(status=code["now"])
+
+    html = "".join(f'<a href="/p/{i}">{i}</a>' for i in range(2))
+    async with TestServer(_app({"/": _page(html), "/p/0": page, "/p/1": _page("ok")}), host="localhost") as site:
+        url = str(site.make_url("/"))
+        for now, manage in ((404, True), (200, False), (503, True)):
+            code["now"] = now
+            r = await check_links(url, manage=manage)
+    card = "\n".join(_links_lines((await sitestatus.get(r.site_id))["links"]))
+    assert "/p/0 — " in card and "✅" not in card
+
+
+async def test_the_card_counts_the_unsure_links_it_does_not_list(db):
+    code = {"now": 404}
+
+    async def page(_):
+        return web.Response(status=code["now"])
+
+    html = "".join(f'<a href="/p/{i}">{i}</a>' for i in range(8))
+    async with TestServer(_app({"/": _page(html), "/p/{n}": page}), host="localhost") as site:
+        await check_links(str(site.make_url("/")))
+        code["now"] = 503
+        r = await check_links(str(site.make_url("/")))
+    lines = _links_lines((await sitestatus.get(r.site_id))["links"])
+    assert sum(" — " in line and "•" in line for line in lines) == 5 and "и ещё 3" in lines[-1]
 
 
 async def test_the_problem_closes_after_a_clean_round(db):
