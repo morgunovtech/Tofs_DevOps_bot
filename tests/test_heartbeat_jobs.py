@@ -364,17 +364,17 @@ async def test_back_in_touch_says_all_is_well_only_when_the_whole_report_does(bo
     await _marked(db, "zima", timedelta(hours=3))
     url = f"/api/heartbeat/{secrets.heartbeat_token('zima')}/zima"
     ok = {"name": "RAID", "level": "ok", "text": "оба диска на месте"}
-    for items, said in (([ok], True), ([ok, {"name": "ИБП", "level": "warning", "text": "света нет"}], False), (None, False)):
+    for n, (items, said) in enumerate((([ok], True), ([ok, {"name": "ИБП", "level": "warning", "text": "света нет"}], False), (None, False)), 1):
         await set_state("hb_alerted:zima", "1")
         async with await _client() as c:
             await (c.post(url, json={"kind": "server", "items": items}) if items else c.get(url))
-        assert "снова на связи" in bot.sent[-1]["text"]
+        assert len(bot.sent) == n and "снова на связи" in bot.sent[-1]["text"]
         assert bot.sent[-1]["text"].endswith(" В отчёте всё в порядке.") is said
     # All green, but the mark is kept back: the work did not finish.
     await set_state("hb_alerted:zima", "1")
     async with await _client() as c:
         await c.post(url, json={"kind": "server", "heartbeat": False, "items": [ok]})
-    assert "снова на связи" in bot.sent[-1]["text"] and "всё в порядке" not in bot.sent[-1]["text"]
+    assert len(bot.sent) == 4 and "снова на связи" in bot.sent[-1]["text"] and "всё в порядке" not in bot.sent[-1]["text"]
 
 
 async def test_silent_task_is_still_told_to_check_its_cron(bot, db):
