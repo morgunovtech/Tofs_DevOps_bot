@@ -354,7 +354,7 @@ async def _before(before: dict[str, dict], known: list[Target], key: str, ip: st
 
 
 def _since(row: dict) -> dict[int, str]:
-    """{port that was said: since when it is open}; before 4.2.1 a row had one time for all of them."""
+    """{port that was said: since when it is open}; before 4.3.1 a row had one time for all of them."""
     since = row.get("since") or {}
     return {int(p): at for p, at in since.items()} if isinstance(since, dict) else dict.fromkeys(row["told"], since)
 

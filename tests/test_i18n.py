@@ -389,12 +389,18 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
         english_only(text)
         return True
 
-    for n, kinds in enumerate((["lost", "back"] * 25, ["lost", "back", "lost"], ["back"], ["lost"], ["off"], ["on"], ["lost"], ["back"], ["lost", "back", "offline"])):
+    for n, kinds in enumerate((["lost", "back"] * 25, ["lost", "back", "lost"], ["back"], ["lost"], ["off"], ["on"], ["lost"], ["back"], ["lost", "back", "offline"],
+                               ["ups-lost"], ["ups-back"])):
         events = [{"id": now + 100 * n + i, "event": k, "at": now - 900 + i, "until": now, "charge": 58} for i, k in enumerate(kinds)]
         await power.note("silent", events, tell)
     english_only(power.dark_words(power.Power(1, ({"event": "lost", "at": now},))))
     english_only(power.dark_words(power.Power(1, ({"event": "lost", "at": now}, {"event": "off", "at": now}))))
+    english_only(power.dark_words(power.Power(1, ({"event": "lost", "at": now}, {"event": "off", "at": now})), True))
     english_only(power.dark_advice())
+    english_only(power.dark_advice(True))
+    for i, usb in enumerate((True, False)):
+        await power.note("silent", [{"id": now + 5000 + 2 * i, "event": "ups-lost", "at": now, "usb": usb}], tell)
+        await power.note("silent", [{"id": now + 5001 + 2 * i, "event": "ups-back", "at": now}], tell)
     monkeypatch.setitem(settings_service._o.hb_jobs, "new", 60)
     await power.note("new", [{"id": 1, "event": "lost", "at": now}], tell)
     english_only(heartbeats.digest_line(await heartbeats.job_state("new", 60, None))[0])
