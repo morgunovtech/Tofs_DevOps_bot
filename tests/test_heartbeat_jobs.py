@@ -370,6 +370,11 @@ async def test_back_in_touch_says_all_is_well_only_when_the_whole_report_does(bo
             await (c.post(url, json={"kind": "server", "items": items}) if items else c.get(url))
         assert "снова на связи" in bot.sent[-1]["text"]
         assert bot.sent[-1]["text"].endswith(" В отчёте всё в порядке.") is said
+    # All green, but the mark is kept back: the work did not finish.
+    await set_state("hb_alerted:zima", "1")
+    async with await _client() as c:
+        await c.post(url, json={"kind": "server", "heartbeat": False, "items": [ok]})
+    assert "снова на связи" in bot.sent[-1]["text"] and "всё в порядке" not in bot.sent[-1]["text"]
 
 
 async def test_silent_task_is_still_told_to_check_its_cron(bot, db):
@@ -394,6 +399,7 @@ async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, d
     await scheduler.run_heartbeat_watch()
     assert len(bot.sent) == 1 and "«zima» молчит: последний раз на связи 3 ч назад" in bot.sent[0]["text"]
     # A whole machine is silent, not a cron job: power and internet first.
+    assert heartbeats.digest_line(job)[0].endswith("проверь, есть ли там свет и интернет")
     assert "свет и интернет" in bot.sent[0]["text"] and "запускается ли задача" not in bot.sent[0]["text"]
     card, _ = await hb_screens.job_screen("zima")
     assert "свет и интернет" in card and "задача не запустилась" not in card

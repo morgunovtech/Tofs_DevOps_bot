@@ -405,6 +405,8 @@ STRINGS: dict[str, str] = {
     "🟠 {name} — {state}, а должна завершаться {rhythm}: посмотри её лог":
         "🟠 {name} — {state}, though it should finish {rhythm}: look at its log",
     "✅ {name} — {state} (выходит на связь {rhythm})": "✅ {name} — {state} (checks in {rhythm})",
+    "🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, есть ли там свет и интернет":
+        "🟠 {name} — silent for {duration}, though it checks in {rhythm}: check whether there is power and internet there",
     "🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, запускается ли":
         "🟠 {name} — silent for {duration}, though it checks in {rhythm}: see whether it runs",
     "⏳ {name} — пока не выходит на связь (жду {rhythm})": "⏳ {name} — has not checked in yet (expecting it {rhythm})",

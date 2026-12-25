@@ -379,6 +379,7 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
             english_only(text)
     late = heartbeats.Job("backup", "🟠", "x", 60, 500.0)
     english_only(heartbeats.digest_line(late)[0])
+    english_only(heartbeats.digest_line(late._replace(machine=True))[0])
     for interval in (60, 360, 1440, 10080, 45):
         english_only(heartbeats.every(interval))
     english_only(heartbeats.watchdog_digest_line(None)[0])

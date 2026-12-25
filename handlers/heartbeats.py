@@ -52,7 +52,6 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
     if job is None:
         return None
     n, rhythm = esc(name), every(job.interval)
-    status = await heartbeats.job_status(name)
     lines = [f"🤖 {n}"]
     rows: list[list[InlineKeyboardButton]] = []
     if job.icon == "✅":
@@ -69,7 +68,7 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
         rows.append([InlineKeyboardButton(text=t("🔗 Как подключена"), callback_data=f"hb_ask:{name}")])
     elif job.icon == "🟠":
         lines += [t("🟠 {n}, а выходит на связь {rhythm}.").format(n=esc(job.state[:1].upper() + job.state[1:]), rhythm=rhythm), "",
-                  esc(humanize.steps_block(heartbeats.silence_explained(status))) if (status or {}).get("server") else
+                  esc(humanize.steps_block(heartbeats.silence_explained(job))) if job.machine else
                   t("Обычно это значит, что задача не запустилась или упала, не дойдя до конца. Проверь её. Если меняли адрес для отметок — подключи заново.")]
         rows.append([InlineKeyboardButton(text=t("🔗 Подключить заново"), callback_data=f"hb_ask:{name}")])
     else:
@@ -77,6 +76,7 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
                   t("Я жду, что «{n}» будет выходить со мной на связь {rhythm} — так я узнаю, что работа запустилась и дошла до конца. Связи ещё не было: похоже, не подключили.").format(n=n, rhythm=rhythm), "",
                   t("Что такое «{n}» у тебя?").format(n=n)]
         rows += _kind_rows(name)
+    status = await heartbeats.job_status(name)
     if status:
         lines[2:2] = ["", f"{esc(heartbeats.status_title(job, status))}:",
                       *(f"{icon} {esc(item)} · {esc(text)}" for icon, item, text in heartbeats.status_items(job, status))]
