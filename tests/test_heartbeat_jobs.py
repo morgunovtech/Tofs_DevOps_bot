@@ -359,6 +359,27 @@ async def test_under_mute_another_red_line_rings_with_the_end_of_the_first(bot, 
                      bot.sent[3]["text"], re.M)                               # not where the end is
 
 
+async def test_back_in_touch_says_all_is_well_only_when_the_whole_report_does(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    await _marked(db, "zima", timedelta(hours=3))
+    url = f"/api/heartbeat/{secrets.heartbeat_token('zima')}/zima"
+    ok = {"name": "RAID", "level": "ok", "text": "оба диска на месте"}
+    for items, said in (([ok], True), ([ok, {"name": "ИБП", "level": "warning", "text": "света нет"}], False), (None, False)):
+        await set_state("hb_alerted:zima", "1")
+        async with await _client() as c:
+            await (c.post(url, json={"kind": "server", "items": items}) if items else c.get(url))
+        assert "снова на связи" in bot.sent[-1]["text"]
+        assert bot.sent[-1]["text"].endswith(" В отчёте всё в порядке.") is said
+
+
+async def test_silent_task_is_still_told_to_check_its_cron(bot, db):
+    await settings.add_heartbeat_job("backup", 60)
+    await set_state("hb_added:backup", (datetime.now(UTC) - timedelta(days=10)).isoformat())
+    await _marked(db, "backup", timedelta(hours=3))
+    await scheduler.run_heartbeat_watch()
+    assert "запускается ли задача" in bot.sent[0]["text"] and "свет" not in bot.sent[0]["text"]
+
+
 async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, db):
     await settings.add_heartbeat_job("zima", 60)
     await set_state("hb_added:zima", (datetime.now(UTC) - timedelta(days=10)).isoformat())
@@ -372,6 +393,10 @@ async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, d
     assert heartbeats.status_items(job, status)[0][2] == "молчит — не знаю, что сейчас"
     await scheduler.run_heartbeat_watch()
     assert len(bot.sent) == 1 and "«zima» молчит: последний раз на связи 3 ч назад" in bot.sent[0]["text"]
+    # A whole machine is silent, not a cron job: power and internet first.
+    assert "свет и интернет" in bot.sent[0]["text"] and "запускается ли задача" not in bot.sent[0]["text"]
+    card, _ = await hb_screens.job_screen("zima")
+    assert "свет и интернет" in card and "задача не запустилась" not in card
     # A report without the mark is contact: the silence is over, its 🔴 is the news.
     async with await _client() as c:
         await c.post(f"/api/heartbeat/{secrets.heartbeat_token('zima')}/zima", json=ZIMA_RED)

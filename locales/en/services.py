@@ -677,6 +677,11 @@ STRINGS: dict[str, str] = {
     # ── web/webhook.py ──────────────────────────────────────────────────────
     "⚠️ «{job}» выходит на связь по старому адресу — общему для всех задач. Он продолжает работать, но лучше заменить его на собственный адрес задачи: тогда утечка одной строки не откроет остальные. Адрес — в карточке задачи, «🔗 Как подключена».":
         "⚠️ «{job}» checks in through the old address shared by every job. It keeps working, but the job's own address is better: then one leaked line does not expose the rest. The address is on the job's card, «🔗 How it is connected».",
+    "Машина не выходит на связь: что с ней сейчас, я не знаю.": "The machine is out of touch: I don't know how it is now.",
+    "там, где она стоит, нет света или интернета, либо она выключена или зависла": "no power or no internet where it stands, or the machine is off or has hung",
+    "Проверить, есть ли там, где она стоит, свет и интернет: без них она молчит, даже если с ней всё хорошо, и вернётся сама.": "Check that there is power and internet where it stands: without them it is silent even when it is fine, and it will be back by itself.",
+    "Свет и интернет есть — проверить, включена ли она, и зайти на неё.": "Power and internet are there — check that it is on, and sign in to it.",
+    "В отчёте всё в порядке.": "Its report says all is well.",
     "✅ «{job}» снова на связи — без связи было {away}.": "✅ «{job}» is in touch again — it was out of touch for {away}.",
     "✅ «{job}» вышел на связь — теперь слежу за ним.": "✅ «{job}» checked in — I am watching it now.",
     # ── services/cloudflare.py, cf_audit.py, causes.py ──────────────────────

@@ -2021,7 +2021,7 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
         overdue, detail = silence_min > interval_min, t("на связь так и не выходит")
     alerted = await get_state(f"hb_alerted:{name}")
     if overdue and not alerted:
-        expl = humanize.explanation("heartbeat")
+        expl = heartbeats.silence_explained(await heartbeats.job_status(name))
         if job.heard:
             head = t("🟠 «{job}» молчит: {detail}, а выходит на связь {rhythm}.").format(
                 job=esc(name), detail=detail, rhythm=heartbeats.every(interval_min))

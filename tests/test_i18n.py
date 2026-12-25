@@ -318,6 +318,7 @@ def test_alert_words():
     for check in ("seo", "mail", "mail_auth", "exposed", "security", "visitors"):
         expl = humanize.explain(check, "закрыт от поиска — x" if check == "seo" else "x")
         english_only(expl.meaning + expl.cause + humanize.steps_block(expl))
+    english_only(t("✅ «{job}» снова на связи — без связи было {away}.") + t("В отчёте всё в порядке."))
     for key in humanize.EXPLANATIONS:
         expl = humanize.explanation(key)
         english_only(expl.meaning + expl.cause + humanize.steps_block(expl))

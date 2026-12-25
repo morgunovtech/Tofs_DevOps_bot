@@ -104,7 +104,7 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         await set_state(f"hb_legacy:{job}", None)      # moved to its own address
     # Before this contact: how long the job was out of touch, if it was.
     before = (await heartbeats.job_state(job, settings.heartbeat_jobs()[job], (await get_heartbeats()).get(job))).heard
-    mark = True
+    mark, all_well = True, False
     if request.method == "POST" and request.content_type == "application/json":
         # A bot may send what it sees along with the mark (services.heartbeats).
         data, error = await read_json(request)
@@ -121,6 +121,7 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         lines = zip(heartbeats.line_names(status["items"]), status["items"], strict=True)
         names = [name for name, i in lines if i["level"] == "ok"]
         await todo.healed({f"stale:{job}", *(f"report:{job}:{name}" for name in names)}.__contains__)
+        all_well = mark and len(names) == len(status["items"])
         if status.get("server"):
             await outside.note_address(job, _caller(request))
     if mark:
@@ -129,8 +130,10 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
     if await get_state(f"hb_alerted:{job}"):
         await set_state(f"hb_alerted:{job}", None)
         away = fmt_duration((datetime.now(UTC) - before).total_seconds() / 60) if before else None
-        await notifier.send(t("✅ «{job}» снова на связи — без связи было {away}.").format(job=esc(job), away=away) if away
-                            else t("✅ «{job}» вышел на связь — теперь слежу за ним.").format(job=esc(job)), Priority.NORMAL)
+        text = (t("✅ «{job}» снова на связи — без связи было {away}.").format(job=esc(job), away=away) if away
+                else t("✅ «{job}» вышел на связь — теперь слежу за ним.").format(job=esc(job)))
+        # «Did everything survive?» — answered only when the report says so itself.
+        await notifier.send(f"{text} {t('В отчёте всё в порядке.')}" if away and all_well else text, Priority.NORMAL)
     return web.Response(text="ok")
 
 

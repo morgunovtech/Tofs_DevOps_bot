@@ -308,6 +308,12 @@ async def job_status(job: str) -> dict | None:
     return status if isinstance(status, dict) and status.get("items") else None
 
 
+def silence_explained(status: dict | None) -> humanize.Explanation:
+    """Why a job is silent, by its last report: a whole machine goes quiet
+    with the power or the internet around it, a task with its cron."""
+    return humanize.explanation("machine_silent" if (status or {}).get("server") else "heartbeat")
+
+
 async def forget_status(job: str):
     await set_state(f"hb_status:{job}", None)
 
