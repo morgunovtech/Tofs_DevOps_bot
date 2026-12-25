@@ -1,6 +1,6 @@
 # TofsDevOps — website monitoring for people who have never heard of DNS or a 502
 
-> If your site goes down, its certificate is about to expire or search engines **and AI assistants** stop seeing it, the bot tells you first and explains in plain words what to do. It fixes what it can and stays quiet while all is well.
+> If your site goes down, its certificate is about to expire or search engines **and AI assistants** stop seeing it, the bot writes to you and explains in plain words what to do. It fixes what it can and stays quiet while all is well.
 
 🇷🇺 [По-русски](README.ru.md) · [Why](docs/WHY.en.md) · [Everything it does](docs/FEATURES.en.md) · [Setup click by click](docs/SETUP.en.md) · [Running it: updates, rollback, own server](docs/HOSTING.en.md)
 
@@ -18,7 +18,7 @@ The sites and numbers in the pictures are made up.
 
 ## What you get
 
-- **Your site is down, and you know first.** A check every 5 minutes, a second opinion from outside before waking you, and optionally a check from your audience's countries.
+- **An alert when your site is down.** A check every 5 minutes, a second opinion from outside before waking you, and optionally a check from your audience's countries.
 - **Certificate, domain, DNS, mail.** Renewal that silently broke, a domain about to expire, changed nameservers, missing SPF / DKIM / DMARC with the record to paste.
 - **Search and AI visibility.** noindex, robots.txt, pages that are empty without JavaScript, AI crawlers turned away; the index itself through Google Search Console, Yandex.Webmaster and Bing Webmaster.
 - **What breaks deep inside.** Inner pages answering 500, broken links, `/.git` or `/.env` open to anyone, missing protective headers.
@@ -29,6 +29,15 @@ The sites and numbers in the pictures are made up.
 - **Helpers and a public status page**, a weekly copy of the database and restore right from the chat.
 
 How each of these works, with every threshold and limit: [docs/FEATURES.en.md](docs/FEATURES.en.md).
+
+## Good to know before you start
+
+- **It needs a computer that runs around the clock**, your own or a paid one at a hosting. The bot itself is free.
+- **An alert takes minutes, not seconds.** Sites are checked every 5 minutes, and a failure is checked again before the bot wakes you.
+- **It cannot write when its own machine is off.** A free outside check, such as healthchecks.io, tells you about that; the bot helps you connect it.
+- **It repairs only what you connect**: a Cloudflare Pages rebuild and cache, containers on your own server. For the rest it gives you the steps.
+
+**What was checked** on 2026-12-25 with version 4.2.0, installed from this README into a clean container, with a stand-in for Telegram and made-up data: the first site, an alert on error 500 and the all-clear, a restart without losing data, and restoring a copy into an empty installation. Not tested in that check: the real Telegram and the Railway button.
 
 ## Install — two ways
 
