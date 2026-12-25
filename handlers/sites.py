@@ -531,6 +531,9 @@ def _links_lines(links: dict | None) -> list[str]:
     waiting = listed(links.get("waiting"))
     if waiting:
         waiting.insert(0, t("⚠️ Ссылки: не знаю, починены ли те, что не открывались, — перепроверю при следующем обходе"))
+        more = (links.get("waiting_total") or 0) - 5
+        if more > 0:
+            waiting.append(t("    … и ещё {n}").format(n=more))
     if links.get("status") == "ok" and waiting:
         return waiting
     if links.get("status") == "ok":

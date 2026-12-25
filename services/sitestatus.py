@@ -9,7 +9,8 @@ not, because an observation is an observation.
      "domain": {"days_left", "expiration", "registrar", "unsupported", "error", "at"},
      "links": {"status", "broken", "pending", "total", "at",
                "items": [{"url", "code", "error"}],      # the broken ones, five at most
-               "waiting": [{"url", "code", "error"}]},   # broken before, no answer this time
+               "waiting": [{"url", "code", "error"}],    # broken before, no answer this time; five at most
+               "waiting_total"},                         # how many there are
      "seo": {"status", "critical", "improve",
              "problems": [{"code", "severity", "message", "own"}],   # own: the finding without the page's text, absent when there is none
              "pages", "no_js_chars", "at",

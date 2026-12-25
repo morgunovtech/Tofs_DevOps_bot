@@ -350,8 +350,11 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         # Links found broken before are rechecked in every crawl, on top of
         # the window, as long as the page still has them: the open problem
         # is about them, and a fix must be seen, not assumed.
-        known, in_window = _known_broken(await get_state(f"links_broken:{site_id}")), set(picked)
-        checked = picked + [u for u in known if u in on_page and u not in in_window]
+        # A manual check writes only the marks of what it found: those count too.
+        old = (await sitestatus.known_marks(site_id, "links")).get("marks", [])
+        known, in_window = set(_known_broken(await get_state(f"links_broken:{site_id}"))), set(picked)
+        known |= {u for u in links if old and marks([u])[0] in old}
+        checked = picked + [u for u in sorted(known) if u in on_page and u not in in_window]
         r.checked = len(checked)
         own = asyncio.Semaphore(OWN_SLOTS)
 
@@ -405,7 +408,6 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     details = r.error or (f"All {r.checked} of {r.total_links} links OK"
                           + (f" ({len(r.pending)} failed once, rechecking)" if r.pending else ""))
     await save_check(site_id, "links", r.status, details=details)
-    old = (await sitestatus.known_marks(site_id, "links")).get("marks", [])
     waits = marks(c.url for c in r.pending)     # no answer this time: known broken stays so
     now = marks(b.url for b in r.broken) + [m for m in old if m in waits]
     unsure = [c for c in r.pending if marks([c.url])[0] in old]
@@ -415,7 +417,8 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
                             # the card lists them — no separate «🔗 Ссылки» screen to tap
                             items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]],
                             # known broken, no answer this time: the to-do stays, so the card names them
-                            waiting=[{"url": c.url, "code": c.status_code, "error": c.error} for c in unsure[:5]])
+                            waiting=[{"url": c.url, "code": c.status_code, "error": c.error} for c in unsure[:5]],
+                            waiting_total=len(unsure))
     await todo.mended(site_id, "links", old, now)
     if not manage:
         # Read-only, with one exception (as for search): a clean check — no
