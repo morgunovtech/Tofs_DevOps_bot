@@ -7,7 +7,9 @@ not, because an observation is an observation.
     {"avail": {"status", "ms", "error", "at"},
      "ssl": {"days_left", "issuer", "not_after", "error", "renewed_at", "at"},
      "domain": {"days_left", "expiration", "registrar", "unsupported", "error", "at"},
-     "links": {"status", "broken", "pending", "total", "at"},
+     "links": {"status", "broken", "pending", "total", "at",
+               "items": [{"url", "code", "error"}],      # the broken ones, five at most
+               "waiting": [{"url", "code", "error"}]},   # broken before, no answer this time
      "seo": {"status", "critical", "improve",
              "problems": [{"code", "severity", "message", "own"}],   # own: the finding without the page's text, absent when there is none
              "pages", "no_js_chars", "at",

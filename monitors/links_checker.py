@@ -408,11 +408,14 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     old = (await sitestatus.known_marks(site_id, "links")).get("marks", [])
     waits = marks(c.url for c in r.pending)     # no answer this time: known broken stays so
     now = marks(b.url for b in r.broken) + [m for m in old if m in waits]
+    unsure = [c for c in r.pending if marks([c.url])[0] in old]
     await sitestatus.update(site_id, "links", status=r.status, broken=len(r.broken),
                             pending=len(r.pending), total=r.total_links,
                             marks=now,
                             # the card lists them — no separate «🔗 Ссылки» screen to tap
-                            items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]])
+                            items=[{"url": b.url, "code": b.status_code, "error": b.error} for b in r.broken[:5]],
+                            # known broken, no answer this time: the to-do stays, so the card names them
+                            waiting=[{"url": c.url, "code": c.status_code, "error": c.error} for c in unsure[:5]])
     await todo.mended(site_id, "links", old, now)
     if not manage:
         # Read-only, with one exception (as for search): a clean check — no

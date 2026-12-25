@@ -260,7 +260,8 @@ async def test_the_list_turns_its_pages(bot, db):
 # ── Payments ─────────────────────────────────────────────────────────────────
 
 async def test_paid_from_the_list_moves_the_date(bot, db):
-    s = await billing.add("VPN", "$5", billing.today() + timedelta(days=2), 1, 1, None)
+    due = billing.today() + timedelta(days=2)
+    s = await billing.add("VPN", "$5", due, due.day, 1, None)      # a month on: outside the list whatever today is
     [x] = await things()
     assert x.section == "ends" and "🔕 Не напоминать" in buttons(todo.card(x)[1])
     call = await press("done", x.tag)

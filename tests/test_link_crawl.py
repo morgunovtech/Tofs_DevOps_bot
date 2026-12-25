@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from handlers import links
+from handlers.sites import _links_lines
 from monitors import dns_checker, ssl_checker
 from monitors.availability import check_availability
 from monitors.base import LinkCheck, LinksResult
@@ -159,8 +160,32 @@ async def test_a_broken_link_that_did_not_answer_once_is_not_mended(db):
             r = await check_links(str(site.make_url("/")))
             seen.append((await sitestatus.known_marks(r.site_id, "links"))["marks"])
             assert r.recovered == (codes[0] == 200)
+            # The card names the link while the to-do about it is open.
+            card = "\n".join(_links_lines((await sitestatus.get(r.site_id))["links"]))
+            assert ("/p — " in card) == (codes[0] != 200) and ("✅" in card) == (codes[0] == 200)
+            assert ("перепроверю" in card) == (codes[0] == 503)
             codes.pop(0)
     assert seen[0] and seen[0] == seen[1] and not seen[2]
+
+
+async def test_the_card_names_the_dead_and_the_unsure_links(db):
+    second = {"code": 404}
+
+    async def flaky(_):
+        return web.Response(status=second["code"])
+
+    async def gone(_):
+        raise web.HTTPNotFound()
+
+    routes = {"/": _page('<a href="/a">1</a><a href="/b">2</a>'), "/a": gone, "/b": flaky}
+    async with TestServer(_app(routes), host="localhost") as site:
+        await check_links(str(site.make_url("/")))
+        second["code"] = 503
+        r = await check_links(str(site.make_url("/")))
+    card = "\n".join(_links_lines((await sitestatus.get(r.site_id))["links"]))
+    dead, unsure = card.split("⚠️")
+    assert "🟠 Ссылки: 1 из 2" in dead and "/a — " in dead and "/b" not in dead
+    assert "/b — " in unsure and "/a — " not in unsure
 
 
 async def test_the_problem_closes_after_a_clean_round(db):

@@ -625,7 +625,8 @@ async def test_site_card_settings_and_list(bot, db):
     await sitestatus.update(sid, "ssl", days_left=5, issuer="LE", not_after="2026-12-01T00:00:00+00:00", error=None)
     await sitestatus.update(sid, "domain", days_left=12, expiration="2026-12-10", registrar="Cloudflare", error=None)
     await sitestatus.update(sid, "links", status="warning", broken=1, pending=0, total=24,
-                            items=[{"url": "https://github.com/x/gone", "code": 404, "error": None}])
+                            items=[{"url": "https://github.com/x/gone", "code": 404, "error": None}],
+                            waiting=[{"url": "https://ex.test/slow", "code": 503, "error": None}])
     await sitestatus.update(sid, "deep", status="warning", total=10, bad=2, silent=True,
                             broken=[("/a", 502), ("/b", 0)])
     await sitestatus.update(sid, "seo", status="ok", critical=0, improve=0, pages=3, no_js_chars=500, problems=[])

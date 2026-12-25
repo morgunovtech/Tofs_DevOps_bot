@@ -793,6 +793,8 @@ STRINGS: dict[str, str] = {
     "{total} из {total}": "{total} of {total}",
     "все": "all",
     "⚠️ Ссылки: не смог проверить": "⚠️ Links: could not check",
+    "⚠️ Ссылки: не знаю, починены ли те, что не открывались, — перепроверю при следующем обходе":
+        "⚠️ Links: not sure the ones that did not open are fixed — I will re-check on the next crawl",
     " из {total}": " of {total}",
     "🟠 Ссылки: {n}{of} {words}": "🟠 Links: {n}{of} {words}",
     "    Что сделать: поставь новый адрес, убери ссылку или дай копию из web.archive.org.": "    What to do: put the new address, remove the link or link a copy from web.archive.org.",
