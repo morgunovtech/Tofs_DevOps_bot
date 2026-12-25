@@ -423,6 +423,7 @@ async def remove_heartbeat_job(name: str) -> bool:
     # Everything the job left behind: a job added again under the same name
     # starts clean — no inherited mark, «went silent» or «🔴 in its report» flag, status lines.
     await delete_heartbeat(name)
-    for key in ("hb_alerted", "hb_report", "hb_status", "hb_added", "hb_legacy", "hb_legacy_noted", "hb_section", "hb_from"):
+    for key in ("hb_alerted", "hb_report", "hb_status", "hb_added", "hb_legacy", "hb_legacy_noted", "hb_section", "hb_from",
+                "hb_power"):
         await set_state(f"{key}:{name}", None)
     return True

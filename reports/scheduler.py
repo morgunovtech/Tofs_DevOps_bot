@@ -114,6 +114,7 @@ from services import (
     maintenance,
     notifier,
     outside,
+    power,
     published,
     railway,
     register,
@@ -2029,6 +2030,8 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
             text = Brief(f"{head}\n{expl.meaning}\n\n"
                          + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause)) + f"\n\n{steps}",
                          f"{head}\n\n{steps}")
+            if job.dark:      # it said why before it went silent: nothing to guess and nothing to do
+                text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice()}"
         else:
             # Never in touch at all: the task was added but not connected —
             # nothing failed, so no «крон упал»; the fix is one tap.

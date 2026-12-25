@@ -25,7 +25,7 @@ from handlers.common import (
     mark,
     render,
 )
-from services import heartbeats, humanize, public_urls, settings
+from services import heartbeats, humanize, power, public_urls, settings
 from services.heartbeats import INTERVALS, every, job_states
 from utils.i18n import t
 from utils.text import esc
@@ -67,7 +67,9 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
                   t("Отчёт приходит — значит, «{n}» работает, но сама работа не доходит до конца. Посмотри её лог и запусти вручную.").format(n=n)]
         rows.append([InlineKeyboardButton(text=t("🔗 Как подключена"), callback_data=f"hb_ask:{name}")])
     elif job.icon == "🟠":
-        lines += [t("🟠 {n}, а выходит на связь {rhythm}.").format(n=esc(job.state[:1].upper() + job.state[1:]), rhythm=rhythm), "",
+        lines += [t("🟠 {n}, а выходит на связь {rhythm}.").format(n=esc(job.state[:1].upper() + job.state[1:]), rhythm=rhythm)
+                  if not job.dark else f"🟠 {esc(job.state[:1].upper() + job.state[1:])}.", "",
+                  power.dark_advice() if job.dark else
                   esc(humanize.steps_block(heartbeats.silence_explained(job))) if job.machine else
                   t("Обычно это значит, что задача не запустилась или упала, не дойдя до конца. Проверь её. Если меняли адрес для отметок — подключи заново.")]
         rows.append([InlineKeyboardButton(text=t("🔗 Подключить заново"), callback_data=f"hb_ask:{name}")])

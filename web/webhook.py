@@ -22,6 +22,7 @@ from services import (
     integrations,
     notifier,
     outside,
+    power,
     public_urls,
     screenshots,
     secrets,
@@ -111,9 +112,15 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         if error is not None:
             return error
         try:
-            status = heartbeats.parse_status(data)
+            events = power.parse(data["power"]) if isinstance(data, dict) and "power" in data else None
+            # The mains alone (services.power): neither a mark nor a report — the machine sends one after it.
+            status = None if events is not None and "items" not in data else heartbeats.parse_status(data)
         except (ValueError, heartbeats.StatusError) as e:
             return web.Response(status=400, text=f"bad status: {e}")
+        if events and (said := await power.note(job, events)):
+            await notifier.send(said, Priority.NORMAL)
+        if status is None:
+            return web.Response(text="ok")
         # false: the lines only — and zima-server's health.sh keeps back the
         # mark while its report has a 🔴. Either way the job is in touch.
         mark = data.get("heartbeat", True) is not False
@@ -132,6 +139,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         away = fmt_duration((datetime.now(UTC) - before).total_seconds() / 60) if before else None
         text = (t("✅ «{job}» снова на связи — без связи было {away}.").format(job=esc(job), away=away) if away
                 else t("✅ «{job}» вышел на связь — теперь слежу за ним.").format(job=esc(job)))
+        if why := power.offline_words(await power.of(job), before):
+            text += f" {why}"
         # «Did everything survive?» — answered only when the report says so itself.
         await notifier.send(f"{text} {t('В отчёте всё в порядке.')}" if away and all_well else text, Priority.NORMAL)
     return web.Response(text="ok")
