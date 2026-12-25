@@ -113,6 +113,7 @@ class Job(NamedTuple):
     heard: datetime | None = None    # when it was last in touch
     machine: bool = False    # silent, and its last report was a whole machine's
     dark: str | None = None  # silent, and before that it said the power was gone (services.power)
+    stuck: int | None = None    # …so long ago that its UPS may have stayed off: which shutdown (power.stuck)
 
     @property
     def needs_you(self) -> bool:
@@ -167,24 +168,26 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
             return Job(name, "🟠", words, interval, ago, True, heard)
         return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)   # new, its report says it is connected
     if heard:
-        dark = await _dark(name, heard)
+        dark, stuck = await _dark(name, heard, now)
         words = t("молчит {duration}").format(duration=fmt_duration(ago))
         return Job(name, "🟠", f"{words}: {dark}" if dark else words, interval, ago, heard=heard,
-                   machine=bool(dark or (status and status.get("server"))), dark=dark)
-    if dark := await _dark(name, None):     # no report yet, but it did say why
-        return Job(name, "🟠", t("ещё не присылала отчёт: {dark}").format(dark=dark), interval, None, machine=True, dark=dark)
+                   machine=bool(dark or (status and status.get("server"))), dark=dark, stuck=stuck)
+    dark, stuck = await _dark(name, None, now)
+    if dark:                                # no report yet, but it did say why
+        return Job(name, "🟠", t("ещё не присылала отчёт: {dark}").format(dark=dark), interval, None, machine=True, dark=dark, stuck=stuck)
     if await get_state(f"hb_alerted:{name}"):
         return Job(name, humanize.UNCHECKED, t("так и не выходит на связь — подключали?"), interval, None)
     return Job(name, "⏳", t("пока не выходит на связь"), interval, None)
 
 
-async def _dark(name: str, heard: datetime | None) -> str | None:
+async def _dark(name: str, heard: datetime | None, now: datetime | None = None) -> tuple[str | None, int | None]:
     """The power cut a silent machine told of. Heard from after it had shut
     down, it did come up: what it said then is no longer why it is silent."""
     cut = await power.of(name)
     if not cut.dark or (heard and cut.last["event"] == "off" and heard.timestamp() > cut.last["at"] + 300):
-        return None
-    return power.dark_words(cut)
+        return None, None
+    stuck = power.stuck(cut, now)
+    return power.dark_words(cut, stuck is not None), stuck
 
 
 async def job_states() -> list[Job]:

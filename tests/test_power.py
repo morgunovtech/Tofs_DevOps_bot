@@ -13,7 +13,7 @@ from conftest import FakeCall
 from db.database import get_heartbeats, get_state, set_state
 from handlers import heartbeats as hb_screens
 from reports import scheduler
-from services import heartbeats, power, secrets, settings
+from services import heartbeats, power, secrets, settings, todo
 from utils.clock import set_timezone
 from web.webhook import create_app
 
@@ -55,7 +55,7 @@ async def test_each_step_is_told_at_once_and_once(bot, db):
     await _post({"power": [_ev("off", d + timedelta(minutes=20), charge=58)]})
     assert len(bot.sent) == 2 and "выключается" in bot.sent[1]["text"] and "10:47" in bot.sent[1]["text"]
     await _post({"power": [_ev("on", d + timedelta(minutes=26))]})
-    lines = bot.sent[2]["text"].split("\n")
+    lines = bot.sent[2]["text"].split("\n")            # the day before: the battery is full again, nothing to add
     assert lines[0] == "✅ «zima» снова работает, свет есть. Как это было:"
     assert [line.split(" — ")[1] for line in lines[1:]] == [
         "пропал свет, заряд 98 %", "выключилась: садилась батарея, заряд 58 %", "включилась сама"]
@@ -283,7 +283,7 @@ async def test_a_shutdown_told_by_a_clock_that_runs_ahead_does_not_explain_a_lat
     now = datetime.now(UTC)
     await _post({"power": [_ev("lost", now + timedelta(hours=5)), _ev("off", now + timedelta(hours=6))]})
     assert (await power.of("zima")).last["at"] <= datetime.now(UTC).timestamp()
-    assert await heartbeats._dark("zima", now + timedelta(hours=1)) is None      # it came up and reported
+    assert await heartbeats._dark("zima", now + timedelta(hours=1)) == (None, None)      # it came up and reported
 
 
 async def test_a_job_whose_removal_the_database_refused_is_forgotten_in_memory(bot, db, monkeypatch):
@@ -297,3 +297,132 @@ async def test_a_job_whose_removal_the_database_refused_is_forgotten_in_memory(b
     with pytest.raises(sqlite3.OperationalError):
         await hb_screens.cb_hb_del_ok(FakeCall("hb_del_ok:zima"))
     assert not (await power.of("zima")).dark
+
+
+async def test_a_clock_hours_ahead_keeps_the_length_of_the_cut(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    n = datetime.now(UTC) + timedelta(hours=5)
+    await _post({"power": [_ev("lost", n - timedelta(hours=2)), _ev("back", n)]})
+    assert "не было 2 ч, с " in bot.sent[0]["text"]
+    lost, back = (await power.of("zima")).events
+    assert back["at"] - lost["at"] == 7200 and back["at"] <= datetime.now(UTC).timestamp()
+    # With a gap in the internet in the batch, and a clock that is right: nothing is moved.
+    now = datetime.now(UTC)
+    gap = {"id": int(now.timestamp()) + 90000, "event": "offline", "at": int(now.timestamp()) - 3000, "until": int(now.timestamp()) - 60}
+    await _post({"power": [{**_ev("lost", now - timedelta(hours=1)), "id": gap["id"] - 1}, gap]})
+    assert [e["at"] for e in (await power.of("zima")).events] == [int((now - timedelta(hours=1)).timestamp()), gap["at"]]
+
+
+async def test_what_the_battery_has_left_is_said_when_the_mains_is_back(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    now, low = datetime.now(UTC), "свет пропадёт снова"
+    n = 0
+
+    async def cut(*events, ago=0):
+        nonlocal n
+        for i, (kind, more) in enumerate(events):
+            n += 1
+            at = int((now - timedelta(hours=ago, minutes=10 * (len(events) - 1 - i))).timestamp())
+            await _post({"power": [{"id": n, "event": kind, "at": at, **more}]})
+        return bot.sent[-1]["text"]
+
+    text = await cut(("lost", {"charge": 99}), ("back", {"charge": 69}))
+    assert text.endswith("выключиться раньше обычного.") and "Батареи осталось 69 %. " in text and low in text and "\n" not in text
+    text = await cut(("lost", {"charge": 99}), ("back", {"charge": 70}))
+    assert text.endswith("Батареи осталось 70 %.")
+    # An older sender does not say what is left: what was there at the start is not it.
+    assert "Батаре" not in await cut(("lost", {"charge": 50}), ("back", {}))
+    # After a shutdown its own line says how much, and it is said once.
+    text = await cut(("lost", {}), ("off", {"charge": 58}), ("on", {}))
+    assert text.count("58 %") == 1 and low in text
+    # Told half a day later: charged long since.
+    assert low not in await cut(("lost", {}), ("off", {"charge": 58}), ("on", {}), ago=12)
+
+
+async def test_off_for_hours_the_ups_may_need_its_button_said_once(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", "2000-01-01T00:00:00+00:00")
+    now = datetime.now(UTC)
+    status = heartbeats.parse_status({"kind": "server", "items": [ITEM]})
+    await set_state("hb_status:zima", json.dumps({**status, "at": (now - timedelta(hours=2, minutes=40)).isoformat()}))
+    await _post({"power": [_ev("lost", now - timedelta(hours=2, minutes=30)), _ev("off", now - timedelta(hours=2))]})
+    bot.sent.clear()
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and "кнопку" not in bot.sent[0]["text"]
+    since = await get_state("hb_alerted:zima")
+
+    async def watch(hours):
+        [job] = [await heartbeats.job_state("zima", 60, None, now + timedelta(hours=hours))]
+        await scheduler._watch_silence(job, now + timedelta(hours=hours))
+        return job
+
+    await watch(0.5)
+    assert len(bot.sent) == 1
+    job = await watch(1.1)
+    text = bot.sent[1]["text"]
+    assert len(bot.sent) == 2 and "нажать кнопку на ИБП" in text and "отсюда не видно" in text and "нет света с" not in text
+    assert "нет света с" not in heartbeats.digest_line(job)[0] and await get_state("hb_alerted:zima") == since
+    await watch(9)
+    assert len(bot.sent) == 2
+    await settings.remove_heartbeat_job("zima")
+    assert await get_state("hb_stuck:zima") is None
+
+
+async def test_first_noticed_hours_later_the_button_is_in_the_only_message(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", "2000-01-01T00:00:00+00:00")
+    d = _day()
+    await _post({"power": [_ev("lost", d), _ev("off", d + timedelta(minutes=20))]})
+    bot.sent.clear()
+    await scheduler.run_heartbeat_watch()
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and "нажать кнопку на ИБП" in bot.sent[0]["text"]
+    card, _ = await hb_screens.job_screen("zima")
+    assert "нажать кнопку на ИБП" in card
+
+
+async def test_a_machine_silent_on_the_battery_says_nothing_of_the_button(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", "2000-01-01T00:00:00+00:00")
+    await _post({"power": [_ev("lost", _day())]})
+    bot.sent.clear()
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and "кнопку" not in bot.sent[0]["text"]
+
+
+async def test_a_ups_out_of_reach_is_said_once_and_so_is_its_return(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+    assert (await _post({"power": [_ev("ups-lost", d, usb=False, line="ИБП")]}))[0] == 200
+    assert "не видит свой ИБП с" in bot.sent[0]["text"] and "попроси того, кто дома" in bot.sent[0]["text"] and bot.sent[0]["silent"]
+    # The hourly report's line about the same is no news in the morning.
+    assert await todo.new([("report:zima:ИБП", "🟠")]) == set() and await todo.new([("report:zima:RAID", "🟠")])
+    await _post({"power": [_ev("ups-lost", d + timedelta(minutes=5))]})
+    assert len(bot.sent) == 1 and not (await power.of("zima")).dark
+    await _post({"power": [_ev("ups-back", d + timedelta(minutes=43))]})
+    assert len(bot.sent) == 2 and "снова видит свой ИБП — не видела 43 мин" in bot.sent[1]["text"]
+    await _post({"power": [_ev("ups-back", d + timedelta(minutes=44))]})
+    assert len(bot.sent) == 2
+    # Both in one batch, no internet in between: one message, no alarm.
+    await _post({"power": [_ev("ups-lost", d + timedelta(hours=2)), _ev("ups-back", d + timedelta(hours=3))]})
+    assert len(bot.sent) == 3 and bot.sent[2]["text"].startswith("✅") and "🟠" not in bot.sent[2]["text"]
+
+
+async def test_a_ups_out_of_reach_does_not_touch_the_story_of_a_cut(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+    await _post({"power": [_ev("lost", d), _ev("ups-lost", d + timedelta(minutes=3), usb=True)]})
+    [m] = bot.sent
+    assert "там нет света" in m["text"] and "не видит свой ИБП" in m["text"] and "Ехать туда незачем" in m["text"]
+    await _post({"power": [_ev("back", d + timedelta(minutes=12))]})
+    assert "не было 12 мин" in bot.sent[1]["text"] and "ИБП" not in bot.sent[1]["text"]
+    assert (await power.of("zima")).ups
+    await _post({"power": [_ev("ups-back", d + timedelta(minutes=30))]})
+    assert "не видела 27 мин" in bot.sent[2]["text"] and not (await power.of("zima")).ups
+
+
+async def test_a_state_of_the_version_before_is_read(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+    await set_state("hb_power:zima", json.dumps({"seen": 5, "events": [_ev("lost", d)]}))
+    assert (await power.of("zima")).dark and (await power.of("zima")).ups is None

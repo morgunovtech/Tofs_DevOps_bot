@@ -2021,7 +2021,9 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
     else:
         overdue, detail = silence_min > interval_min, t("на связь так и не выходит")
     alerted = await get_state(f"hb_alerted:{name}")
-    if overdue and not alerted:
+    # Off for hours after a power cut, the UPS may have stayed off with the mains back: said once per shutdown.
+    hint = job.stuck is not None and await get_state(f"hb_stuck:{name}") != str(job.stuck)
+    if overdue and (not alerted or hint):
         expl = heartbeats.silence_explained(job)
         if job.heard:
             head = t("🟠 «{job}» молчит: {detail}, а выходит на связь {rhythm}.").format(
@@ -2038,10 +2040,12 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
                      "Такой бот или задача есть — нажми «Подключить», там всё по шагам. "
                      "Нет — «Удалить».").format(job=esc(name), rhythm=heartbeats.every(interval_min))
         if job.dark:          # it said why before it went silent: nothing to guess and nothing to do
-            text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice()}"
+            text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice(job.stuck is not None)}"
         sent = await notifier.send(text, reply_markup=heartbeat_keyboard([name], seen={name} if job.heard else set()))
         if sent:
-            await set_state(f"hb_alerted:{name}", now.isoformat())
+            await set_state(f"hb_alerted:{name}", alerted or now.isoformat())
+            if hint:
+                await set_state(f"hb_stuck:{name}", str(job.stuck))
     elif not overdue and alerted:
         await set_state(f"hb_alerted:{name}", None)  # clear a stale flag
 

@@ -69,7 +69,7 @@ async def job_screen(name: str) -> tuple[str, InlineKeyboardMarkup] | None:
     elif job.icon == "🟠":
         lines += [t("🟠 {n}, а выходит на связь {rhythm}.").format(n=esc(job.state[:1].upper() + job.state[1:]), rhythm=rhythm)
                   if not job.dark else f"🟠 {esc(job.state[:1].upper() + job.state[1:])}.", "",
-                  power.dark_advice() if job.dark else
+                  power.dark_advice(job.stuck is not None) if job.dark else
                   esc(humanize.steps_block(heartbeats.silence_explained(job))) if job.machine else
                   t("Обычно это значит, что задача не запустилась или упала, не дойдя до конца. Проверь её. Если меняли адрес для отметок — подключи заново.")]
         rows.append([InlineKeyboardButton(text=t("🔗 Подключить заново"), callback_data=f"hb_ask:{name}")])
