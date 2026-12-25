@@ -226,8 +226,8 @@ async def _awake(x: Target) -> bool:
     A ping is believed when there is no check of a port, though a router may
     answer it for a machine that is off: with nothing but a ping a closed port would stay in «📋 Дела» for
     good, and one that was not closed is said again once the machine is back."""
-    if x.key.startswith("job:"):
-        return await _just_marked(x.key)
+    if x.key.startswith("job:"):        # …from the very address that was asked: a home one changes hands
+        return await _just_marked(x.key) and await _address(x.key.removeprefix("job:")) == x.address
     urls = [s["url"] for s in await get_all_sites() if is_server_check(s["url"]) and host_of(s["url"]) == x.address]
     urls = [u for u in urls if u.startswith("tcp://")] or urls
     return any([(await check_availability(u, manage=False)).status == "ok" for u in urls])
@@ -294,12 +294,10 @@ async def _look():
         old = await _before(before, known, x.key, ips[x.key])
         # Silent or refused: for a machine that is off the router may be the one who answers.
         lost = [p for p in old.get("open", []) if not found.keys() & {"why", "private"} and p not in found["open"]]
-        if lost and not await _awake(x):
-            found |= {"open": sorted({*found["open"], *lost}), "unsure": True}
-        # A home address changes hands: a new port is this machine's only while its mark from there is fresh.
-        if (x.key.startswith("job:") and not {*found.get("open", [])} <= {*old.get("open", [])}
-                and not (await _just_marked(x.key) and await _address(x.key.removeprefix("job:")) == x.address)):
-            found = {"why": "stale", "unsure": True}
+        # …and for one known by its marks a new port may be somebody else's.
+        new = x.key.startswith("job:") and not {*found.get("open", [])} <= {*old.get("open", [])}
+        if (lost or new) and not await _awake(x):
+            found = {"why": "stale", "unsure": True} if new else found | {"open": sorted({*found["open"], *lost}), "unsure": True}
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:

@@ -51,6 +51,7 @@ PR_STALE_AFTER = timedelta(days=7)
 # Long-lived branches that are part of how a repository works, not litter.
 KEEP_BRANCHES = frozenset({"gh-pages"})
 MAX_PAGES = 5          # 500 repositories — far beyond a personal account
+MAX_ALERT_PAGES = 20   # 2,000 alerts of one repository
 LIST_LIMIT = 5         # items per report line before «и ещё N»
 MAX_ASKED = 10         # gone forks whose parent is asked about in one look
 
@@ -257,12 +258,12 @@ def _by_patch(alerts: dict) -> tuple[int, list[str]]:
     return max((alerts.get("totalCount") or 0) - len(waits), 0), waits
 
 
-async def _all_alerts(session: aiohttp.ClientSession, repo: str, alerts: dict) -> dict:
-    """The alerts of a repository past the first hundred too. A page that was
-    not read leaves its alerts to _by_patch: counted, not named."""
+async def _all_alerts(session: aiohttp.ClientSession, repo: str, alerts: dict) -> tuple[int, list[str], bool]:
+    """_by_patch of all the alerts of a repository, past the first hundred
+    too, and whether they were read to the end."""
     owner, _, name = repo.partition("/")
     nodes, page = [*(alerts.get("nodes") or [])], alerts.get("pageInfo") or {}
-    for _ in range(MAX_PAGES - 1):
+    for _ in range(MAX_ALERT_PAGES - 1):
         if not page.get("hasNextPage"):
             break
         try:
@@ -270,14 +271,19 @@ async def _all_alerts(session: aiohttp.ClientSession, repo: str, alerts: dict) -
         except GitHubError as e:
             logger.info("The rest of the alerts of %s unavailable: %s", repo, err_text(e))
             break
-        more = (data.get("repository") or {}).get("vulnerabilityAlerts") or {}
+        more = (data.get("repository") or {}).get("vulnerabilityAlerts")
+        if more is None:
+            break
         nodes += more.get("nodes") or []
         page = more.get("pageInfo") or {}
-    return {**alerts, "nodes": nodes}
+    whole = not page.get("hasNextPage")
+    if not whole:
+        logger.warning("Alerts of %s: %d of %s read", repo, len(nodes), alerts.get("totalCount"))
+    return *_by_patch({**alerts, "nodes": nodes}), whole
 
 
-async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple[int, list[str]]] | None:
-    """{repo: its open Dependabot alerts by _by_patch, none included} of what
+async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple[int, list[str], bool]] | None:
+    """{repo: its open Dependabot alerts by _all_alerts, none included} of what
     was read — {} when GitHub did not answer; None when the token may not
     read them (neither is «zero»)."""
     try:
@@ -288,7 +294,7 @@ async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple
     readable = [n for n in nodes if n.get("vulnerabilityAlerts") is not None]
     if not readable:
         return None
-    return {(name := n["nameWithOwner"]): _by_patch(await _all_alerts(session, name, n["vulnerabilityAlerts"])) for n in readable}
+    return {(name := n["nameWithOwner"]): await _all_alerts(session, name, n["vulnerabilityAlerts"]) for n in readable}
 
 
 def _known_key(login: str) -> str:
@@ -334,8 +340,8 @@ async def check(weekly: bool = True) -> dict:
     deps = await updates.last_check() or {}
     skip = frozenset(p.get("url") or "" for p in deps.get("waiting_prs") or [])
     report = analyze(repos, previous if complete else None, skip_pr_urls=skip)
-    report.update(owner=login, vulns={name: n for name, (n, _) in mine.items() if n},
-                  unpatched={name: sorted(set(waits)) for name, (_, waits) in mine.items() if waits}, partial=holes,
+    report.update(owner=login, vulns={name: n for name, (n, *_) in mine.items() if n},
+                  unpatched={name: sorted(set(waits)) for name, (_, waits, _) in mine.items() if waits}, partial=holes,
                   checked_at=datetime.now(UTC).isoformat(timespec="minutes"))
     active = [r for r in repos if r["name"] not in readonly]
     report["unread"] = {        # what this look could not tell: _carry()
@@ -343,7 +349,8 @@ async def check(weekly: bool = True) -> dict:
         "ci_runs": [r["name"] for r in active if r["ci"] in ("PENDING", "EXPECTED")],
         "ci_none": [r["name"] for r in active if not r["ci"]],
         "prs": [r["name"] for r in active if not r["prs_read"]],
-        "alerts": [r["name"] for r in active if r["name"] not in (alerts or {})], "refused": alerts is None}
+        "alerts": [r["name"] for r in active if r["name"] not in (alerts or {})], "refused": alerts is None,
+        "alerts_part": [name for name, (*_, whole) in mine.items() if not whole]}
     if complete and (weekly or previous is None):
         await set_state(_known_key(login), json.dumps(sorted(r["name"] for r in repos)))
     return report
@@ -421,9 +428,12 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     for kind, key, lists in (("red_ci", "repo", ("ci_runs",) if weekly else ("ci_runs", "ci_none")), ("stale_prs", "url", ("prs",))):
         now = {x[key] for x in report[kind]}
         report[kind] += [x for x in last.get(kind) or [] if x[key] not in now and kept(x["repo"], *lists)]
+    # Read in part, what is left counts as ones to look at: only when no look has said anything of the repository yet.
+    part = {repo for repo in unread.get("alerts_part", ()) if any(repo in (last.get(kind) or {}) for kind in ("vulns", "unpatched"))}
     for kind in ("vulns", "unpatched"):
         report[kind] = {**{repo: found for repo, found in (last.get(kind) or {}).items()
-                           if kept(repo, "alerts") and not (weekly and unread["refused"])}, **(report.get(kind) or {})}
+                           if repo in part or kept(repo, "alerts") and not (weekly and unread["refused"])},
+                        **{repo: found for repo, found in (report.get(kind) or {}).items() if repo not in part}}
     return report
 
 

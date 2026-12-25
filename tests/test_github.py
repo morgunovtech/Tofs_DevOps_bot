@@ -268,10 +268,17 @@ async def test_more_than_a_hundred_alerts_are_read_to_the_end(bot, db, monkeypat
         await github.run_watch()
         report = await github.last_report()
         assert report["vulns"] == {"me/site": 120} and report["unpatched"] == {"me/site": ["pillow"]}
-        state["no_more"] = True                                     # the rest was not read: counted as ones to look at
+        state["no_more"] = True                                     # the rest was not read: the last answer stays
         await github.run_watch()
         report = await github.last_report()
-        assert report["vulns"] == {"me/site": 250} and "error" not in report
+        assert report["vulns"] == {"me/site": 120} and report["unpatched"] == {"me/site": ["pillow"]} and "error" not in report
+        await set_state("gh:last_report", None)                     # nothing to keep: ones to look at, never silence
+        await github.run_watch()
+        assert (await github.last_report())["vulns"] == {"me/site": 250}
+        state["no_more"] = False
+        monkeypatch.setattr(github, "MAX_ALERT_PAGES", 2)
+        await github.run_watch()
+        assert (await github.last_report())["vulns"] == {"me/site": 250}
 
 
 async def test_every_gone_fork_gets_its_turn(bot, db, monkeypatch):

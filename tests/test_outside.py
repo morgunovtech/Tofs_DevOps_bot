@@ -438,6 +438,19 @@ async def test_an_address_that_changed_during_the_look_is_not_judged(bot, db, po
     monkeypatch.setattr(outside, "_probe", moved)
     await outside.run()
     assert bot.sent == [] and (await outside.verdicts())["job:nas"].icon == "⏳"
+    monkeypatch.setattr(outside, "_probe", real)
+    ports[VPS] = {22}
+    await outside.run_again()                           # at the new address, right away
+    assert len(bot.sent) == 1 and (await outside.verdicts())["job:nas"].bad == [22]
+
+    async def back(ip, others):
+        found = await real(ip, others)
+        await outside.note_address("nas", IP)
+        return found
+    monkeypatch.setattr(outside, "_probe", back)
+    ports[VPS] = set()                                  # nobody there any more: not «closed»
+    await outside.run()
+    assert len(bot.sent) == 1 and (await outside.verdicts())["job:nas"].bad == [22]
 
 
 async def test_each_port_says_its_own_time(bot, db, ports):
