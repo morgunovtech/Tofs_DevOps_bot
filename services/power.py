@@ -101,20 +101,29 @@ async def note(job: str, events: list[dict], send: Callable[[str], Awaitable], h
         was = await of(job)
         now, fresh = _hear(was, events, heard)
         if now.seen == was.seen:
-            return True
+            return job not in _unsaved or await _save(job, was)
         if any(e["event"] != "offline" for e in fresh) and not await send(message(job, now, fresh)):
             return False
         if job not in settings.heartbeat_jobs():
-            _unsaved.pop(job, None)
             return True                     # removed meanwhile: nothing of it stays
-        now = Power(now.seen, tuple(_kept(now.events)))
-        try:
-            await set_state(f"hb_power:{job}", json.dumps({"seen": now.seen, "events": now.events}))
-            _unsaved.pop(job, None)
-        except sqlite3.OperationalError as e:
-            health.db_write_failed(e)
-            _unsaved[job] = now
-        return True
+        return await _save(job, Power(now.seen, tuple(_kept(now.events))))
+
+
+async def _save(job: str, power: Power) -> bool:
+    """False — the database refused: known in memory, so not told again; the sender's repeat saves it."""
+    try:
+        await set_state(f"hb_power:{job}", json.dumps({"seen": power.seen, "events": power.events}))
+    except sqlite3.OperationalError as e:
+        health.db_write_failed(e)
+        _unsaved[job] = power
+        return False
+    _unsaved.pop(job, None)
+    return True
+
+
+def forget(job: str):
+    """The job is removed: added again under the same name, it starts clean."""
+    _unsaved.pop(job, None)
 
 
 def _gap_since(e: dict, heard: datetime | None) -> bool:

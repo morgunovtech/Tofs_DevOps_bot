@@ -250,20 +250,28 @@ async def test_a_database_that_refuses_the_write_does_not_repeat_the_message(bot
 
     monkeypatch.setattr(power, "set_state", full)
     lost = _ev("lost", _day())
-    await _post({"power": [lost]})
-    await _post({"power": [lost]})
+    assert [(await _post({"power": [lost]}))[0] for _ in range(2)] == [503, 503]
     assert len(bot.sent) == 1 and (await power.of("zima")).dark
     monkeypatch.setattr(power, "set_state", real)
+    assert (await _post({"power": [lost]}))[0] == 200 and len(bot.sent) == 1 and not power._unsaved
     await _post({"power": [_ev("back", _day() + timedelta(minutes=9))]})
     assert len(bot.sent) == 2 and "back" in await get_state("hb_power:zima") and not power._unsaved
 
 
-async def test_a_job_removed_while_its_message_was_on_the_way_leaves_nothing(bot, db):
+async def test_a_job_removed_while_its_message_was_on_the_way_leaves_nothing(bot, db, monkeypatch):
     await settings.add_heartbeat_job("zima", 60)
 
-    async def send(text):
+    async def send(text, priority):
         await settings.remove_heartbeat_job("zima")
         return True
 
-    assert await power.note("zima", [_ev("lost", _day())], send)
-    assert await get_state("hb_power:zima") is None
+    monkeypatch.setattr("web.webhook.notifier.send", send)
+    assert (await _post({"power": [_ev("lost", _day())], "kind": "server", "items": [ITEM]}))[0] == 404
+    assert await get_state("hb_power:zima") is None and await get_state("hb_status:zima") is None
+    assert "zima" not in await get_heartbeats()
+
+
+async def test_a_removed_job_is_forgotten_in_memory_too(bot, db):
+    power._unsaved["zima"] = power.Power(9, ({"event": "lost", "at": 1798177660},))
+    power.forget("zima")
+    assert not (await power.of("zima")).dark

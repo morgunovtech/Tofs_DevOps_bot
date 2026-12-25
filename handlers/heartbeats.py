@@ -300,6 +300,7 @@ async def cb_hb_remove_here(call: CallbackQuery):
         await call.message.answer(t(STALE_TAP))    # pressed while the bot was down: nothing is deleted
         return
     removed = known and await settings.remove_heartbeat_job(name)
+    power.forget(name)
     if removed:
         await heartbeats.forget_status(name)
     if call.data.startswith("hb_rm_ok:"):
@@ -338,6 +339,7 @@ async def cb_hb_del_ok(call: CallbackQuery):
         await call.message.answer(t(STALE_TAP))
         return
     await settings.remove_heartbeat_job(name)
+    power.forget(name)
     await heartbeats.forget_status(name)
     note = (t("\n\nОна была записана в переменной <code>HEARTBEAT_JOBS</code> на сервере бота. Там она может остаться — я её больше не жду.") if from_env else "")
     await render(call, t("🗑 «{name}» больше не жду.{note}").format(name=esc(name), note=note), back_button())

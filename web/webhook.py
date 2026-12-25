@@ -120,6 +120,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
             return web.Response(status=400, text=f"bad status: {e}")
         if events:
             told = await power.note(job, events, partial(notifier.send, priority=Priority.NORMAL), before)
+            if job not in settings.heartbeat_jobs():        # removed while the message was on its way
+                return web.Response(status=404, text="unknown job: add it in the bot first")
         if status is None:
             return _taken(told)
         # false: the lines only — and zima-server's health.sh keeps back the
@@ -148,8 +150,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
 
 
 def _taken(told: bool) -> web.Response:
-    """503: the events of the mains reached nobody (no owner yet, the bot is blocked) — the sender keeps them."""
-    return web.Response(text="ok") if told else web.Response(status=503, text="power: not delivered, try later")
+    """503: the events of the mains reached nobody (no owner yet, the bot is blocked) or were not saved — the sender keeps them."""
+    return web.Response(text="ok") if told else web.Response(status=503, text="power: not taken, try later")
 
 
 def _file_head(path: str) -> bytes:
