@@ -300,7 +300,8 @@ async def _look():
         new = x.key.startswith("job:") and not {*found.get("open", [])} <= {*old.get("open", [])}
         if (lost or new) and not await _awake(x):
             found = {"why": "stale", "unsure": True} if new else found | {"open": sorted({*found["open"], *lost}), "unsure": True}
-        if found.get("why") == "none" and old.get("unsure"):    # the look after its next mark is still owed
+        # The look after its next mark is still owed; what stays in the way (a shared address) is not asked at every mark.
+        if old.get("unsure") and "why" in found and (found["why"] == "none" or found["why"] != old.get("why")):
             found["unsure"] = True
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}

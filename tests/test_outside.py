@@ -439,6 +439,33 @@ async def test_a_look_that_is_owed_outlives_one_without_an_address(bot, db, port
     assert len(bot.sent) == 1 and (await outside.verdicts())["job:nas"].bad == [22]
 
 
+async def test_a_look_that_is_owed_outlives_a_short_trouble_and_not_a_lasting_one(bot, db, ports, monkeypatch):
+    await machine()
+    ports[IP] = {22}
+    await _marked(timedelta(hours=5))
+    await outside.run()
+    await outside.note_mark("nas", IP)
+    real, asked = outside._probe, []
+
+    async def no_way(ip, others):
+        asked.append(ip)
+        raise outside.CannotSee
+    monkeypatch.setattr(outside, "_probe", no_way)
+    await outside.run_again()
+    monkeypatch.setattr(outside, "_probe", real)
+    await outside.run_again()                           # the way is back: said now, not in half a day
+    assert len(bot.sent) == 1 and (await outside.verdicts())["job:nas"].bad == [22]
+    ports[IP] = {22, 445}
+    await _marked(timedelta(hours=5))
+    await outside.run()
+    await outside.note_mark("nas", IP)
+    monkeypatch.setattr(outside, "_probe", no_way)
+    asked.clear()
+    for _ in range(5):
+        await outside.run_again()
+    assert len(asked) == 2                              # once more, not at every mark
+
+
 async def test_an_address_that_changed_during_the_look_is_not_judged(bot, db, ports, monkeypatch):
     await machine()
     ports[IP] = {22}
