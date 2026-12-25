@@ -51,6 +51,7 @@ PR_STALE_AFTER = timedelta(days=7)
 # Long-lived branches that are part of how a repository works, not litter.
 KEEP_BRANCHES = frozenset({"gh-pages"})
 MAX_PAGES = 5          # 500 repositories — far beyond a personal account
+MAX_ALERT_PAGES = 20   # 2,000 alerts of one repository
 LIST_LIMIT = 5         # items per report line before «и ещё N»
 MAX_ASKED = 10         # gone forks whose parent is asked about in one look
 
@@ -63,8 +64,11 @@ pullRequests(states: OPEN, first: 50) {
 }
 refs(refPrefix: "refs/heads/", first: 100) { totalCount nodes { name } }
 """
-_ALERT_FIELDS = ("nameWithOwner vulnerabilityAlerts(states: OPEN, first: 100) { totalCount "
-                 "nodes { securityVulnerability { firstPatchedVersion { identifier } package { name } } } }")
+_ALERTS = ("totalCount pageInfo { hasNextPage endCursor } "
+           "nodes { securityVulnerability { firstPatchedVersion { identifier } package { name } } }")
+_ALERT_FIELDS = f"nameWithOwner vulnerabilityAlerts(states: OPEN, first: 100) {{ {_ALERTS} }}"
+_MORE_ALERTS = ("query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { "
+                f"vulnerabilityAlerts(states: OPEN, first: 100, after: $after) {{ {_ALERTS} }} }} }}")
 # What the owner has sent from a fork to its parent: merged, and not decided yet.
 _SENT = ("query($merged: String!, $open: String!) { merged: search(type: ISSUE, query: $merged, first: 50) { "
          "nodes { ... on PullRequest { headRepository { nameWithOwner } headRepositoryOwner { login } } } } "
@@ -254,8 +258,32 @@ def _by_patch(alerts: dict) -> tuple[int, list[str]]:
     return max((alerts.get("totalCount") or 0) - len(waits), 0), waits
 
 
-async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple[int, list[str]]] | None:
-    """{repo: its open Dependabot alerts by _by_patch, none included} of what
+async def _all_alerts(session: aiohttp.ClientSession, repo: str, alerts: dict) -> tuple[int, list[str], bool]:
+    """_by_patch of all the alerts of a repository, past the first hundred
+    too, and whether they were read to the end."""
+    owner, _, name = repo.partition("/")
+    nodes, page = [*(alerts.get("nodes") or [])], alerts.get("pageInfo") or {}
+    for _ in range(MAX_ALERT_PAGES - 1):
+        if not page.get("hasNextPage"):
+            break
+        try:
+            data = await _graphql(session, _MORE_ALERTS, {"owner": owner, "name": name, "after": page.get("endCursor")})
+        except GitHubError as e:
+            logger.info("The rest of the alerts of %s unavailable: %s", repo, err_text(e))
+            break
+        more = (data.get("repository") or {}).get("vulnerabilityAlerts")
+        if more is None:
+            break
+        nodes += more.get("nodes") or []
+        page = more.get("pageInfo") or {}
+    whole = not page.get("hasNextPage")
+    if not whole:
+        logger.warning("Alerts of %s: %d of %s read", repo, len(nodes), alerts.get("totalCount"))
+    return *_by_patch({**alerts, "nodes": nodes}), whole
+
+
+async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple[int, list[str], bool]] | None:
+    """{repo: its open Dependabot alerts by _all_alerts, none included} of what
     was read — {} when GitHub did not answer; None when the token may not
     read them (neither is «zero»)."""
     try:
@@ -266,7 +294,7 @@ async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple
     readable = [n for n in nodes if n.get("vulnerabilityAlerts") is not None]
     if not readable:
         return None
-    return {n["nameWithOwner"]: _by_patch(n["vulnerabilityAlerts"]) for n in readable}
+    return {(name := n["nameWithOwner"]): await _all_alerts(session, name, n["vulnerabilityAlerts"]) for n in readable}
 
 
 def _known_key(login: str) -> str:
@@ -312,8 +340,8 @@ async def check(weekly: bool = True) -> dict:
     deps = await updates.last_check() or {}
     skip = frozenset(p.get("url") or "" for p in deps.get("waiting_prs") or [])
     report = analyze(repos, previous if complete else None, skip_pr_urls=skip)
-    report.update(owner=login, vulns={name: n for name, (n, _) in mine.items() if n},
-                  unpatched={name: sorted(set(waits)) for name, (_, waits) in mine.items() if waits}, partial=holes,
+    report.update(owner=login, vulns={name: n for name, (n, *_) in mine.items() if n},
+                  unpatched={name: sorted(set(waits)) for name, (_, waits, _) in mine.items() if waits}, partial=holes,
                   checked_at=datetime.now(UTC).isoformat(timespec="minutes"))
     active = [r for r in repos if r["name"] not in readonly]
     report["unread"] = {        # what this look could not tell: _carry()
@@ -321,7 +349,8 @@ async def check(weekly: bool = True) -> dict:
         "ci_runs": [r["name"] for r in active if r["ci"] in ("PENDING", "EXPECTED")],
         "ci_none": [r["name"] for r in active if not r["ci"]],
         "prs": [r["name"] for r in active if not r["prs_read"]],
-        "alerts": [r["name"] for r in active if r["name"] not in (alerts or {})], "refused": alerts is None}
+        "alerts": [r["name"] for r in active if r["name"] not in (alerts or {})], "refused": alerts is None,
+        "alerts_part": [name for name, (*_, whole) in mine.items() if not whole]}
     if complete and (weekly or previous is None):
         await set_state(_known_key(login), json.dumps(sorted(r["name"] for r in repos)))
     return report
@@ -389,7 +418,11 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     Sunday only: an hour after a push they may not have started yet. So do
     the alerts of a token that may not read them: it says nothing of them."""
     unread = report.pop("unread", None)
-    if unread is None or last.get("owner") != report["owner"]:      # another account was connected
+    if unread is None:
+        return report
+    guessed = {*unread.get("alerts_part", ())}
+    report["guessed"] = sorted(guessed)      # their alerts were counted by a part of them
+    if last.get("owner") != report["owner"]:      # another account was connected
         return report
 
     def kept(repo: str, *lists: str) -> bool:
@@ -399,9 +432,14 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     for kind, key, lists in (("red_ci", "repo", ("ci_runs",) if weekly else ("ci_runs", "ci_none")), ("stale_prs", "url", ("prs",))):
         now = {x[key] for x in report[kind]}
         report[kind] += [x for x in last.get(kind) or [] if x[key] not in now and kept(x["repo"], *lists)]
+    # Read in part, what is left counts as ones to look at — unless an earlier look has read them all and found some.
+    said = {repo for kind in ("vulns", "unpatched") for repo in last.get(kind) or {}}
+    part = guessed & said - {*(last.get("guessed") or [])}
+    stay = part | {repo for repo in said if kept(repo, "alerts") and not (weekly and unread["refused"])}
     for kind in ("vulns", "unpatched"):
-        report[kind] = {**{repo: found for repo, found in (last.get(kind) or {}).items()
-                           if kept(repo, "alerts") and not (weekly and unread["refused"])}, **(report.get(kind) or {})}
+        report[kind] = {**{repo: found for repo, found in (last.get(kind) or {}).items() if repo in stay},
+                        **{repo: found for repo, found in (report.get(kind) or {}).items() if repo not in part}}
+    report["guessed"] = sorted(guessed - part | stay & {*(last.get("guessed") or [])})
     return report
 
 
@@ -432,7 +470,12 @@ async def _taken(session: aiohttp.ClientSession, login: str, fork: str, parent: 
 async def _less_taken(report: dict) -> dict:
     """The report without the forks that are gone because their work is done."""
     login, parents = report["owner"], await _parents(report["owner"])
-    forks = [name for name in report["gone"] if name in parents][:MAX_ASKED]
+    forks = sorted(name for name in report["gone"] if name in parents)
+    if len(forks) > MAX_ASKED:      # the next ones each time, or the rest would never be asked about
+        key = f"gh:forks_from:{login.lower()}"
+        last = await get_state(key) or ""
+        forks = [*(x for x in forks if x > last), *(x for x in forks if x <= last)][:MAX_ASKED]
+        await set_state(key, forks[-1])
     if forks:
         async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
             taken = [name for name in forks if await _taken(session, login, name, parents[name])]

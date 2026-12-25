@@ -888,6 +888,7 @@ STRINGS: dict[str, str] = {
     "👌 Так и должно быть": "👌 As it should be",
     "✅ {name}: порт {ports} из интернета больше не открыт.": "✅ {name}: port {ports} is no longer open from the internet.",
     " Был открыт {duration}.": " It was open for {duration}.",
+    " Были открыты: {ports}.": " They were open: {ports}.",
     "адрес домашний, из интернета её не видно": "a home address, not seen from the internet",
     "открыт порт {ports} — а должна быть закрыта": "port {ports} is open — it should be closed",
     "открыто только нужное: {ports}": "only what is needed is open: {ports}",
@@ -898,6 +899,8 @@ STRINGS: dict[str, str] = {
     "отсюда до неё не дойти — не смог проверить": "it cannot be reached from here — could not check",
     " · проверено {date}": " · checked {date}",
     "адрес не определился": "the address did not resolve",
+    "адрес мог смениться после последнего отчёта — посмотрю ещё раз сразу после следующего":
+        "the address may have changed since the last report — I will look again right after the next one",
     # ── services/billing.py, services/register.py, services/updates.py ────────────
     "списание": "charge",
     "спишется {amount}": "{amount} will be charged",

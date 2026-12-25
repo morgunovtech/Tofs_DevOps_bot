@@ -130,4 +130,7 @@ async def test_the_address_of_a_proxy_is_nobodys(db, monkeypatch):
         body = {"title": "NAS", "kind": "server", "items": [{"name": "x", "level": "ok", "text": "ok"}]}
         await client.post(url, json=body)
         await client.post(url, json=body, headers={"CF-Ray": "1"})
-    assert seen == ["127.0.0.1", None]
+        assert seen == ["127.0.0.1", None]
+        monkeypatch.setattr("web.webhook.outside.note_mark", note)
+        await client.get(url)                       # a plain mark: only confirms the address (tests/test_outside.py)
+    assert seen == ["127.0.0.1", None, "127.0.0.1"]

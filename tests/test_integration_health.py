@@ -498,7 +498,7 @@ async def test_a_partial_github_answer_is_said_and_archives_have_no_alerts(bot, 
         return "me", nodes, False, 2
 
     async def alerts(session, owner):
-        return {"me/old": (3, []), "me/site": (1, ["pillow"])}
+        return {"me/old": (3, [], True), "me/site": (1, ["pillow"], True)}
     monkeypatch.setattr(github, "_repositories", repositories)
     monkeypatch.setattr(github, "_alerts", alerts)
     report = await github.check()
