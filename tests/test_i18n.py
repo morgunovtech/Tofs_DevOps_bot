@@ -383,9 +383,15 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
     english_only(heartbeats.digest_line(late._replace(machine=True))[0])
     # The power where a machine stands: every step, the story after it, the silence it explains.
     now = int(datetime.now(UTC).timestamp())
-    for n, kinds in enumerate((["lost"], ["off"], ["on"], ["lost"], ["back"], ["lost", "back", "offline"])):
-        events = [{"id": now + 10 * n + i, "event": k, "at": now - 900 + i, "until": now, "charge": 58} for i, k in enumerate(kinds)]
-        english_only(await power.note("silent", events))
+
+
+    async def tell(text):
+        english_only(text)
+        return True
+
+    for n, kinds in enumerate((["lost", "back"] * 25, ["lost"], ["off"], ["on"], ["lost"], ["back"], ["lost", "back", "offline"])):
+        events = [{"id": now + 100 * n + i, "event": k, "at": now - 900 + i, "until": now, "charge": 58} for i, k in enumerate(kinds)]
+        await power.note("silent", events, tell)
     english_only(power.dark_words(power.Power(1, ({"event": "lost", "at": now},))))
     english_only(power.dark_words(power.Power(1, ({"event": "lost", "at": now}, {"event": "off", "at": now}))))
     english_only(power.dark_advice())

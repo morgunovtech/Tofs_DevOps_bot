@@ -105,7 +105,8 @@ async def test_a_silent_machine_that_said_the_power_was_gone(bot, db):
     now = datetime.now(UTC)
     status = heartbeats.parse_status({"kind": "server", "items": [ITEM]})
     await set_state("hb_status:zima", json.dumps({**status, "at": (now - timedelta(hours=3)).isoformat()}))
-    await power.note("zima", [_ev("lost", now - timedelta(hours=2, minutes=50)), _ev("off", now - timedelta(hours=2, minutes=30))])
+    await _post({"power": [_ev("lost", now - timedelta(hours=2, minutes=50)), _ev("off", now - timedelta(hours=2, minutes=30))]})
+    bot.sent.clear()
     await scheduler.run_heartbeat_watch()
     [m] = bot.sent
     assert "«zima» молчит 3 ч: там нет света с" in m["text"] and "выключилась в" in m["text"]
@@ -153,3 +154,55 @@ async def test_a_clock_that_runs_ahead_is_not_shown_as_the_future(bot, db):
     ahead = datetime.now(UTC) + timedelta(days=2)
     await _post({"power": [_ev("lost", ahead)]})
     assert f"{ahead:%-d} " not in bot.sent[0]["text"].split("света с")[1][:4]
+
+
+async def test_what_reached_nobody_is_told_by_the_repeat(bot, db, monkeypatch):
+    await settings.add_heartbeat_job("zima", 60)
+    lost = _ev("lost", _day())
+    taken = iter((False, True))
+    said = []
+
+    async def send(text, priority):
+        said.append(text)
+        return next(taken)
+
+    monkeypatch.setattr("web.webhook.notifier.send", send)
+    assert (await _post({"power": [lost]}))[0] == 503 and not (await power.of("zima")).dark
+    assert (await _post({"power": [lost]}))[0] == 200 and (await power.of("zima")).dark
+    assert (await _post({"power": [lost]}))[0] == 200 and len(said) == 2
+
+
+async def test_a_long_power_cut_keeps_its_beginning(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+    off = [{"id": int((d + timedelta(minutes=i)).timestamp()), "event": "offline", "at": int(d.timestamp()),
+            "until": int((d + timedelta(minutes=i)).timestamp())} for i in range(1, 60)]
+    await _post({"power": [_ev("lost", d), *off]})
+    for e in off:
+        e["id"] += 3600
+    await _post({"power": off[:30]})
+    await _post({"power": [_ev("back", d + timedelta(hours=9))]})
+    lines = bot.sent[-1]["text"].split("\n")
+    assert "свет вернулся. Как это было" in lines[0] and "10:47 — пропал свет" in lines[1] and "свет вернулся" in lines[-1]
+    assert any("и ещё событий" in line for line in lines) and len(lines) == power.LINES + 2
+    # Twenty blinks in one batch: the first is told too.
+    n = d + timedelta(hours=10)
+    await _post({"power": [_ev("back" if i % 2 else "lost", n + timedelta(minutes=i)) for i in range(40)]})
+    assert "20:47 — пропал свет" in bot.sent[-1]["text"].split("\n")[1]
+
+
+async def test_every_gap_of_one_batch_is_named(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+
+    def gap(a, b):
+        return {"id": int((d + timedelta(minutes=b)).timestamp()), "event": "offline",
+                "at": int((d + timedelta(minutes=a)).timestamp()), "until": int((d + timedelta(minutes=b)).timestamp())}
+
+    await _post({"power": [gap(0, 10), gap(20, 30)]})
+    words = power.offline_words(await power.of("zima"), d - timedelta(minutes=5))
+    assert "10:47 до" in words and "11:17." in words and words.count("с ") == 2
+    # Before a power cut in the same batch: a line of its story. «until» is the internet's alone.
+    await _post({"power": [gap(60, 70), {**_ev("lost", d + timedelta(minutes=71)), "until": "x"}, _ev("back", d + timedelta(minutes=90))]})
+    [m] = bot.sent
+    assert "11:57 — вернулся интернет" in m["text"] and "11:58 — пропал свет" in m["text"]

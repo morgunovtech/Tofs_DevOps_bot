@@ -704,7 +704,9 @@ STRINGS: dict[str, str] = {
     "там нет света с {since}, работала от батареи": "no power there since {since}, it was running on the battery",
     "Делать ничего не нужно: вернётся свет — вернётся и она, и я расскажу, как это было.":
         "Nothing to do: when the power is back, so is the machine, and I will tell you how it went.",
-    "Не было интернета: с {since} до {until}.": "There was no internet from {since} to {until}.",
+    "с {since} до {until}": "from {since} to {until}",
+    "Не было интернета: {gaps}.": "There was no internet {gaps}.",
+    "… и ещё событий: {n} …": "… and {n} more events …",
     "В отчёте всё в порядке.": "Its report says all is well.",
     "✅ «{job}» снова на связи — без связи было {away}.": "✅ «{job}» is in touch again — it was out of touch for {away}.",
     "✅ «{job}» вышел на связь — теперь слежу за ним.": "✅ «{job}» checked in — I am watching it now.",

@@ -18,7 +18,9 @@ send and sends it once there is a connection, so an event may be hours old.
 twice (the answer got lost) is told once. An event of a kind the bot does not
 know is skipped. This is not a mark: only the report says how the machine is."""
 
+import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
@@ -30,7 +32,9 @@ from utils.text import esc
 EVENTS = ("lost", "off", "on", "back", "offline")
 DARK = ("lost", "off")
 MAX_EVENTS = 60
-KEEP = 20                                   # events of one power cut
+KEEP = 60                                   # events of one power cut, remembered
+LINES = 40                                  # and told: a message has room for so many
+_turn = asyncio.Lock()
 EPOCHS = range(10**9, 4 * 10**9)            # 2001 … 2096: what a time can be
 
 
@@ -68,7 +72,8 @@ def parse(raw) -> list[dict]:
         charge = e.get("charge")
         if charge is not None and (type(charge) is not int or not 0 <= charge <= 100):
             raise ValueError(f"power[{i}].charge: 0 to 100")
-        out.append({k: e[k] for k in ("id", "event", "at", "until", "charge") if e.get(k) is not None})
+        out.append({k: e[k] for k in ("id", "event", "at", "charge") if e.get(k) is not None}
+                   | ({"until": e["until"]} if kind == "offline" else {}))
     return sorted(out, key=lambda e: e["id"])
 
 
@@ -80,32 +85,49 @@ async def of(job: str) -> Power:
         return Power()
 
 
-async def note(job: str, events: list[dict]) -> str | None:
-    """Remember the new events of a request; the message about them, or None
-    when they say nothing new about the mains."""
-    was = await of(job)
-    seen, kept, news = was.seen, list(was.events), False
+async def note(job: str, events: list[dict], send: Callable[[str], Awaitable]) -> bool:
+    """Tell the new events of a request and remember them — in this order: what
+    `send` did not take is not «told», and the sender's repeat tells it. False then."""
+    async with _turn:                       # a repeat may come while the first is still being sent
+        was = await of(job)
+        now, news = _hear(was, events)
+        if now.seen == was.seen:
+            return True
+        if news and not await send(message(job, now)):
+            return False
+        await set_state(f"hb_power:{job}", json.dumps({"seen": now.seen, "events": _kept(now.events)}))
+        return True
+
+
+def _hear(was: Power, events: list[dict]) -> tuple[Power, bool]:
+    """What is known with the new events, and whether they say something new about the mains."""
+    seen, news = was.seen, False
+    # A power cut told to its end is over: what comes now is another story.
+    known = list(was.events) if was.dark else []
     for e in events:
         if e["id"] <= seen:
             continue
         seen = e["id"]
-        now = Power(seen, tuple(kept))
-        if e["event"] in DARK:
-            if now.dark and e["event"] == "lost":
+        kind, last = e["event"], Power(seen, tuple(known)).last
+        if kind != "offline":
+            dark = bool(last) and last["event"] in DARK
+            if dark and kind in ("lost", last["event"]):
                 continue                    # the same power cut, said again after a restart
-            if not now.dark and not news:
-                kept = []                   # the last one was told to its end
-        elif e["event"] == "offline" and not now.dark and not news:
-            kept = []                       # no power cut around it: only the internet
-        elif e["event"] in ("on", "back") and not now.dark:
-            continue                        # the end of a power cut nobody heard of
-        news = news or e["event"] != "offline"
-        kept.append(e)
-    if seen == was.seen:
-        return None
-    power = Power(seen, tuple(kept[-KEEP:]))
-    await set_state(f"hb_power:{job}", json.dumps({"seen": power.seen, "events": power.events}))
-    return message(job, power) if news else None
+            if not dark and kind in ("on", "back"):
+                continue                    # the end of a power cut nobody heard of
+            news = True
+        known.append(e)
+    if not known:
+        known = list(was.events)            # nothing but repeats: the last story stays as it was
+    return Power(seen, tuple(known)), news
+
+
+def _kept(events: tuple[dict, ...]) -> list[dict]:
+    """KEEP events at most; the internet goes first: without its «lost» a «back» would not be told."""
+    out = list(events)
+    while len(out) > KEEP:
+        out.pop(next((i for i, e in enumerate(out) if e["event"] == "offline"), 0))
+    return out
 
 
 def _at(epoch: int) -> str:
@@ -162,6 +184,9 @@ def story(power: Power) -> list[str]:
         }[e["event"]]
         at = e.get("until", e["at"])
         lines.append("• " + words.format(at=_at(at), charge=_charge(e), since=_at(e["at"])))
+    if len(lines) > LINES:
+        half = LINES // 2
+        lines[half:-half] = [t("… и ещё событий: {n} …").format(n=len(lines) - 2 * half)]
     return lines
 
 
@@ -180,7 +205,8 @@ def dark_advice() -> str:
 def offline_words(power: Power, heard: datetime | None) -> str | None:
     """«Не было интернета: с 12:00 до 15:00.» when that is what the silence since `heard` was
     and no story of a power cut has said so already."""
-    gap = power.events[-1] if power.events and power.last is None else None
-    if gap is None or heard is None or datetime.fromtimestamp(gap["until"], UTC) < heard + timedelta(minutes=1):
+    if power.last is not None or heard is None:
         return None
-    return t("Не было интернета: с {since} до {until}.").format(since=_at(gap["at"]), until=_at(gap["until"]))
+    gaps = [t("с {since} до {until}").format(since=_at(e["at"]), until=_at(e["until"])) for e in power.events
+            if datetime.fromtimestamp(e["until"], UTC) >= heard + timedelta(minutes=1)]
+    return t("Не было интернета: {gaps}.").format(gaps=", ".join(gaps[-LINES:])) if gaps else None
