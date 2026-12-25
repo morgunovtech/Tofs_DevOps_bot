@@ -213,6 +213,24 @@ async def test_a_dead_link_a_tap_found_is_rechecked_in_every_crawl(db):
         assert "✅" in await card()
 
 
+async def test_a_tap_between_two_crawls_does_not_hide_an_unsure_link(db):
+    """404 in a crawl, 200 for a tap, 503 in the next crawl: the problem is
+    still open, so the card does not say that every link opens."""
+    code = {"now": 404}
+
+    async def page(_):
+        return web.Response(status=code["now"])
+
+    html = "".join(f'<a href="/p/{i}">{i}</a>' for i in range(2))
+    async with TestServer(_app({"/": _page(html), "/p/0": page, "/p/1": _page("ok")}), host="localhost") as site:
+        url = str(site.make_url("/"))
+        for now, manage in ((404, True), (200, False), (503, True)):
+            code["now"] = now
+            r = await check_links(url, manage=manage)
+    card = "\n".join(_links_lines((await sitestatus.get(r.site_id))["links"]))
+    assert "/p/0 — " in card and "✅" not in card
+
+
 async def test_the_card_counts_the_unsure_links_it_does_not_list(db):
     code = {"now": 404}
 

@@ -353,7 +353,8 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
         # A manual check writes only the marks of what it found: those count too.
         old = (await sitestatus.known_marks(site_id, "links")).get("marks", [])
         known, in_window = set(_known_broken(await get_state(f"links_broken:{site_id}"))), set(picked)
-        known |= {u for u in links if old and marks([u])[0] in old}
+        dead = set(old)
+        known |= {u for u in links if dead and marks([u])[0] in dead}
         checked = picked + [u for u in sorted(known) if u in on_page and u not in in_window]
         r.checked = len(checked)
         own = asyncio.Semaphore(OWN_SLOTS)
@@ -410,7 +411,7 @@ async def _crawl(url: str, site_id: int, manage: bool, slots: asyncio.Semaphore,
     await save_check(site_id, "links", r.status, details=details)
     waits = marks(c.url for c in r.pending)     # no answer this time: known broken stays so
     now = marks(b.url for b in r.broken) + [m for m in old if m in waits]
-    unsure = [c for c in r.pending if marks([c.url])[0] in old]
+    unsure = [c for c in r.pending if c.url in waiting]
     await sitestatus.update(site_id, "links", status=r.status, broken=len(r.broken),
                             pending=len(r.pending), total=r.total_links,
                             marks=now,
