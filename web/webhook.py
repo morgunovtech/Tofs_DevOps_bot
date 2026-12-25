@@ -119,7 +119,7 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         except (ValueError, heartbeats.StatusError) as e:
             return web.Response(status=400, text=f"bad status: {e}")
         if events:
-            told = await power.note(job, events, partial(notifier.send, priority=Priority.NORMAL))
+            told = await power.note(job, events, partial(notifier.send, priority=Priority.NORMAL), before)
         if status is None:
             return _taken(told)
         # false: the lines only — and zima-server's health.sh keeps back the

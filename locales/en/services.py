@@ -706,6 +706,8 @@ STRINGS: dict[str, str] = {
         "Nothing to do: when the power is back, so is the machine, and I will tell you how it went.",
     "с {since} до {until}": "from {since} to {until}",
     "Не было интернета: {gaps}.": "There was no internet {gaps}.",
+    "Что было до этого и сейчас:": "What came before, and now:",
+    "ещё не присылала отчёт: {dark}": "has not sent a report yet: {dark}",
     "… и ещё событий: {n} …": "… and {n} more events …",
     "В отчёте всё в порядке.": "Its report says all is well.",
     "✅ «{job}» снова на связи — без связи было {away}.": "✅ «{job}» is in touch again — it was out of touch for {away}.",

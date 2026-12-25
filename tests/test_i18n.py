@@ -389,12 +389,15 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
         english_only(text)
         return True
 
-    for n, kinds in enumerate((["lost", "back"] * 25, ["lost"], ["off"], ["on"], ["lost"], ["back"], ["lost", "back", "offline"])):
+    for n, kinds in enumerate((["lost", "back"] * 25, ["lost", "back", "lost"], ["back"], ["lost"], ["off"], ["on"], ["lost"], ["back"], ["lost", "back", "offline"])):
         events = [{"id": now + 100 * n + i, "event": k, "at": now - 900 + i, "until": now, "charge": 58} for i, k in enumerate(kinds)]
         await power.note("silent", events, tell)
     english_only(power.dark_words(power.Power(1, ({"event": "lost", "at": now},))))
     english_only(power.dark_words(power.Power(1, ({"event": "lost", "at": now}, {"event": "off", "at": now}))))
     english_only(power.dark_advice())
+    monkeypatch.setitem(settings_service._o.hb_jobs, "new", 60)
+    await power.note("new", [{"id": 1, "event": "lost", "at": now}], tell)
+    english_only(heartbeats.digest_line(await heartbeats.job_state("new", 60, None))[0])
     english_only(power.offline_words(power.Power(1, ({"event": "offline", "at": now - 900, "until": now},)),
                                      datetime.now(UTC) - timedelta(hours=1)))
     english_only(heartbeats.digest_line(late._replace(machine=True, dark="x"))[0])

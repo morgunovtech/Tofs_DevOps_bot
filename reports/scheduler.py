@@ -2030,8 +2030,6 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
             text = Brief(f"{head}\n{expl.meaning}\n\n"
                          + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause)) + f"\n\n{steps}",
                          f"{head}\n\n{steps}")
-            if job.dark:      # it said why before it went silent: nothing to guess and nothing to do
-                text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice()}"
         else:
             # Never in touch at all: the task was added but not connected —
             # nothing failed, so no «крон упал»; the fix is one tap.
@@ -2039,6 +2037,8 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
                      "Жду связи {rhythm}, но её ещё не было, и я не могу сказать, работает ли «{job}».\n\n"
                      "Такой бот или задача есть — нажми «Подключить», там всё по шагам. "
                      "Нет — «Удалить».").format(job=esc(name), rhythm=heartbeats.every(interval_min))
+        if job.dark:          # it said why before it went silent: nothing to guess and nothing to do
+            text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice()}"
         sent = await notifier.send(text, reply_markup=heartbeat_keyboard([name], seen={name} if job.heard else set()))
         if sent:
             await set_state(f"hb_alerted:{name}", now.isoformat())

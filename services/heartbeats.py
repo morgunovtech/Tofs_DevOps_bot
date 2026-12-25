@@ -171,16 +171,18 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
         words = t("молчит {duration}").format(duration=fmt_duration(ago))
         return Job(name, "🟠", f"{words}: {dark}" if dark else words, interval, ago, heard=heard,
                    machine=bool(dark or (status and status.get("server"))), dark=dark)
+    if dark := await _dark(name, None):     # no report yet, but it did say why
+        return Job(name, "🟠", t("ещё не присылала отчёт: {dark}").format(dark=dark), interval, None, machine=True, dark=dark)
     if await get_state(f"hb_alerted:{name}"):
         return Job(name, humanize.UNCHECKED, t("так и не выходит на связь — подключали?"), interval, None)
     return Job(name, "⏳", t("пока не выходит на связь"), interval, None)
 
 
-async def _dark(name: str, heard: datetime) -> str | None:
+async def _dark(name: str, heard: datetime | None) -> str | None:
     """The power cut a silent machine told of. Heard from after it had shut
     down, it did come up: what it said then is no longer why it is silent."""
     cut = await power.of(name)
-    if not cut.dark or (cut.last["event"] == "off" and heard.timestamp() > cut.last["at"] + 300):
+    if not cut.dark or (heard and cut.last["event"] == "off" and heard.timestamp() > cut.last["at"] + 300):
         return None
     return power.dark_words(cut)
 

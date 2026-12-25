@@ -14,17 +14,19 @@ send and sends it once there is a connection, so an event may be hours old.
   back     the mains is back, it never went off
   offline  there was no internet: "at" … "until"
 
-"at" and "until" are epoch seconds. "id" grows with every event: what was sent
+"at" and "until" are epoch seconds. "id" is a number that grows with every event: what was sent
 twice (the answer got lost) is told once. An event of a kind the bot does not
 know is skipped. This is not a mark: only the report says how the machine is."""
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 from db.database import get_state, set_state
+from services import health, settings
 from utils.clock import stamp, to_local
 from utils.i18n import fmt_duration, t
 from utils.text import esc
@@ -35,6 +37,7 @@ MAX_EVENTS = 60
 KEEP = 60                                   # events of one power cut, remembered
 LINES = 40                                  # and told: a message has room for so many
 _turn = asyncio.Lock()
+_unsaved: dict[str, "Power"] = {}            # told, but the database refused the write: not told again
 EPOCHS = range(10**9, 4 * 10**9)            # 2001 … 2096: what a time can be
 
 
@@ -66,18 +69,23 @@ def parse(raw) -> list[dict]:
         kind = e.get("event")
         if kind not in EVENTS:
             continue
-        for key in ("id", "at") + (("until",) if kind == "offline" else ()):
+        if type(e.get("id")) is not int or not 0 < e["id"] < 2**53:
+            raise ValueError(f"power[{i}].id: a number that grows")
+        for key in ("at",) + (("until",) if kind == "offline" else ()):
             if type(e.get(key)) is not int or e[key] not in EPOCHS:
                 raise ValueError(f"power[{i}].{key}: epoch seconds")
         charge = e.get("charge")
         if charge is not None and (type(charge) is not int or not 0 <= charge <= 100):
             raise ValueError(f"power[{i}].charge: 0 to 100")
         out.append({k: e[k] for k in ("id", "event", "at", "charge") if e.get(k) is not None}
-                   | ({"until": e["until"]} if kind == "offline" else {}))
+                   # A clock set right in between: refused, it would come back forever and hold up the rest.
+                   | ({"until": e["until"], "at": min(e["at"], e["until"])} if kind == "offline" else {}))
     return sorted(out, key=lambda e: e["id"])
 
 
 async def of(job: str) -> Power:
+    if job in _unsaved:
+        return _unsaved[job]
     try:
         raw = json.loads(await get_state(f"hb_power:{job}") or "null")
         return Power(raw["seen"], tuple(raw["events"]))
@@ -85,25 +93,40 @@ async def of(job: str) -> Power:
         return Power()
 
 
-async def note(job: str, events: list[dict], send: Callable[[str], Awaitable]) -> bool:
+async def note(job: str, events: list[dict], send: Callable[[str], Awaitable], heard: datetime | None = None) -> bool:
     """Tell the new events of a request and remember them — in this order: what
-    `send` did not take is not «told», and the sender's repeat tells it. False then."""
+    `send` did not take is not «told», and the sender's repeat tells it. False then.
+    `heard` — when the job was last in touch: a gap in the internet since then is still to be named."""
     async with _turn:                       # a repeat may come while the first is still being sent
         was = await of(job)
-        now, news = _hear(was, events)
+        now, fresh = _hear(was, events, heard)
         if now.seen == was.seen:
             return True
-        if news and not await send(message(job, now)):
+        if any(e["event"] != "offline" for e in fresh) and not await send(message(job, now, fresh)):
             return False
-        await set_state(f"hb_power:{job}", json.dumps({"seen": now.seen, "events": _kept(now.events)}))
+        if job not in settings.heartbeat_jobs():
+            _unsaved.pop(job, None)
+            return True                     # removed meanwhile: nothing of it stays
+        now = Power(now.seen, tuple(_kept(now.events)))
+        try:
+            await set_state(f"hb_power:{job}", json.dumps({"seen": now.seen, "events": now.events}))
+            _unsaved.pop(job, None)
+        except sqlite3.OperationalError as e:
+            health.db_write_failed(e)
+            _unsaved[job] = now
         return True
 
 
-def _hear(was: Power, events: list[dict]) -> tuple[Power, bool]:
-    """What is known with the new events, and whether they say something new about the mains."""
-    seen, news = was.seen, False
-    # A power cut told to its end is over: what comes now is another story.
-    known = list(was.events) if was.dark else []
+def _gap_since(e: dict, heard: datetime | None) -> bool:
+    return heard is None or datetime.fromtimestamp(e["until"], UTC) >= heard + timedelta(minutes=1)
+
+
+def _hear(was: Power, events: list[dict], heard: datetime | None) -> tuple[Power, list[dict]]:
+    """What is known with the new events, and which of them are news."""
+    seen, fresh = was.seen, []
+    # A power cut told to its end is over: what comes now is another story. Gaps in the internet nobody named yet stay.
+    known = (list(was.events) if was.dark else
+             [e for e in was.events if _gap_since(e, heard)] if was.last is None else [])
     for e in events:
         if e["id"] <= seen:
             continue
@@ -115,11 +138,11 @@ def _hear(was: Power, events: list[dict]) -> tuple[Power, bool]:
                 continue                    # the same power cut, said again after a restart
             if not dark and kind in ("on", "back"):
                 continue                    # the end of a power cut nobody heard of
-            news = True
         known.append(e)
+        fresh.append(e)
     if not known:
         known = list(was.events)            # nothing but repeats: the last story stays as it was
-    return Power(seen, tuple(known)), news
+    return Power(seen, tuple(known)), fresh
 
 
 def _kept(events: tuple[dict, ...]) -> list[dict]:
@@ -152,15 +175,19 @@ def _since(power: Power) -> dict:
     return first
 
 
-def message(job: str, power: Power) -> str:
+def message(job: str, power: Power, fresh: list[dict] | tuple = ()) -> str:
+    """`fresh` — the events nobody was told of yet: a power cut that came and went among them is told
+    under the present one."""
     last, name = power.last, esc(job)
     since = _at(_since(power)["at"])
+    earlier = ("\n".join(["", "", t("Что было до этого и сейчас:"), *story(Power(0, tuple(fresh)))])
+               if any(e["event"] in ("on", "back") for e in fresh) else "")
     if last["event"] == "lost":
         return t("🟠 «{job}»: там нет света с {since}. Работает от батареи{charge}. Вернётся свет — напишу.").format(
-            job=name, since=since, charge=_charge(last))
+            job=name, since=since, charge=_charge(last)) + earlier
     if last["event"] == "off":
         return t("🟠 «{job}» выключается: света нет с {since}, батарея садится{charge}. Включится сама, когда свет "
-                 "вернётся, — тогда и напишу.").format(job=name, since=since, charge=_charge(last))
+                 "вернётся, — тогда и напишу.").format(job=name, since=since, charge=_charge(last)) + earlier
     kinds = [e["event"] for e in power.events]
     if kinds == ["lost", "back"]:
         gone = fmt_duration(max(power.events[1]["at"] - power.events[0]["at"], 60) / 60)
@@ -208,5 +235,5 @@ def offline_words(power: Power, heard: datetime | None) -> str | None:
     if power.last is not None or heard is None:
         return None
     gaps = [t("с {since} до {until}").format(since=_at(e["at"]), until=_at(e["until"])) for e in power.events
-            if datetime.fromtimestamp(e["until"], UTC) >= heard + timedelta(minutes=1)]
+            if _gap_since(e, heard)]
     return t("Не было интернета: {gaps}.").format(gaps=", ".join(gaps[-LINES:])) if gaps else None

@@ -3,6 +3,7 @@ once, told as one story after an outage nobody could hear of — and the
 reason a silent machine is silent, instead of «go and check»."""
 
 import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -140,7 +141,7 @@ async def test_two_cuts_in_one_batch_are_both_told(bot, db):
 async def test_what_is_not_power_events_is_refused(bot, db):
     await settings.add_heartbeat_job("zima", 60)
     good = _ev("lost", _day())
-    for bad in ("x", [], [1], [{**good, "at": "now"}], [{**good, "at": 5}], [{**good, "id": True}], [{**good, "charge": 101}],
+    for bad in ("x", [], [1], [{**good, "at": "now"}], [{**good, "at": 5}], [{**good, "id": True}], [{**good, "id": 0}], [{**good, "charge": 101}],
                 [{**good, "event": "offline"}], [good] * (power.MAX_EVENTS + 1)):
         status, text = await _post({"power": bad})
         assert status == 400 and "power" in text, bad
@@ -206,3 +207,63 @@ async def test_every_gap_of_one_batch_is_named(bot, db):
     await _post({"power": [gap(60, 70), {**_ev("lost", d + timedelta(minutes=71)), "until": "x"}, _ev("back", d + timedelta(minutes=90))]})
     [m] = bot.sent
     assert "11:57 — вернулся интернет" in m["text"] and "11:58 — пропал свет" in m["text"]
+
+
+async def test_gaps_of_two_requests_are_both_named(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+    for n, (a, b) in enumerate(((0, 10), (20, 30)), 1):          # a counter is as good an id as a time
+        await _post({"power": [{"id": n, "event": "offline", "at": int((d + timedelta(minutes=a)).timestamp()),
+                                "until": int((d + timedelta(minutes=b)).timestamp())}]})
+    assert power.offline_words(await power.of("zima"), d).count("с ") == 2
+    # Set right in between, the clock ran backwards: taken, not refused forever.
+    assert (await _post({"power": [{"id": 3, "event": "offline", "at": int(d.timestamp()) + 99, "until": int(d.timestamp())}]}))[0] == 200
+
+
+async def test_a_cut_that_ended_before_the_present_one_is_told_too(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+    await _post({"power": [_ev(e, d + timedelta(minutes=m)) for e, m in (("lost", 0), ("back", 5), ("lost", 30))]})
+    lines = bot.sent[0]["text"].split("\n")
+    assert "11:17" in lines[0] and "Работает от батареи" in lines[0] and "10:47 — пропал свет" in lines[3] and len(lines) == 6
+    await _post({"power": [_ev("off", d + timedelta(minutes=40))]})
+    assert "\n" not in bot.sent[1]["text"]                        # told already
+
+
+async def test_no_report_yet_but_the_power_is_known_to_be_gone(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", "2000-01-01T00:00:00+00:00")
+    await _post({"power": [_ev("lost", _day())]})
+    bot.sent.clear()
+    await scheduler.run_heartbeat_watch()
+    assert "ещё не присылала отчёт: там нет света" in bot.sent[0]["text"] and "не подключили" not in bot.sent[0]["text"]
+    card, _ = await hb_screens.job_screen("zima")
+    assert "нет света" in card and "не подключили" not in card
+
+
+async def test_a_database_that_refuses_the_write_does_not_repeat_the_message(bot, db, monkeypatch):
+    await settings.add_heartbeat_job("zima", 60)
+    real = power.set_state
+
+    async def full(key, value):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(power, "set_state", full)
+    lost = _ev("lost", _day())
+    await _post({"power": [lost]})
+    await _post({"power": [lost]})
+    assert len(bot.sent) == 1 and (await power.of("zima")).dark
+    monkeypatch.setattr(power, "set_state", real)
+    await _post({"power": [_ev("back", _day() + timedelta(minutes=9))]})
+    assert len(bot.sent) == 2 and "back" in await get_state("hb_power:zima") and not power._unsaved
+
+
+async def test_a_job_removed_while_its_message_was_on_the_way_leaves_nothing(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+
+    async def send(text):
+        await settings.remove_heartbeat_job("zima")
+        return True
+
+    assert await power.note("zima", [_ev("lost", _day())], send)
+    assert await get_state("hb_power:zima") is None
