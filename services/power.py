@@ -115,7 +115,8 @@ async def _save(job: str, power: Power) -> bool:
         await set_state(f"hb_power:{job}", json.dumps({"seen": power.seen, "events": power.events}))
     except sqlite3.OperationalError as e:
         health.db_write_failed(e)
-        _unsaved[job] = power
+        if job in settings.heartbeat_jobs():
+            _unsaved[job] = power
         return False
     _unsaved.pop(job, None)
     return True
@@ -132,7 +133,7 @@ def _gap_since(e: dict, heard: datetime | None) -> bool:
 
 def _hear(was: Power, events: list[dict], heard: datetime | None) -> tuple[Power, list[dict]]:
     """What is known with the new events, and which of them are news."""
-    seen, fresh = was.seen, []
+    seen, fresh, now = was.seen, [], int(datetime.now(UTC).timestamp())
     # A power cut told to its end is over: what comes now is another story. Gaps in the internet nobody named yet stay.
     known = (list(was.events) if was.dark else
              [e for e in was.events if _gap_since(e, heard)] if was.last is None else [])
@@ -147,6 +148,8 @@ def _hear(was: Power, events: list[dict], heard: datetime | None) -> tuple[Power
                 continue                    # the same power cut, said again after a restart
             if not dark and kind in ("on", "back"):
                 continue                    # the end of a power cut nobody heard of
+        # A sender whose clock runs ahead: what it tells of has happened already.
+        e |= {k: min(e[k], now) for k in ("at", "until") if k in e}
         known.append(e)
         fresh.append(e)
     if not known:

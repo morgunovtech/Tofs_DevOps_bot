@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
+from conftest import FakeCall
 
 from db.database import get_heartbeats, get_state, set_state
 from handlers import heartbeats as hb_screens
@@ -274,4 +275,25 @@ async def test_a_job_removed_while_its_message_was_on_the_way_leaves_nothing(bot
 async def test_a_removed_job_is_forgotten_in_memory_too(bot, db):
     power._unsaved["zima"] = power.Power(9, ({"event": "lost", "at": 1798177660},))
     power.forget("zima")
+    assert not (await power.of("zima")).dark
+
+
+async def test_a_shutdown_told_by_a_clock_that_runs_ahead_does_not_explain_a_later_silence(bot, db):
+    await settings.add_heartbeat_job("zima", 60)
+    now = datetime.now(UTC)
+    await _post({"power": [_ev("lost", now + timedelta(hours=5)), _ev("off", now + timedelta(hours=6))]})
+    assert (await power.of("zima")).last["at"] <= datetime.now(UTC).timestamp()
+    assert await heartbeats._dark("zima", now + timedelta(hours=1)) is None      # it came up and reported
+
+
+async def test_a_job_whose_removal_the_database_refused_is_forgotten_in_memory(bot, db, monkeypatch):
+    await settings.add_heartbeat_job("zima", 60)
+    power._unsaved["zima"] = power.Power(9, ({"event": "lost", "at": 1798177660},))
+
+    async def refuse(name):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(settings, "remove_heartbeat_job", refuse)
+    with pytest.raises(sqlite3.OperationalError):
+        await hb_screens.cb_hb_del_ok(FakeCall("hb_del_ok:zima"))
     assert not (await power.of("zima")).dark
