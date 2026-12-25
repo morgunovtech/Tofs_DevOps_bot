@@ -704,6 +704,22 @@ STRINGS: dict[str, str] = {
     "там нет света с {since}, работала от батареи": "no power there since {since}, it was running on the battery",
     "Делать ничего не нужно: вернётся свет — вернётся и она, и я расскажу, как это было.":
         "Nothing to do: when the power is back, so is the machine, and I will tell you how it went.",
+    "✅ «{job}» снова видит свой ИБП — не видела {gone}, с {since}.":
+        "✅ «{job}» sees its UPS again — it did not for {gone}, since {since}.",
+    "🟠 «{job}» не видит свой ИБП с {since}. Пропадёт свет — она об этом не узнает и не выключится как следует, когда сядет батарея.":
+        "🟠 «{job}» has not seen its UPS since {since}. If the power goes, it will not know, and will not shut down properly when the battery runs out.",
+    "По USB его тоже не видно: попроси того, кто дома, проверить, включён ли ИБП и вставлен ли USB-кабель от него.":
+        "It is not on USB either: ask someone at home to check that the UPS is on and its USB cable is plugged in.",
+    "Кабель на месте, по USB ИБП виден: не отвечает программа на самой машине (NUT), её и нужно перезапустить. Ехать туда незачем.":
+        "The cable is in place, the UPS is there on USB: it is the program on the machine itself (NUT) that does not answer, and that needs a restart. No need to go there.",
+    "Либо отошёл USB-кабель — его может проверить тот, кто дома, — либо не отвечает программа на самой машине (NUT).":
+        "Either the USB cable has come loose — someone at home can check it — or the program on the machine itself (NUT) does not answer.",
+    "Батареи осталось {charge} %.": "The battery has {charge}% left.",
+    "Батарея заряжается несколько часов: если за это время свет пропадёт снова, машина может выключиться раньше обычного.":
+        "The battery takes several hours to charge: if the power goes again before that, the machine may shut down sooner than usual.",
+    "там пропал свет ({since}), и она выключилась ({at})": "the power there went ({since}), and it shut down ({at})",
+    "Вернулся ли свет, отсюда не видно. Если дома он уже есть, ИБП мог остаться выключенным: попроси того, кто дома, нажать кнопку на ИБП. Если света ещё нет, делать ничего не нужно.":
+        "I can't see from here whether the power is back. If it is, the UPS may have stayed off: ask someone at home to press the button on the UPS. If there is no power yet, there is nothing to do.",
     "с {since} до {until}": "from {since} to {until}",
     "Не было интернета: {gaps}.": "There was no internet {gaps}.",
     "Что было до этого и сейчас:": "What came before, and now:",
