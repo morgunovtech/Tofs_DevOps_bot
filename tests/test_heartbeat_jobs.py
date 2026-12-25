@@ -398,9 +398,10 @@ async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, d
     assert heartbeats.status_items(job, status)[0][2] == "молчит — не знаю, что сейчас"
     await scheduler.run_heartbeat_watch()
     assert len(bot.sent) == 1 and "«zima» молчит: последний раз на связи 3 ч назад" in bot.sent[0]["text"]
-    # A whole machine is silent, not a cron job: power and internet first.
-    assert heartbeats.digest_line(job)[0].endswith("проверь, есть ли там свет и интернет")
+    # A whole machine is silent, not a cron job: what cannot be told from here is said, not sent to be checked.
+    assert heartbeats.digest_line(job)[0].endswith("отсюда не различить")
     assert "свет и интернет" in bot.sent[0]["text"] and "запускается ли задача" not in bot.sent[0]["text"]
+    assert "Проверить, есть ли там" not in bot.sent[0]["text"]
     card, _ = await hb_screens.job_screen("zima")
     assert "свет и интернет" in card and "задача не запустилась" not in card
     # A report without the mark is contact: the silence is over, its 🔴 is the news.

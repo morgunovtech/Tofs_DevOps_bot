@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from db.database import get_heartbeats, get_state, set_state
-from services import health, humanize, integrations, settings
+from services import health, humanize, integrations, power, settings
 from utils.clock import parse_until
 from utils.i18n import fmt_duration, t
 from utils.text import esc, parse_iso_utc, parse_sqlite_utc
@@ -112,6 +112,7 @@ class Job(NamedTuple):
     reporting: bool = False   # no mark on time, but its report comes: the report says why
     heard: datetime | None = None    # when it was last in touch
     machine: bool = False    # silent, and its last report was a whole machine's
+    dark: str | None = None  # silent, and before that it said the power was gone (services.power)
 
     @property
     def needs_you(self) -> bool:
@@ -166,11 +167,24 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
             return Job(name, "🟠", words, interval, ago, True, heard)
         return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)   # new, its report says it is connected
     if heard:
-        return Job(name, "🟠", t("молчит {duration}").format(duration=fmt_duration(ago)), interval, ago, heard=heard,
-                   machine=bool(status and status.get("server")))
+        dark = await _dark(name, heard)
+        words = t("молчит {duration}").format(duration=fmt_duration(ago))
+        return Job(name, "🟠", f"{words}: {dark}" if dark else words, interval, ago, heard=heard,
+                   machine=bool(dark or (status and status.get("server"))), dark=dark)
+    if dark := await _dark(name, None):     # no report yet, but it did say why
+        return Job(name, "🟠", t("ещё не присылала отчёт: {dark}").format(dark=dark), interval, None, machine=True, dark=dark)
     if await get_state(f"hb_alerted:{name}"):
         return Job(name, humanize.UNCHECKED, t("так и не выходит на связь — подключали?"), interval, None)
     return Job(name, "⏳", t("пока не выходит на связь"), interval, None)
+
+
+async def _dark(name: str, heard: datetime | None) -> str | None:
+    """The power cut a silent machine told of. Heard from after it had shut
+    down, it did come up: what it said then is no longer why it is silent."""
+    cut = await power.of(name)
+    if not cut.dark or (heard and cut.last["event"] == "off" and heard.timestamp() > cut.last["at"] + 300):
+        return None
+    return power.dark_words(cut)
 
 
 async def job_states() -> list[Job]:
@@ -194,8 +208,11 @@ def digest_line(job: Job) -> tuple[str, bool]:
     if job.reporting:
         return t("🟠 {name} — {state}, а должна завершаться {rhythm}: посмотри её лог").format(
             name=name, state=job.state, rhythm=rhythm), False
+    if job.dark:
+        return t("🟠 {name} — {state}").format(name=name, state=job.state), False
     if job.machine:
-        return t("🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, есть ли там свет и интернет").format(
+        return t("🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: у неё нет интернета, света или она "
+                 "зависла — отсюда не различить").format(
             name=name, duration=fmt_duration(job.ago or 0), rhythm=rhythm), False
     if job.icon == "🟠":
         return t("🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, запускается ли").format(
@@ -225,6 +242,7 @@ def digest_line(job: Job) -> tuple[str, bool]:
 #    "kind": "server",                            optional: the block is a server
 #    "host": "203.0.113.7",                       optional: one line with the tcp/ping checks of this host
 #    "heartbeat": true}                           false: status only, not a mark
+#   "power": […], beside "items" or alone: the mains there, as the machine saw it — services.power
 
 STATUS_ICONS = {"ok": "✅", "warning": "🟠", "critical": "🔴", "unknown": humanize.UNCHECKED}
 MAX_STATUS_ITEMS = 16

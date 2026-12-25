@@ -114,6 +114,7 @@ from services import (
     maintenance,
     notifier,
     outside,
+    power,
     published,
     railway,
     register,
@@ -2036,6 +2037,8 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
                      "Жду связи {rhythm}, но её ещё не было, и я не могу сказать, работает ли «{job}».\n\n"
                      "Такой бот или задача есть — нажми «Подключить», там всё по шагам. "
                      "Нет — «Удалить».").format(job=esc(name), rhythm=heartbeats.every(interval_min))
+        if job.dark:          # it said why before it went silent: nothing to guess and nothing to do
+            text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice()}"
         sent = await notifier.send(text, reply_markup=heartbeat_keyboard([name], seen={name} if job.heard else set()))
         if sent:
             await set_state(f"hb_alerted:{name}", now.isoformat())

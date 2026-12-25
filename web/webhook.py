@@ -10,6 +10,7 @@ import asyncio
 import hmac
 import logging
 from datetime import UTC, datetime
+from functools import partial
 
 from aiohttp import web
 
@@ -22,6 +23,7 @@ from services import (
     integrations,
     notifier,
     outside,
+    power,
     public_urls,
     screenshots,
     secrets,
@@ -104,16 +106,24 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         await set_state(f"hb_legacy:{job}", None)      # moved to its own address
     # Before this contact: how long the job was out of touch, if it was.
     before = (await heartbeats.job_state(job, settings.heartbeat_jobs()[job], (await get_heartbeats()).get(job))).heard
-    mark, all_well = True, False
+    mark, all_well, told = True, False, True
     if request.method == "POST" and request.content_type == "application/json":
         # A bot may send what it sees along with the mark (services.heartbeats).
         data, error = await read_json(request)
         if error is not None:
             return error
         try:
-            status = heartbeats.parse_status(data)
+            events = power.parse(data["power"]) if isinstance(data, dict) and "power" in data else None
+            # The mains alone (services.power): neither a mark nor a report — the machine sends one after it.
+            status = None if events is not None and "items" not in data else heartbeats.parse_status(data)
         except (ValueError, heartbeats.StatusError) as e:
             return web.Response(status=400, text=f"bad status: {e}")
+        if events:
+            told = await power.note(job, events, partial(notifier.send, priority=Priority.NORMAL), before)
+            if job not in settings.heartbeat_jobs():        # removed while the message was on its way
+                return web.Response(status=404, text="unknown job: add it in the bot first")
+        if status is None:
+            return _taken(told)
         # false: the lines only — and zima-server's health.sh keeps back the
         # mark while its report has a 🔴. Either way the job is in touch.
         mark = data.get("heartbeat", True) is not False
@@ -132,9 +142,16 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         away = fmt_duration((datetime.now(UTC) - before).total_seconds() / 60) if before else None
         text = (t("✅ «{job}» снова на связи — без связи было {away}.").format(job=esc(job), away=away) if away
                 else t("✅ «{job}» вышел на связь — теперь слежу за ним.").format(job=esc(job)))
+        if why := power.offline_words(await power.of(job), before):
+            text += f" {why}"
         # «Did everything survive?» — answered only when the report says so itself.
         await notifier.send(f"{text} {t('В отчёте всё в порядке.')}" if away and all_well else text, Priority.NORMAL)
-    return web.Response(text="ok")
+    return _taken(told)
+
+
+def _taken(told: bool) -> web.Response:
+    """503: the events of the mains reached nobody (no owner yet, the bot is blocked) or were not saved — the sender keeps them."""
+    return web.Response(text="ok") if told else web.Response(status=503, text="power: not taken, try later")
 
 
 def _file_head(path: str) -> bytes:

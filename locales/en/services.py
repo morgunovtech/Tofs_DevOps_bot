@@ -405,8 +405,9 @@ STRINGS: dict[str, str] = {
     "🟠 {name} — {state}, а должна завершаться {rhythm}: посмотри её лог":
         "🟠 {name} — {state}, though it should finish {rhythm}: look at its log",
     "✅ {name} — {state} (выходит на связь {rhythm})": "✅ {name} — {state} (checks in {rhythm})",
-    "🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, есть ли там свет и интернет":
-        "🟠 {name} — silent for {duration}, though it checks in {rhythm}: check whether there is power and internet there",
+    "🟠 {name} — {state}": "🟠 {name} — {state}",
+    "🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: у неё нет интернета, света или она зависла — отсюда не различить":
+        "🟠 {name} — silent for {duration}, though it checks in {rhythm}: no internet, no power, or it has hung — I can't tell which from here",
     "🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, запускается ли":
         "🟠 {name} — silent for {duration}, though it checks in {rhythm}: see whether it runs",
     "⏳ {name} — пока не выходит на связь (жду {rhythm})": "⏳ {name} — has not checked in yet (expecting it {rhythm})",
@@ -680,9 +681,34 @@ STRINGS: dict[str, str] = {
     "⚠️ «{job}» выходит на связь по старому адресу — общему для всех задач. Он продолжает работать, но лучше заменить его на собственный адрес задачи: тогда утечка одной строки не откроет остальные. Адрес — в карточке задачи, «🔗 Как подключена».":
         "⚠️ «{job}» checks in through the old address shared by every job. It keeps working, but the job's own address is better: then one leaked line does not expose the rest. The address is on the job's card, «🔗 How it is connected».",
     "Машина не выходит на связь: что с ней сейчас, я не знаю.": "The machine is out of touch: I don't know how it is now.",
-    "там, где она стоит, нет света или интернета, либо она выключена или зависла": "no power or no internet where it stands, or the machine is off or has hung",
-    "Проверить, есть ли там, где она стоит, свет и интернет: без них она молчит, даже если с ней всё хорошо, и вернётся сама.": "Check that there is power and internet where it stands: without them it is silent even when it is fine, and it will be back by itself.",
-    "Свет и интернет есть — проверить, включена ли она, и зайти на неё.": "Power and internet are there — check that it is on, and sign in to it.",
+    "у неё пропал интернет, возможно, вместе со светом, либо она зависла: отсюда это не различить":
+        "its internet is gone, maybe together with the power, or it has hung: I can't tell which from here",
+    "Подождать: вернутся свет и интернет — вернётся и она, я сразу напишу.": "Wait: once the power and the internet are back, so is the machine, and I will write at once.",
+    "Это сервер у хостинга — посмотреть в его панели, работает ли он.": "It is a server at a hosting company — see in its panel whether it runs.",
+    # ── services/power.py ───────────────────────────────────────────────────
+    ", заряд {charge} %": ", charge {charge}%",
+    "🟠 «{job}»: там нет света с {since}. Работает от батареи{charge}. Вернётся свет — напишу.":
+        "🟠 «{job}»: no power there since {since}. Running on the battery{charge}. I will write when the power is back.",
+    "🟠 «{job}» выключается: света нет с {since}, батарея садится{charge}. Включится сама, когда свет вернётся, — тогда и напишу.":
+        "🟠 «{job}» is shutting down: no power since {since}, the battery is running out{charge}. It will come up by itself when the power is back — I will write then.",
+    "✅ «{job}»: свет вернулся — не было {gone}, с {since}. Всё это время работала от батареи.":
+        "✅ «{job}»: the power is back — it was gone for {gone}, since {since}. The machine ran on the battery all along.",
+    "✅ «{job}» снова работает, свет есть. Как это было:": "✅ «{job}» is running again, the power is on. How it went:",
+    "✅ «{job}»: свет вернулся. Как это было:": "✅ «{job}»: the power is back. How it went:",
+    "{at} — пропал свет{charge}": "{at} — the power went{charge}",
+    "{at} — выключилась: садилась батарея{charge}": "{at} — shut down, the battery was running out{charge}",
+    "{at} — включилась сама": "{at} — came up by itself",
+    "{at} — свет вернулся": "{at} — the power came back",
+    "{at} — вернулся интернет, не было с {since}": "{at} — the internet came back, gone since {since}",
+    "там нет света с {since}, выключилась в {at}": "no power there since {since}, it shut down at {at}",
+    "там нет света с {since}, работала от батареи": "no power there since {since}, it was running on the battery",
+    "Делать ничего не нужно: вернётся свет — вернётся и она, и я расскажу, как это было.":
+        "Nothing to do: when the power is back, so is the machine, and I will tell you how it went.",
+    "с {since} до {until}": "from {since} to {until}",
+    "Не было интернета: {gaps}.": "There was no internet {gaps}.",
+    "Что было до этого и сейчас:": "What came before, and now:",
+    "ещё не присылала отчёт: {dark}": "has not sent a report yet: {dark}",
+    "… и ещё событий: {n} …": "… and {n} more events …",
     "В отчёте всё в порядке.": "Its report says all is well.",
     "✅ «{job}» снова на связи — без связи было {away}.": "✅ «{job}» is in touch again — it was out of touch for {away}.",
     "✅ «{job}» вышел на связь — теперь слежу за ним.": "✅ «{job}» checked in — I am watching it now.",
