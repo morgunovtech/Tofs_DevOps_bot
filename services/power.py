@@ -29,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 from db.database import get_state, set_state
-from services import health, settings, todo
+from services import health, settings
 from utils.clock import stamp, to_local
 from utils.i18n import fmt_duration, t
 from utils.text import esc
@@ -42,6 +42,7 @@ DARK = ("lost", "off")
 ENOUGH = 70
 RECHARGE = timedelta(hours=8)               # a lead-acid battery: what was left says nothing after that
 STUCK = timedelta(hours=3)                  # off for so long: maybe it is not the mains any more
+SET_BACK = 600                              # s; less is events written a little out of order
 MAX_EVENTS = 60
 KEEP = 60                                   # events of one power cut, remembered
 LINES = 40                                  # and told: a message has room for so many
@@ -121,17 +122,7 @@ async def note(job: str, events: list[dict], send: Callable[[str], Awaitable], h
             return False
         if job not in settings.heartbeat_jobs():
             return True                     # removed meanwhile: nothing of it stays
-        if now.ups and now.ups != was.ups and "line" in now.ups:
-            await _said(f"report:{job}:{now.ups['line']}")
         return await _save(job, now._replace(events=tuple(_kept(now.events))))
-
-
-async def _said(key: str):
-    """The report's line about the same thing stays in «Дела», but the morning message does not bring it as news."""
-    try:
-        await todo.remember([(key, "🟠")])
-    except sqlite3.OperationalError as e:
-        health.db_write_failed(e)
 
 
 async def _save(job: str, power: Power) -> bool:
@@ -156,13 +147,29 @@ def _gap_since(e: dict, heard: datetime | None) -> bool:
     return heard is None or datetime.fromtimestamp(e["until"], UTC) >= heard + timedelta(minutes=1)
 
 
+def _ahead(events: list[dict]) -> dict[int, int]:
+    """By how much the sender's clock ran ahead at each event, by its id: what it tells of has happened
+    already. All that one clock timed moves by one step — cut to «now» one by one, a power cut of two hours
+    would last a minute. A boot, or a time that jumps back, may be where the clock changed: what was
+    timed right before it stays."""
+    now, stretches, end = int(datetime.now(UTC).timestamp()), [], 0
+    for e in events:
+        at = e.get("until", e["at"])
+        if not stretches or e["event"] == "on" or at < end - SET_BACK:
+            stretches.append([])
+        stretches[-1].append(e)
+        end = at
+    steps = [max(0, max(e.get("until", e["at"]) for e in s) - now) for s in stretches]
+    for i in range(len(steps) - 1, 0, -1):          # ahead before the boot and after it: the same clock
+        if steps[i] and steps[i - 1] and stretches[i][0]["event"] == "on":
+            steps[i - 1] = max(steps[i - 1:i + 1])
+    return {e["id"]: step for s, step in zip(stretches, steps, strict=True) for e in s}
+
+
 def _hear(was: Power, events: list[dict], heard: datetime | None) -> tuple[Power, list[dict]]:
     """What is known with the new events, and which of them are news."""
     seen, fresh, ups = was.seen, [], was.ups
-    # A sender whose clock runs ahead: what it tells of has happened already. All of it moves by one step:
-    # cut to «now» one by one, a power cut of two hours would last a minute.
-    times = [e[k] for e in events if e["id"] > seen for k in ("at", "until") if k in e]
-    ahead = max(0, max(times, default=0) - int(datetime.now(UTC).timestamp()))
+    ahead = _ahead([e for e in events if e["id"] > seen])
     # A power cut told to its end is over: what comes now is another story. Gaps in the internet nobody named yet stay.
     known = (list(was.events) if was.dark else
              [e for e in was.events if _gap_since(e, heard)] if was.last is None else [])
@@ -170,7 +177,7 @@ def _hear(was: Power, events: list[dict], heard: datetime | None) -> tuple[Power
         if e["id"] <= seen:
             continue
         seen = e["id"]
-        e = e | {k: e[k] - ahead for k in ("at", "until") if k in e}
+        e = e | {k: e[k] - ahead[seen] for k in ("at", "until") if k in e}
         kind, last = e["event"], Power(seen, tuple(known)).last
         if kind in UPS:
             if (kind == "ups-lost") != bool(ups):       # else: said again, or the end of what nobody heard of

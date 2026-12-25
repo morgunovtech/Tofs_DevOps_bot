@@ -33,6 +33,7 @@ from services import (
     integrations,
     lag,
     outside,
+    power,
     published,
     railway,
     register,
@@ -121,6 +122,7 @@ async def _job_things(v: View) -> list[Thing]:
                              t("проверь на машине, почему отчёт не отправляется: сама она на связи")))
             continue
         raw = status.get("items", [])      # in touch: r.items, line by line
+        lost = (await power.of(j.name)).ups or {}      # «does not see its UPS» was a message, the line says the same
         rung, first = await heartbeats.red_said(j.name) if j.reporting else None, heartbeats.red_item({"items": raw})
         for (icon, name, text), item, line in zip(r.items, raw, heartbeats.line_names(raw), strict=False):
             if icon not in PROBLEM_ICONS:
@@ -128,7 +130,7 @@ async def _job_things(v: View) -> list[Thing]:
             where = "copies" if section != "bots" and is_backup(item) else section
             alone = icon == "🔴" or bool(item.get("until"))       # its own alarm, its own date and steps
             out.append(Thing(f"report:{j.name}:{line}", icon, where, f"{title}: {name}", text, card_of(j.name),
-                             item.get("todo") or "", said=item is first and name == rung,
+                             item.get("todo") or "", said=(item is first and name == rung) or (icon == "🟠" and line == lost.get("line")),
                              report=(j.name, title, name), alone=alone))
     return out
 

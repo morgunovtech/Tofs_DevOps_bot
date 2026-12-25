@@ -395,8 +395,13 @@ async def test_a_ups_out_of_reach_is_said_once_and_so_is_its_return(bot, db):
     d = _day()
     assert (await _post({"power": [_ev("ups-lost", d, usb=False, line="ИБП")]}))[0] == 200
     assert "не видит свой ИБП с" in bot.sent[0]["text"] and "попроси того, кто дома" in bot.sent[0]["text"] and bot.sent[0]["silent"]
-    # The hourly report's line about the same is no news in the morning.
-    assert await todo.new([("report:zima:ИБП", "🟠")]) == set() and await todo.new([("report:zima:RAID", "🟠")])
+    # The report's line about the same is no news in the morning, though a morning came before the report.
+    await scheduler._morning_news()
+    items = [{"name": n, "level": "warning", "text": "x"} for n in ("ИБП", "RAID")]
+    await _post({"kind": "server", "items": items, "heartbeat": False})
+    said = {x.key: x.said for x in (await todo.waiting())[0]}
+    assert said["report:zima:ИБП"] and not said["report:zima:RAID"]
+    bot.sent[1:] = []
     await _post({"power": [_ev("ups-lost", d + timedelta(minutes=5))]})
     assert len(bot.sent) == 1 and not (await power.of("zima")).dark
     await _post({"power": [_ev("ups-back", d + timedelta(minutes=43))]})
@@ -426,3 +431,15 @@ async def test_a_state_of_the_version_before_is_read(bot, db):
     d = _day()
     await set_state("hb_power:zima", json.dumps({"seen": 5, "events": [_ev("lost", d)]}))
     assert (await power.of("zima")).dark and (await power.of("zima")).ups is None
+
+
+def test_only_what_the_wrong_clock_timed_is_moved():
+    now = int(datetime.now(UTC).timestamp())
+
+    def steps(*events):
+        return list(power._ahead([{"id": i, "event": e, "at": now + at} for i, (e, at) in enumerate(events)]).values())
+
+    assert steps(("lost", -3000), ("off", -1800), ("on", 9000)) == [0, 0, 9000]             # wrong only after the boot
+    assert steps(("lost", 6000), ("off", 7200), ("on", 9000)) == [9000] * 3                 # wrong all along
+    assert steps(("lost", 10800), ("back", 0)) == [10800, 0]                                # set right in between
+    assert steps(("back", 9000), ("ups-lost", 8880)) == [9000, 9000]                        # written a little late
