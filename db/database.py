@@ -819,6 +819,15 @@ async def set_state(key: str, value: str | None):
         await _put_state(db, key, value)
 
 
+async def swap_state(key: str, old: str, new: str) -> bool:
+    """Write new only if the value is still old: what another writer has put
+    there in the meantime stays."""
+    async with _tx() as db:
+        cursor = await db.execute("UPDATE bot_state SET value = ?, updated_at = datetime('now') WHERE key = ? AND value = ?",
+                                  (new, key, old))
+    return cursor.rowcount > 0
+
+
 async def _put_state(db, key: str, value: str | None):
     """One key, inside the caller's transaction; None deletes it."""
     if value is None:

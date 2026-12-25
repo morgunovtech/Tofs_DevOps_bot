@@ -426,6 +426,19 @@ async def test_nothing_known_and_no_fresh_mark_is_waited_for(bot, db, ports):
     assert v.icon == "⏳" and "сразу после следующего" in v.words and bot.sent == []
 
 
+async def test_a_look_that_is_owed_outlives_one_without_an_address(bot, db, ports):
+    await machine()
+    ports[IP] = {22}
+    await _marked(timedelta(hours=5))
+    await outside.run()
+    await _marked(outside.STALE + timedelta(hours=1))
+    await outside.run()                                 # the address is too old to ask: no verdict again
+    assert bot.sent == []
+    await outside.note_mark("nas", IP)
+    await outside.run_again()
+    assert len(bot.sent) == 1 and (await outside.verdicts())["job:nas"].bad == [22]
+
+
 async def test_an_address_that_changed_during_the_look_is_not_judged(bot, db, ports, monkeypatch):
     await machine()
     ports[IP] = {22}
@@ -482,3 +495,17 @@ async def test_a_plain_mark_keeps_the_address_and_never_sets_one(db):
         await outside.note_mark("nas", junk)
     await outside.note_mark("nas", f"::ffff:{IP}")
     assert await outside._just_marked("job:nas")
+
+
+async def test_a_mark_does_not_bring_back_an_address_a_report_has_just_changed(db, monkeypatch):
+    await _marked(timedelta(hours=5))
+    real = outside.get_state
+
+    async def read(key):
+        row = await real(key)
+        await outside.note_address("nas", VPS)          # the report comes in between
+        return row
+    monkeypatch.setattr(outside, "get_state", read)
+    await outside.note_mark("nas", IP)
+    monkeypatch.setattr(outside, "get_state", real)
+    assert await outside._address("nas") == VPS

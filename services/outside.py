@@ -39,7 +39,7 @@ from typing import NamedTuple
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from db.database import get_all_sites, get_state, set_state
+from db.database import get_all_sites, get_state, set_state, swap_state
 from monitors.availability import check_availability
 from services import heartbeats, notifier, servers, settings
 from services.notifier import Priority
@@ -132,11 +132,13 @@ async def note_address(job: str, raw: str | None):
 async def note_mark(job: str, raw: str | None):
     """A plain mark keeps the known address fresh and never sets another:
     its link may be opened by hand, from a network that is not the machine's."""
-    known = (await get_state(f"{_FROM}{job}") or "").partition(" ")[0]
+    row = await get_state(f"{_FROM}{job}") or ""
+    known = row.partition(" ")[0]
     with contextlib.suppress(ValueError):
         ip = ipaddress.ip_address((raw or "").strip())
         if known and str(getattr(ip, "ipv4_mapped", None) or ip) == known:
-            await note_address(job, known)
+            # A report may have brought a new address since it was read: that one stays.
+            await swap_state(f"{_FROM}{job}", row, f"{known} {utcnow().isoformat(timespec='seconds')}")
 
 
 async def _address(job: str) -> str | None:
@@ -298,6 +300,8 @@ async def _look():
         new = x.key.startswith("job:") and not {*found.get("open", [])} <= {*old.get("open", [])}
         if (lost or new) and not await _awake(x):
             found = {"why": "stale", "unsure": True} if new else found | {"open": sorted({*found["open"], *lost}), "unsure": True}
+        if found.get("why") == "none" and old.get("unsure"):    # the look after its next mark is still owed
+            found["unsure"] = True
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:

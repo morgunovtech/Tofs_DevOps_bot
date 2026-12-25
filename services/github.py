@@ -418,7 +418,11 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     Sunday only: an hour after a push they may not have started yet. So do
     the alerts of a token that may not read them: it says nothing of them."""
     unread = report.pop("unread", None)
-    if unread is None or last.get("owner") != report["owner"]:      # another account was connected
+    if unread is None:
+        return report
+    guessed = {*unread.get("alerts_part", ())}
+    report["guessed"] = sorted(guessed)      # their alerts were counted by a part of them
+    if last.get("owner") != report["owner"]:      # another account was connected
         return report
 
     def kept(repo: str, *lists: str) -> bool:
@@ -428,12 +432,14 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     for kind, key, lists in (("red_ci", "repo", ("ci_runs",) if weekly else ("ci_runs", "ci_none")), ("stale_prs", "url", ("prs",))):
         now = {x[key] for x in report[kind]}
         report[kind] += [x for x in last.get(kind) or [] if x[key] not in now and kept(x["repo"], *lists)]
-    # Read in part, what is left counts as ones to look at: only when no look has said anything of the repository yet.
-    part = {repo for repo in unread.get("alerts_part", ()) if any(repo in (last.get(kind) or {}) for kind in ("vulns", "unpatched"))}
+    # Read in part, what is left counts as ones to look at — unless an earlier look has read them all and found some.
+    said = {repo for kind in ("vulns", "unpatched") for repo in last.get(kind) or {}}
+    part = guessed & said - {*(last.get("guessed") or [])}
+    stay = part | {repo for repo in said if kept(repo, "alerts") and not (weekly and unread["refused"])}
     for kind in ("vulns", "unpatched"):
-        report[kind] = {**{repo: found for repo, found in (last.get(kind) or {}).items()
-                           if repo in part or kept(repo, "alerts") and not (weekly and unread["refused"])},
+        report[kind] = {**{repo: found for repo, found in (last.get(kind) or {}).items() if repo in stay},
                         **{repo: found for repo, found in (report.get(kind) or {}).items() if repo not in part}}
+    report["guessed"] = sorted(guessed - part | stay & {*(last.get("guessed") or [])})
     return report
 
 

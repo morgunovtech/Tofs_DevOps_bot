@@ -275,10 +275,20 @@ async def test_more_than_a_hundred_alerts_are_read_to_the_end(bot, db, monkeypat
         await set_state("gh:last_report", None)                     # nothing to keep: ones to look at, never silence
         await github.run_watch()
         assert (await github.last_report())["vulns"] == {"me/site": 250}
-        state["no_more"] = False
+        state["alerts"] = {"me/site": 110}                          # that was a guess: a newer one takes its place
+        await github.run_watch()
+        assert (await github.last_report())["vulns"] == {"me/site": 240}
+        state.update(alerts={"me/site": 120}, no_more=False)
+        await github.run_watch()                                    # …and an answer read to the end is no guess
+        report = await github.last_report()
+        assert report["vulns"] == {"me/site": 120} and report["guessed"] == []
         monkeypatch.setattr(github, "MAX_ALERT_PAGES", 2)
         await github.run_watch()
-        assert (await github.last_report())["vulns"] == {"me/site": 250}
+        assert (await github.last_report())["vulns"] == {"me/site": 120}
+        await set_state("gh:last_report", None)
+        await github.run_watch()                                    # 200 of 250 read, 80 of them without a fix
+        report = await github.last_report()
+        assert report["vulns"] == {"me/site": 170} and report["guessed"] == ["me/site"]
 
 
 async def test_every_gone_fork_gets_its_turn(bot, db, monkeypatch):
