@@ -111,6 +111,7 @@ class Job(NamedTuple):
     ago: float | None    # minutes since it was last in touch — a mark or a report; None — never
     reporting: bool = False   # no mark on time, but its report comes: the report says why
     heard: datetime | None = None    # when it was last in touch
+    machine: bool = False    # silent, and its last report was a whole machine's
 
     @property
     def needs_you(self) -> bool:
@@ -165,7 +166,8 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
             return Job(name, "🟠", words, interval, ago, True, heard)
         return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)   # new, its report says it is connected
     if heard:
-        return Job(name, "🟠", t("молчит {duration}").format(duration=fmt_duration(ago)), interval, ago, heard=heard)
+        return Job(name, "🟠", t("молчит {duration}").format(duration=fmt_duration(ago)), interval, ago, heard=heard,
+                   machine=bool(status and status.get("server")))
     if await get_state(f"hb_alerted:{name}"):
         return Job(name, humanize.UNCHECKED, t("так и не выходит на связь — подключали?"), interval, None)
     return Job(name, "⏳", t("пока не выходит на связь"), interval, None)
@@ -192,6 +194,9 @@ def digest_line(job: Job) -> tuple[str, bool]:
     if job.reporting:
         return t("🟠 {name} — {state}, а должна завершаться {rhythm}: посмотри её лог").format(
             name=name, state=job.state, rhythm=rhythm), False
+    if job.machine:
+        return t("🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, есть ли там свет и интернет").format(
+            name=name, duration=fmt_duration(job.ago or 0), rhythm=rhythm), False
     if job.icon == "🟠":
         return t("🟠 {name} — молчит {duration}, а выходит на связь {rhythm}: проверь, запускается ли").format(
             name=name, duration=fmt_duration(job.ago or 0), rhythm=rhythm), False
@@ -306,6 +311,12 @@ async def job_status(job: str) -> dict | None:
     except ValueError:
         return None
     return status if isinstance(status, dict) and status.get("items") else None
+
+
+def silence_explained(job: Job) -> humanize.Explanation:
+    """Why a job is silent: a whole machine goes quiet with the power or
+    the internet around it, a task with its cron."""
+    return humanize.explanation("machine_silent" if job.machine else "heartbeat")
 
 
 async def forget_status(job: str):

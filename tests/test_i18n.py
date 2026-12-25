@@ -318,6 +318,7 @@ def test_alert_words():
     for check in ("seo", "mail", "mail_auth", "exposed", "security", "visitors"):
         expl = humanize.explain(check, "закрыт от поиска — x" if check == "seo" else "x")
         english_only(expl.meaning + expl.cause + humanize.steps_block(expl))
+    english_only(t("✅ «{job}» снова на связи — без связи было {away}.") + t("В отчёте всё в порядке."))
     for key in humanize.EXPLANATIONS:
         expl = humanize.explanation(key)
         english_only(expl.meaning + expl.cause + humanize.steps_block(expl))
@@ -378,6 +379,7 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
             english_only(text)
     late = heartbeats.Job("backup", "🟠", "x", 60, 500.0)
     english_only(heartbeats.digest_line(late)[0])
+    english_only(heartbeats.digest_line(late._replace(machine=True))[0])
     for interval in (60, 360, 1440, 10080, 45):
         english_only(heartbeats.every(interval))
     english_only(heartbeats.watchdog_digest_line(None)[0])
