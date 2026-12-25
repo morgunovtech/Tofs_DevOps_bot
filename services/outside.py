@@ -67,7 +67,8 @@ WHY = {"none": "ещё не знаю адреса — узнаю из следу
        "shared": "у неё один адрес с другой машиной — чьи порты открыты, не различить",
        "all": "за неё отвечает сетевое оборудование — порты не различить",
        "net": "отсюда до неё не дойти — не смог проверить",
-       "dns": "адрес не определился"}
+       "dns": "адрес не определился",
+       "stale": "адрес мог смениться после последнего отчёта — посмотрю ещё раз сразу после следующего"}
 
 
 # The bot's own trouble, not an answer of the machine.
@@ -126,6 +127,16 @@ async def note_address(job: str, raw: str | None):
     ip = getattr(ip, "ipv4_mapped", None) or ip
     if ip.is_global:
         await set_state(f"{_FROM}{job}", f"{ip} {utcnow().isoformat(timespec='seconds')}")
+
+
+async def note_mark(job: str, raw: str | None):
+    """A plain mark keeps the known address fresh and never sets another:
+    its link may be opened by hand, from a network that is not the machine's."""
+    known = (await get_state(f"{_FROM}{job}") or "").partition(" ")[0]
+    with contextlib.suppress(ValueError):
+        ip = ipaddress.ip_address((raw or "").strip())
+        if known and str(getattr(ip, "ipv4_mapped", None) or ip) == known:
+            await note_address(job, known)
 
 
 async def _address(job: str) -> str | None:
@@ -285,6 +296,10 @@ async def _look():
         lost = [p for p in old.get("open", []) if not found.keys() & {"why", "private"} and p not in found["open"]]
         if lost and not await _awake(x):
             found |= {"open": sorted({*found["open"], *lost}), "unsure": True}
+        # A home address changes hands: a new port is this machine's only while its mark from there is fresh.
+        if (x.key.startswith("job:") and not {*found.get("open", [])} <= {*old.get("open", [])}
+                and not (await _just_marked(x.key) and await _address(x.key.removeprefix("job:")) == x.address)):
+            found = {"why": "stale", "unsure": True}
         if "why" in found:      # no verdict on this address: what was open is still said
             found |= {"open": old.get("open", []), "looked": old.get("looked")}
         else:
@@ -307,18 +322,18 @@ async def _look():
         await _save(after)
     for x in known:
         row = after[x.key]
-        bad, told = _bad(row), row["told"]
+        bad, told, since = _bad(row), row["told"], _since(row)
         fresh, shut = [p for p in bad if p not in told], [p for p in told if p not in row["open"]]
         if fresh and not await notifier.send(alert_text(x.name, fresh), Priority.NORMAL,
                                              reply_markup=allow_kb(x.key, fresh)):
             bad = [p for p in bad if p in told]         # not sent: owed at the next run
-        if shut and not await notifier.send(shut_text(x.name, shut, row["since"]), Priority.NORMAL):
+        if shut and not await notifier.send(shut_text(x.name, shut, since), Priority.NORMAL):
             bad += shut
         if sorted(bad) != told:
             async with _turn:
                 state = await _load()
                 if x.key in state:
-                    state[x.key] |= {"told": sorted(bad), "since": (row["since"] or now) if bad else None}
+                    state[x.key] |= {"told": sorted(bad), "since": {p: since.get(p, now) for p in bad}}
                     await _save(state)
 
 
@@ -336,6 +351,12 @@ async def _before(before: dict[str, dict], known: list[Target], key: str, ip: st
     return {**whole, "allowed": sorted({p for r in rows for p in r.get("allowed", [])})}
 
 
+def _since(row: dict) -> dict[int, str]:
+    """{port that was said: since when it is open}; before 4.2.1 a row had one time for all of them."""
+    since = row.get("since") or {}
+    return {int(p): at for p, at in since.items()} if isinstance(since, dict) else dict.fromkeys(row["told"], since)
+
+
 def _bad(row: dict) -> list[int]:
     return [p for p in row.get("open", []) if p not in row.get("watched", []) and p not in row.get("allowed", [])]
 
@@ -349,9 +370,13 @@ def alert_text(name: str, ports: list[int]) -> str:
              "нарочно — закрой его на сервере или в роутере.").format(name=esc(name), ports=port_words(ports))
 
 
-def shut_text(name: str, ports: list[int], since: str | None) -> str:
-    at = parse_iso_utc(since)
-    was = t(" Был открыт {duration}.").format(duration=fmt_duration(int((utcnow() - at).total_seconds() // 60))) if at else ""
+def shut_text(name: str, ports: list[int], since: dict[int, str]) -> str:
+    opened = {p: at for p in ports if (at := parse_iso_utc(since.get(p)))}
+    lasted = {p: fmt_duration(int((utcnow() - at).total_seconds() // 60)) for p, at in opened.items()}
+    if len({*lasted.values()}) > 1:         # each opened at its own time
+        was = t(" Были открыты: {ports}.").format(ports=", ".join(f"{p} — {d}" for p, d in lasted.items()))
+    else:
+        was = t(" Был открыт {duration}.").format(duration=next(iter(lasted.values()))) if lasted else ""
     return t("✅ {name}: порт {ports} из интернета больше не открыт.").format(name=esc(name), ports=port_words(ports)) + was
 
 
@@ -405,7 +430,7 @@ def _verdict(row: dict, by_mark: bool = False) -> Verdict:
     if old:
         return unknown()
     if why:
-        return Verdict("⏳" if why == "none" else "⚠️", t(WHY.get(why, WHY["dns"])))
+        return Verdict("⏳" if why in ("none", "stale") else "⚠️", t(WHY.get(why, WHY["dns"])))
     if row.get("private"):
         return Verdict("✅", t("адрес домашний, из интернета её не видно"))
     meant = row.get("open", [])

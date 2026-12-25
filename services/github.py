@@ -63,8 +63,11 @@ pullRequests(states: OPEN, first: 50) {
 }
 refs(refPrefix: "refs/heads/", first: 100) { totalCount nodes { name } }
 """
-_ALERT_FIELDS = ("nameWithOwner vulnerabilityAlerts(states: OPEN, first: 100) { totalCount "
-                 "nodes { securityVulnerability { firstPatchedVersion { identifier } package { name } } } }")
+_ALERTS = ("totalCount pageInfo { hasNextPage endCursor } "
+           "nodes { securityVulnerability { firstPatchedVersion { identifier } package { name } } }")
+_ALERT_FIELDS = f"nameWithOwner vulnerabilityAlerts(states: OPEN, first: 100) {{ {_ALERTS} }}"
+_MORE_ALERTS = ("query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { "
+                f"vulnerabilityAlerts(states: OPEN, first: 100, after: $after) {{ {_ALERTS} }} }} }}")
 # What the owner has sent from a fork to its parent: merged, and not decided yet.
 _SENT = ("query($merged: String!, $open: String!) { merged: search(type: ISSUE, query: $merged, first: 50) { "
          "nodes { ... on PullRequest { headRepository { nameWithOwner } headRepositoryOwner { login } } } } "
@@ -254,6 +257,25 @@ def _by_patch(alerts: dict) -> tuple[int, list[str]]:
     return max((alerts.get("totalCount") or 0) - len(waits), 0), waits
 
 
+async def _all_alerts(session: aiohttp.ClientSession, repo: str, alerts: dict) -> dict:
+    """The alerts of a repository past the first hundred too. A page that was
+    not read leaves its alerts to _by_patch: counted, not named."""
+    owner, _, name = repo.partition("/")
+    nodes, page = [*(alerts.get("nodes") or [])], alerts.get("pageInfo") or {}
+    for _ in range(MAX_PAGES - 1):
+        if not page.get("hasNextPage"):
+            break
+        try:
+            data = await _graphql(session, _MORE_ALERTS, {"owner": owner, "name": name, "after": page.get("endCursor")})
+        except GitHubError as e:
+            logger.info("The rest of the alerts of %s unavailable: %s", repo, err_text(e))
+            break
+        more = (data.get("repository") or {}).get("vulnerabilityAlerts") or {}
+        nodes += more.get("nodes") or []
+        page = more.get("pageInfo") or {}
+    return {**alerts, "nodes": nodes}
+
+
 async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple[int, list[str]]] | None:
     """{repo: its open Dependabot alerts by _by_patch, none included} of what
     was read — {} when GitHub did not answer; None when the token may not
@@ -266,7 +288,7 @@ async def _alerts(session: aiohttp.ClientSession, owner: str) -> dict[str, tuple
     readable = [n for n in nodes if n.get("vulnerabilityAlerts") is not None]
     if not readable:
         return None
-    return {n["nameWithOwner"]: _by_patch(n["vulnerabilityAlerts"]) for n in readable}
+    return {(name := n["nameWithOwner"]): _by_patch(await _all_alerts(session, name, n["vulnerabilityAlerts"])) for n in readable}
 
 
 def _known_key(login: str) -> str:
@@ -432,7 +454,12 @@ async def _taken(session: aiohttp.ClientSession, login: str, fork: str, parent: 
 async def _less_taken(report: dict) -> dict:
     """The report without the forks that are gone because their work is done."""
     login, parents = report["owner"], await _parents(report["owner"])
-    forks = [name for name in report["gone"] if name in parents][:MAX_ASKED]
+    forks = sorted(name for name in report["gone"] if name in parents)
+    if len(forks) > MAX_ASKED:      # the next ones each time, or the rest would never be asked about
+        key = f"gh:forks_from:{login.lower()}"
+        last = await get_state(key) or ""
+        forks = [*(x for x in forks if x > last), *(x for x in forks if x <= last)][:MAX_ASKED]
+        await set_state(key, forks[-1])
     if forks:
         async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
             taken = [name for name in forks if await _taken(session, login, name, parents[name])]

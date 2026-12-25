@@ -42,6 +42,19 @@ MESSY = [
 ]
 
 
+def _holes(state: dict, name: str) -> list[dict]:
+    def hole(package, fixed):
+        return {"securityVulnerability": {"firstPatchedVersion": {"identifier": fixed} if fixed else None,
+                                          "package": {"name": package}}}
+    return [*(hole("lib", "2.0") for _ in range(state["alerts"].get(name, 0))),
+            *(hole(p, None) for p in state.get("unpatched", {}).get(name, []))]
+
+
+def _page(holes: list[dict], start: int) -> dict:
+    return {"totalCount": len(holes), "nodes": holes[start:start + 100],
+            "pageInfo": {"hasNextPage": len(holes) > start + 100, "endCursor": str(start + 100)}}
+
+
 async def _github(state: dict):
     """Fake api.github.com/graphql: state["repos"] are the owner's repos,
     state["status"] the HTTP status, state["alerts"] what Dependabot says —
@@ -60,17 +73,17 @@ async def _github(state: dict):
             return web.json_response({"data": {"merged": {"nodes": [None, *merged]}, "open": {"issueCount": still_open}}})
         if "viewer { login }" in query:
             return web.json_response({"data": {"viewer": {"login": "me"}}})
+        if "repository(owner" in query:                 # the alerts past the first hundred
+            if state.get("no_more"):
+                return web.json_response({"data": None, "errors": [{"message": "Something went wrong"}]})
+            v = body["variables"]
+            holes = _holes(state, f"{v['owner']}/{v['name']}")
+            return web.json_response({"data": {"repository": {"vulnerabilityAlerts": _page(holes, int(v["after"]))}}})
         if "vulnerabilityAlerts" in query:
             if state.get("alerts") is None:
                 return web.json_response({"data": None, "errors": [
                     {"type": "FORBIDDEN", "message": "Resource not accessible by personal access token"}]})
-            def hole(package, fixed):
-                return {"securityVulnerability": {"firstPatchedVersion": {"identifier": fixed} if fixed else None,
-                                                  "package": {"name": package}}}
-            nodes = [{"nameWithOwner": (name := r["nameWithOwner"]), "vulnerabilityAlerts": {
-                "totalCount": state["alerts"].get(name, 0) + len(state.get("unpatched", {}).get(name, [])),
-                "nodes": [*(hole("lib", "2.0") for _ in range(state["alerts"].get(name, 0))),
-                          *(hole(p, None) for p in state.get("unpatched", {}).get(name, []))]}}
+            nodes = [{"nameWithOwner": (name := r["nameWithOwner"]), "vulnerabilityAlerts": _page(_holes(state, name), 0)}
                      for r in state["repos"]]
         else:
             nodes = state["repos"]
@@ -245,6 +258,38 @@ async def test_a_hole_without_a_patch_waits_for_one(bot, db, monkeypatch):
         await github.refresh()
         report = await github.last_report()
         assert report["vulns"] == {"me/site": 2} and report["unpatched"] == {}
+
+
+async def test_more_than_a_hundred_alerts_are_read_to_the_end(bot, db, monkeypatch):
+    state = {"repos": [repo("bot"), repo("site")], "alerts": {"me/site": 120}, "unpatched": {"me/site": ["pillow"] * 130}}
+    async with await _github(state) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        await integrations.set_value("github_token", "github_pat_" + "b" * 40)
+        await github.run_watch()
+        report = await github.last_report()
+        assert report["vulns"] == {"me/site": 120} and report["unpatched"] == {"me/site": ["pillow"]}
+        state["no_more"] = True                                     # the rest was not read: counted as ones to look at
+        await github.run_watch()
+        report = await github.last_report()
+        assert report["vulns"] == {"me/site": 250} and "error" not in report
+
+
+async def test_every_gone_fork_gets_its_turn(bot, db, monkeypatch):
+    """Ten are asked about in one look: the eleventh is not left out for good."""
+    names = [f"f{n:02}" for n in range(13)]
+    state = {"repos": [repo("bot", ci="FAILURE"), *(repo(n, fork=True, parent=f"up/{n}") for n in names)], "alerts": {},
+             "sent": {f"up/{n}": ([GONE_HEAD], int(n != "f12")) for n in names}}
+    async with await _github(state) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        await integrations.set_value("github_token", "github_pat_" + "c" * 40)
+        await github.run_watch()
+        state["repos"] = [repo("bot", ci="FAILURE")]
+        await github.run_watch()
+        assert len(state["asked"]) == github.MAX_ASKED and "me/f12" in (await github.last_report())["gone"]
+        await github.refresh()
+        assert (await github.last_report())["gone"] == [f"me/{n}" for n in names[:-1]]      # f12 was taken
+        await github.refresh()
+        assert {x.removeprefix("repo:up/") for x in state["asked"]} == {*names}
 
 
 def test_an_alert_not_read_in_full_is_one_to_look_at():

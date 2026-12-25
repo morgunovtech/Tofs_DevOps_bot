@@ -395,3 +395,77 @@ async def test_a_port_meant_to_be_open_is_meant_under_every_name(bot, db, ports,
     await outside.run()
     await outside.allow(outside._tag(f"host:{VPS}"), [23])          # answered once, under either
     assert (await todo._now())[0] == []
+
+
+async def _marked(ago: timedelta, ip: str = IP):
+    await set_state("hb_from:nas", f"{ip} {(utcnow() - ago).isoformat()}")
+
+
+async def test_a_new_port_at_an_address_not_heard_from_lately_is_not_the_machines(bot, db, ports):
+    """The provider may have given the address to somebody else since the last mark."""
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+    ports[IP] = {445, 22}
+    await _marked(timedelta(hours=5))
+    await outside.run()
+    assert len(bot.sent) == 1 and (await outside.verdicts())["job:nas"].bad == [445]
+    await outside.run_again()                           # no mark yet
+    assert len(bot.sent) == 1
+    await _marked(timedelta(minutes=1))
+    await outside.run_again()
+    assert len(bot.sent) == 2 and "22 (SSH)" in bot.sent[-1]["text"]
+
+
+async def test_nothing_known_and_no_fresh_mark_is_waited_for(bot, db, ports):
+    await machine()
+    ports[IP] = {22}
+    await _marked(timedelta(hours=5))
+    await outside.run()
+    v = (await outside.verdicts())["job:nas"]
+    assert v.icon == "⏳" and "сразу после следующего" in v.words and bot.sent == []
+
+
+async def test_an_address_that_changed_during_the_look_is_not_judged(bot, db, ports, monkeypatch):
+    await machine()
+    ports[IP] = {22}
+    real = outside._probe
+
+    async def moved(ip, others):
+        found = await real(ip, others)
+        await outside.note_address("nas", VPS)
+        return found
+    monkeypatch.setattr(outside, "_probe", moved)
+    await outside.run()
+    assert bot.sent == [] and (await outside.verdicts())["job:nas"].icon == "⏳"
+
+
+async def test_each_port_says_its_own_time(bot, db, ports):
+    await machine()
+    ports[IP] = {445}
+    await outside.run()
+    state = json.loads(await get_state(outside.STATE))
+    state["job:nas"]["since"] = (utcnow() - timedelta(days=3)).isoformat()      # a row of 4.2.0: one time for all
+    await set_state(outside.STATE, json.dumps(state))
+    ports[IP] = {445, 22}
+    await outside.run()
+    ports[IP] = {445}
+    await outside.run()
+    assert "порт 22 (SSH)" in bot.sent[-1]["text"] and "3 д" not in bot.sent[-1]["text"]
+    ports[IP] = {445, 22}
+    await outside.run()
+    ports[IP] = set()
+    await outside.run()
+    assert "Были открыты: 22 — " in bot.sent[-1]["text"] and "445 — 3 д" in bot.sent[-1]["text"]
+
+
+async def test_a_plain_mark_keeps_the_address_and_never_sets_one(db):
+    await outside.note_mark("nas", IP)
+    assert await get_state("hb_from:nas") is None
+    await _marked(timedelta(hours=5))
+    await outside.note_mark("nas", VPS)                 # the link opened by hand somewhere else
+    assert not await outside._just_marked("job:nas") and await outside._address("nas") == IP
+    for junk in (None, "x"):
+        await outside.note_mark("nas", junk)
+    await outside.note_mark("nas", f"::ffff:{IP}")
+    assert await outside._just_marked("job:nas")

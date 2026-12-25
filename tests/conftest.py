@@ -271,7 +271,7 @@ class FakeBot:
         return SimpleNamespace(message_id=message_id, text=text)
 
     async def send_document(self, chat_id, document, caption=None, disable_notification=False, reply_markup=None):
-        telegram_check(caption, limit=1024)
+        telegram_check(caption, markup=reply_markup, limit=1024)
         self.sent.append({"chat_id": chat_id, "document": document, "caption": caption})
 
 

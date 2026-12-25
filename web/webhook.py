@@ -134,6 +134,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         all_well = mark and len(names) == len(status["items"])
         if status.get("server"):
             await outside.note_address(job, _caller(request))
+    else:
+        await outside.note_mark(job, _caller(request))
     if mark:
         await heartbeat_ping(job)
         await todo.healed((f"job:{job}:silent", f"job:{job}:unfinished").__contains__)
