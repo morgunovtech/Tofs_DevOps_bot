@@ -37,9 +37,10 @@ from utils.text import esc
 UPS = ("ups-lost", "ups-back")              # not about the mains: no part of a power cut's story
 EVENTS = ("lost", "off", "on", "back", "offline", *UPS)
 DARK = ("lost", "off")
-# 2026-12-25: 20 min on the battery took 42 % of it, and the machine shuts down at 30 %. Another cut
-# as long needs 72 %; the charge is the UPS's guess from the voltage, so no finer than tens.
-ENOUGH = 70
+# 2026-12-25: 20 min on the battery left 58 %; 2026-12-26: a full one shows 77 % seconds after the mains is
+# gone. So 20 min take about 19 %, and the machine shuts down at 30 %: another cut as long needs about 50 %.
+# The charge is the UPS's guess from the voltage, so no finer than tens.
+ENOUGH = 50
 RECHARGE = timedelta(hours=8)               # a lead-acid battery: what was left says nothing after that
 STUCK = timedelta(hours=3)                  # off for so long: maybe it is not the mains any more
 SET_BACK = 600                              # s; less is events written a little out of order

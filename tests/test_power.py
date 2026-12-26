@@ -326,17 +326,17 @@ async def test_what_the_battery_has_left_is_said_when_the_mains_is_back(bot, db)
             await _post({"power": [{"id": n, "event": kind, "at": at, **more}]})
         return bot.sent[-1]["text"]
 
-    text = await cut(("lost", {"charge": 99}), ("back", {"charge": 69}))
-    assert text.endswith("выключиться раньше обычного.") and "Батареи осталось 69 %. " in text and low in text and "\n" not in text
-    text = await cut(("lost", {"charge": 99}), ("back", {"charge": 70}))
-    assert text.endswith("Батареи осталось 70 %.")
+    text = await cut(("lost", {"charge": 99}), ("back", {"charge": 49}))
+    assert text.endswith("выключиться раньше обычного.") and "Батареи осталось 49 %. " in text and low in text and "\n" not in text
+    text = await cut(("lost", {"charge": 99}), ("back", {"charge": 50}))
+    assert text.endswith("Батареи осталось 50 %.")
     # An older sender does not say what is left: what was there at the start is not it.
     assert "Батаре" not in await cut(("lost", {"charge": 50}), ("back", {}))
     # After a shutdown its own line says how much, and it is said once.
-    text = await cut(("lost", {}), ("off", {"charge": 58}), ("on", {}))
-    assert text.count("58 %") == 1 and low in text
+    text = await cut(("lost", {}), ("off", {"charge": 42}), ("on", {}))
+    assert text.count("42 %") == 1 and low in text
     # Told half a day later: charged long since.
-    assert low not in await cut(("lost", {}), ("off", {"charge": 58}), ("on", {}), ago=12)
+    assert low not in await cut(("lost", {}), ("off", {"charge": 42}), ("on", {}), ago=12)
 
 
 async def test_off_for_hours_the_ups_may_need_its_button_said_once(bot, db):
