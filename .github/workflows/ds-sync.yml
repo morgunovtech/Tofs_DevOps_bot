@@ -29,6 +29,6 @@ permissions:
 
 jobs:
   sync:
-    uses: morgunovtech/ci/.github/workflows/ds-sync.yml@e15f22a8588b366f3458bcd79165a8dc7839ef50 # v0.3.1
+    uses: morgunovtech/ci/.github/workflows/ds-sync.yml@34cd7665a4347d0c2c69411bf2c4168477c91638 # v0.4.2
     secrets:
       DS_SYNC_TOKEN: ${{ secrets.DS_SYNC_TOKEN }}
