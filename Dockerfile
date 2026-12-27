@@ -5,7 +5,7 @@
 # «3.14-slim» changes OS with the next Debian stable. The digest pins the
 # exact image CI tested and ran; Dependabot (docker) proposes the next one
 # as a PR.
-FROM python:3.14-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 # iputils-ping powers ping:// monitors. Debian's ping has no setuid and no
 # capabilities: it opens an ICMP datagram socket, which the kernel allows
