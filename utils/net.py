@@ -27,29 +27,17 @@ from urllib.parse import urlparse
 
 import aiohttp
 from aiohttp.abc import AbstractResolver, ResolveResult
+from botkit.net import PublicOnly, is_public_ip
 
 from config import config
 from utils.urls import host_of, owned_domain
 
 PRIVATE_REFUSED = "адрес во внутренней сети — туда не хожу"
-_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 # Zones that exist only inside a LAN (mDNS, RFC 8375, the usual corporate
 # and home-router names) — one list for every «is it internal» question.
 _LAN_SUFFIXES = (".local", ".localhost", ".localdomain", ".lan", ".home", ".home.arpa",
                  ".internal", ".intranet", ".corp")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-
-
-def is_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    """Globally routable, not reserved, not multicast; an IPv4 address
-    wrapped into IPv6 (::ffff:…, 6to4, Teredo, NAT64) is judged by itself."""
-    if ip.version == 6:
-        if ip in _NAT64:
-            return is_public_ip(ipaddress.IPv4Address(int(ip) & 0xFFFF_FFFF))
-        inner = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
-        if inner is not None:
-            return is_public_ip(inner)
-    return ip.is_global and not ip.is_reserved and not ip.is_multicast
 
 
 def _parse_ip(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -124,13 +112,7 @@ def _same_domain(a: str, b: str) -> bool:
     return own is not None and own == owned_domain(b)
 
 
-class PrivateAddressError(OSError):
-    def __init__(self, host: str):
-        super().__init__(errno.EACCES, PRIVATE_REFUSED)
-        self.host = host
-
-
-class GuardedConnector(aiohttp.TCPConnector):
+class GuardedConnector(PublicOnly, aiohttp.TCPConnector):
     """TCPConnector that connects only to public addresses — except:
       * the host the owner configured (`trusted`) and the hosts of its own
         registrable domain, on the monitor's port only (a redirect of the
@@ -139,10 +121,11 @@ class GuardedConnector(aiohttp.TCPConnector):
       * when that host is a LAN one, the rest of the LAN too (a NAS
         redirecting to its own IP).
 
-    The hook is aiohttp's internal `_resolve_host` (aiohttp==3.14.5 in
-    requirements.txt): it is called for IP literals and names alike and on
-    every redirect hop. tests/test_outbound_policy.py fails loudly when an
-    upgrade stops calling it."""
+    What is public, and the hook into aiohttp, are botkit.net's (PublicOnly);
+    tests/test_outbound_policy.py fails loudly when an upgrade of aiohttp
+    stops calling it."""
+
+    refusal = PRIVATE_REFUSED
 
     def __init__(self, *args, trusted: str = "", trusted_port: int | None = None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -152,21 +135,12 @@ class GuardedConnector(aiohttp.TCPConnector):
         self._trusted_ports = {p for p in (trusted_port, 80, 443) if p}
         self._lan = bool(self._trusted) and config.allow_private_targets and is_lan_host(self._trusted)
 
-    def _trusts(self, host: str, port: int) -> bool:
+    def trusts(self, host: str, port: int) -> bool:
         if self._lan:
             return True
         if not self._trusted or not config.allow_private_targets:
             return False
         return _same_domain(host.lower().rstrip("."), self._trusted) and port in self._trusted_ports
-
-    async def _resolve_host(self, host, port, traces=None):
-        infos = await super()._resolve_host(host, port, traces)
-        if self._trusts(host, port):
-            return infos
-        public = [i for i in infos if (ip := _parse_ip(i["host"])) is not None and is_public_ip(ip)]
-        if not public:
-            raise PrivateAddressError(host)
-        return public
 
 
 def owner_connector(url: str, **kwargs) -> GuardedConnector:
@@ -182,11 +156,6 @@ def _port_of(url: str) -> int | None:
         return p.port or _DEFAULT_PORTS.get(p.scheme)
     except ValueError:
         return None
-
-
-def refused_private(exc: BaseException) -> bool:
-    """The request failed because the address is internal (not a network error)."""
-    return isinstance(getattr(exc, "os_error", None), PrivateAddressError) or isinstance(exc, PrivateAddressError)
 
 
 # The link crawl resolves names written by strangers; on a silent DNS each
