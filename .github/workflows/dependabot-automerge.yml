@@ -2,19 +2,21 @@
 # (pip) and a new build of the same base image (only the digest in the
 # Dockerfile's FROM changes), and only the exact commit the tests checked.
 #
-# The job waits for the «lint · test · audit» jobs itself and merges only
-# when every one of them is green. It used to call `gh pr merge --auto`,
-# which waits for tests only when a branch rule requires them — in a fresh
-# fork without that rule the PR merged before the tests ran, and Railway
-# deployed it. Nothing has to be configured in the repository settings now.
+# The job waits for the «lint · test · audit» jobs and for the «secrets» scan
+# itself and merges only when every one of them is green. It used to call
+# `gh pr merge --auto`, which waits for tests only when a branch rule requires
+# them — in a fresh fork without that rule the PR merged before the tests ran,
+# and Railway deployed it. Nothing has to be configured in the repository
+# settings now.
 #
 # What stays open for a human: a new Python in the base image (the tag
 # changes — CI builds the image and starts it, but does not run the tests
 # inside it, so 3.14 → 3.15 once shipped untested and did not start on
-# Railway), the Actions, major bumps and a PR whose update type Dependabot
-# could not tell. Minor bumps are merged because minor releases of direct
-# dependencies are frequent and each one passes CI after the 7-day cooldown
-# in .github/dependabot.yml. A new build of the same tag brings Debian's
+# Railway), the Actions, major bumps and a PR with an update whose type
+# Dependabot could not tell — one such update in a group holds the whole PR.
+# Minor bumps are merged because minor releases of direct dependencies are
+# frequent and each one passes CI after the 7-day cooldown in
+# .github/dependabot.yml. A new build of the same tag brings Debian's
 # fixes and at most a Python patch release; the same CI builds it, starts it
 # (uid, `import main`, /health) and builds it for arm64 — without this merge
 # the bot and the ghcr.io image keep the old base until a human gets to it.
@@ -75,26 +77,42 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Merge once the tests are green
+      # An allow-list over every update of the PR, not the action's own
+      # `update-type`: that one is the largest size it could tell, so a group
+      # of a minor and an update of no known size reads as a minor. The same
+      # check as in morgunovtech/ci's shared auto-merge.
+      - id: size
+        name: Only patch and minor updates?
+        if: steps.meta.outputs.package-ecosystem == 'pip'
+        run: |
+          small=$(jq -r 'length > 0 and all(.[];
+            .updateType == "version-update:semver-patch" or
+            .updateType == "version-update:semver-minor")' <<<"$UPDATES")
+          jq -r '.[] | "\(.dependencyName): \(.updateType)"' <<<"$UPDATES"
+          echo "Only patch and minor updates: $small"
+          echo "small=$small" >> "$GITHUB_OUTPUT"
+        env:
+          UPDATES: ${{ steps.meta.outputs.updated-dependencies-json }}
+      - name: Merge once the checks are green
         # An allow-list, not «everything but major»: a new Python, an Actions
-        # PR, a major bump and an empty update-type all stay open for a human.
+        # PR, a major bump and an update of unknown size all stay open for
+        # a human.
         if: >-
-          (steps.meta.outputs.package-ecosystem == 'pip' &&
-           (steps.meta.outputs.update-type == 'version-update:semver-patch' ||
-            steps.meta.outputs.update-type == 'version-update:semver-minor')) ||
+          (steps.meta.outputs.package-ecosystem == 'pip' && steps.size.outputs.small == 'true') ||
           steps.digest.outputs.only == 'true'
         run: |
           for _ in $(seq 1 60); do
             runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-              --jq '[.check_runs[] | select(.name | startswith("lint · test · audit"))]')
-            total=$(jq length <<<"$runs")
+              --jq '[.check_runs[] | select(.name | startswith("lint · test · audit") or . == "secrets")]')
+            tests=$(jq '[.[] | select(.name != "secrets")] | length' <<<"$runs")
+            scans=$(jq '[.[] | select(.name == "secrets")] | length' <<<"$runs")
             pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
             failed=$(jq '[.[] | select(.status == "completed" and .conclusion != "success")] | length' <<<"$runs")
             if [ "$failed" -gt 0 ]; then
-              echo "Tests failed — the PR stays open for a human."
+              echo "Tests or the secrets scan failed — the PR stays open for a human."
               exit 0
             fi
-            if [ "$total" -gt 0 ] && [ "$pending" -eq 0 ]; then
+            if [ "$tests" -gt 0 ] && [ "$scans" -gt 0 ] && [ "$pending" -eq 0 ]; then
               # Exactly the commit the tests checked: if the PR head moved
               # since, gh refuses and the run for the new commit decides.
               gh pr merge --squash --match-head-commit "$SHA" "$PR_URL"
@@ -106,7 +124,7 @@ jobs:
             fi
             sleep 30
           done
-          echo "Tests did not finish in 30 minutes — the PR stays open."
+          echo "Tests and the secrets scan did not finish in 30 minutes — the PR stays open."
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           REPO: ${{ github.repository }}

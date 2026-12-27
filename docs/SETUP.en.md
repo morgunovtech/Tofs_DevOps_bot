@@ -338,8 +338,8 @@ All your sites and settings stay: they live in the database on the attached disk
 **The libraries the bot is built from update themselves** in the original repository and come to you with a new version. In your fork, if you have one, the same thing works. The repository already has the three files that do it:
 
 - `.github/dependabot.yml`: once a week, on Saturdays, GitHub opens a pull request with the updates of all libraries;
-- `.github/workflows/ci.yml`: the checks run on that PR automatically, a linter, the tests and `pip-audit` (a search for known vulnerabilities);
-- `.github/workflows/dependabot-automerge.yml`: waits for those checks and merges the PR only if all of them are green (patch and minor updates of the Python libraries and a new build of the same base image; major versions, a new Python in the image and the Actions wait for you). If the tests fail, the PR stays open, and the bot's Sunday report says it is hanging there.
+- `.github/workflows/ci.yml`: the checks run on that PR automatically, a linter, the tests, `pip-audit` (a search for known vulnerabilities) and a search for secrets in the new commits;
+- `.github/workflows/dependabot-automerge.yml`: waits for those checks and merges the PR only if all of them are green (patch and minor updates of the Python libraries and a new build of the same base image; major versions, a new Python in the image and the Actions wait for you). If a check fails, the PR stays open, and the bot's Sunday report says it is hanging there.
 
 Railway sees the new commit in `main` and redeploys the bot; the version and the day of the update are a line in «⚙️ Settings», with no separate message. Once a week the bot also compares its own packages with a vulnerability database and tells you if something is unsafe.
 
