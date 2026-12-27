@@ -1,0 +1,10 @@
+# Made-up values in the history, not secrets. A CI run started by
+# workflow_dispatch — the one the Dependabot auto-merge starts on main —
+# scans every commit, so without these lines it would fail each time and the
+# image would not be published.
+#
+# The example token of an old setup guide (the bot id is 1234567890):
+e04e871047610aebad3d55feea0e46516c64651a:docs/SETUP.md:telegram-bot-api-token:100
+# Sample keys the redaction test feeds to redact():
+041fe12b112e651043480b7f2874a13f28f09e43:tests/test_secret_leaks.py:generic-api-key:220
+041fe12b112e651043480b7f2874a13f28f09e43:tests/test_secret_leaks.py:generic-api-key:223

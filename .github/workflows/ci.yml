@@ -8,7 +8,8 @@ on:
   # is made with GITHUB_TOKEN and starts no run by itself.
   workflow_dispatch:
 
-# Least privilege: the test job only reads. The image job asks for more itself.
+# Least privilege: the test job only reads. The secrets scan (pull requests,
+# read) and the image job ask for more themselves.
 permissions:
   contents: read
 
@@ -16,6 +17,22 @@ permissions:
 # be moved, a commit cannot. Dependabot (github-actions) bumps SHA and comment
 # together; the images the Docker actions pull are pinned by digest the same way.
 jobs:
+  # gitleaks over the commits of the push or the pull request; a run started
+  # by workflow_dispatch reads the whole history (.gitleaksignore names its
+  # known false alarms). In a fork owned by an organization the action wants a
+  # licence key, GITLEAKS_LICENSE, and fails without it.
+  secrets:
+    name: secrets
+    # The action lists the PR's commits through the API; the default token
+    # cannot read pull requests.
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: morgunovtech/ci/secrets@fd9c65a9f3fed98efc1a74e10c7a7a4a436b500f # v0.5.0
+
   test:
     name: lint · test · audit
     runs-on: ubuntu-latest
@@ -128,7 +145,7 @@ jobs:
   # public like the repository.
   image:
     name: publish image (ghcr.io)
-    needs: test
+    needs: [secrets, test]
     if: >-
       github.repository == 'morgunovtech/Tofs_DevOps_bot' && github.ref == 'refs/heads/main'
       && github.event_name != 'pull_request'
