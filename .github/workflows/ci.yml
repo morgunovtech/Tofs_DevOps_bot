@@ -77,7 +77,7 @@ jobs:
       - if: matrix.python == '3.13' && env.SONAR_TOKEN != ''
         name: SonarQube Cloud scan
         continue-on-error: true
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
       # Known vulnerabilities fail the build. Usually a Dependabot bump is the
       # fix; when aiogram's upper bounds keep the fixed version out, the step
       # below says so (and docs/DEVELOPMENT.md, «Зависимости», has the
