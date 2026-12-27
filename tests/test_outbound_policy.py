@@ -2,7 +2,6 @@
 of a public site, the screenshot service's image URL) never lead into the
 bot's own network; an API check's key does not travel to another origin."""
 
-import ipaddress
 import socket
 
 import aiohttp
@@ -10,6 +9,7 @@ import pytest
 from aiohttp import web
 from aiohttp.abc import AbstractResolver
 from aiohttp.test_utils import TestServer
+from botkit.net import PrivateAddressError, refused_private
 
 from handlers.sites import PRIVATE_OFF, parse_site_input
 from monitors import availability
@@ -24,21 +24,12 @@ from utils.urls import host_of, same_site
 # One list for every «is it internal» predicate of the project.
 INTERNAL = ["127.0.0.1", "0.0.0.0", "10.0.0.5", "172.17.0.1", "192.168.1.1", "169.254.169.254",
             "100.100.100.200", "224.0.0.1", "[::1]", "[fd00:ec2::254]", "[fe80::1]", "[::ffff:127.0.0.1]",
-            "[64:ff9b::7f00:1]", "[64:ff9b::c0a8:10a]", "[2002:7f00:1::1]", "[::127.0.0.1]",
+            "[fec0::2]", "[64:ff9b::7f00:1]", "[64:ff9b::c0a8:10a]", "[2002:7f00:1::1]", "[::127.0.0.1]",
             "0x7f.1", "127.1", "0177.0.0.1", "2130706433",
             "localhost", "router", "nas.local", "pc.localhost", "srv.localdomain", "nas.lan", "nas.home",
             "printer.home.arpa", "db.internal", "wiki.intranet", "grafana.corp"]
 PUBLIC = ["93.184.215.14", "1.1.1.1", "[2606:4700::1111]", "[::ffff:93.184.215.14]", "[64:ff9b::5db8:d70e]",
           "example.com", "www.example.co.uk", "home.example.com", "corp.example.org", "beef.cafe"]
-
-
-def test_public_ip_predicate():
-    public = ["93.184.215.14", "1.1.1.1", "2606:4700::1111", "::ffff:93.184.215.14", "64:ff9b::5db8:d70e"]
-    internal = ["127.0.0.1", "0.0.0.0", "10.0.0.5", "172.17.0.1", "192.168.1.1", "169.254.169.254",
-                "100.100.100.200", "224.0.0.1", "::1", "fd00:ec2::254", "fe80::1", "::ffff:127.0.0.1",
-                "64:ff9b::7f00:1", "2002:7f00:1::1", "::127.0.0.1"]
-    assert all(net.is_public_ip(ipaddress.ip_address(a)) for a in public)
-    assert not any(net.is_public_ip(ipaddress.ip_address(a)) for a in internal)
 
 
 def test_both_predicates_agree_on_what_is_internal():
@@ -105,12 +96,12 @@ async def test_the_guard_hooks_aiohttp_resolution(internal):
     """The guard lives in aiohttp's internal _resolve_host (pinned 3.14.5):
     an upgrade that stops calling it would let this request through."""
     port, hits = internal
-    with pytest.raises(net.PrivateAddressError):
+    with pytest.raises(PrivateAddressError):
         await net.GuardedConnector()._resolve_host("127.0.0.1", port)
     async with aiohttp.ClientSession(connector=net.GuardedConnector()) as session:
         with pytest.raises(aiohttp.ClientConnectorError) as failed:
             await session.get(f"http://127.0.0.1:{port}/")
-    assert net.refused_private(failed.value) and hits == []
+    assert refused_private(failed.value) and hits == []
     assert net.PRIVATE_REFUSED in str(failed.value)
     # The LAN mode: a monitor the owner typed inside the LAN reaches the LAN.
     async with aiohttp.ClientSession(connector=net.owner_connector(f"http://127.0.0.1:{port}")) as session:

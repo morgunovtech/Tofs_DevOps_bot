@@ -34,13 +34,14 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urldefrag, urljoin, urlparse
 
 import aiohttp
+from botkit.net import refused_private
 from bs4 import BeautifulSoup
 
 from db.database import get_or_create_site, get_state, resolve_incident, save_check, save_incident, set_state
 from monitors import parse_worker
 from monitors.base import LinkCheck, LinksResult, decode_body, gather_checks, read_capped
 from services import sitestatus, todo
-from utils.net import CrawlResolver, owner_connector, refused_private
+from utils.net import CrawlResolver, owner_connector
 from utils.text import parse_iso_utc
 from utils.urls import USER_AGENT, host_of, same_site
 

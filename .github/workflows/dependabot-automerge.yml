@@ -32,8 +32,11 @@ permissions:
 
 jobs:
   automerge:
-    # The PR's author, not the last actor: a human pushing to a Dependabot
-    # branch, or Dependabot touching a human's PR, must not switch this on.
+    # The PR's author, not the last actor: Dependabot touching a human's PR
+    # must not switch this on. It does stay on for a Dependabot PR somebody
+    # else pushed to: the metadata is read from the first commit, so what they
+    # added is not judged for size — it merges with the bump on green checks.
+    # Only who may write to the repository can push there.
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 40
