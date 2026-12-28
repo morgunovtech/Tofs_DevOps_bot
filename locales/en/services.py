@@ -710,8 +710,8 @@ STRINGS: dict[str, str] = {
         "🟠 «{job}» has not seen its UPS since {since}. If the power goes, it will not know, and will not shut down properly when the battery runs out.",
     "По USB его тоже не видно: попроси того, кто дома, проверить, включён ли ИБП и вставлен ли USB-кабель от него.":
         "It is not on USB either: ask someone at home to check that the UPS is on and its USB cable is plugged in.",
-    "Кабель на месте, по USB ИБП виден: не отвечает программа на самой машине (NUT), её и нужно перезапустить. Ехать туда незачем.":
-        "The cable is in place, the UPS is there on USB: it is the program on the machine itself (NUT) that does not answer, and that needs a restart. No need to go there.",
+    "По USB ИБП виден, но данных от него нет. Перезапусти на машине его программу (NUT). Не поможет — попроси того, кто дома, вынуть из машины USB-кабель ИБП и через 10 секунд вставить обратно.":
+        "The UPS is there on USB but sends no data. Restart its program (NUT) on the machine. If that does not help, ask someone at home to unplug the UPS's USB cable from the machine and plug it back in after 10 seconds.",
     "Либо отошёл USB-кабель — его может проверить тот, кто дома, — либо не отвечает программа на самой машине (NUT).":
         "Either the USB cable has come loose — someone at home can check it — or the program on the machine itself (NUT) does not answer.",
     "Батареи осталось {charge} %.": "The battery has {charge}% left.",

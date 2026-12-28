@@ -437,7 +437,7 @@ async def test_a_ups_out_of_reach_does_not_touch_the_story_of_a_cut(bot, db):
     d = _day()
     await _post({"power": [_ev("lost", d), _ev("ups-lost", d + timedelta(minutes=3), usb=True)]})
     [m] = bot.sent
-    assert "там нет света" in m["text"] and "не видит свой ИБП" in m["text"] and "Ехать туда незачем" in m["text"]
+    assert "там нет света" in m["text"] and "не видит свой ИБП" in m["text"] and "USB-кабель ИБП и через 10 секунд" in m["text"]
     await _post({"power": [_ev("back", d + timedelta(minutes=12))]})
     assert "не было 12 мин" in bot.sent[1]["text"] and "ИБП" not in bot.sent[1]["text"]
     assert (await power.of("zima")).ups
