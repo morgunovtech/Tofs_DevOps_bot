@@ -2043,7 +2043,8 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
             text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice(job.stuck is not None)}"
         sent = await notifier.send(text, reply_markup=heartbeat_keyboard([name], seen={name} if job.heard else set()))
         if sent:
-            await set_state(f"hb_alerted:{name}", alerted or now.isoformat())
+            if not alerted:       # else it stands, or the job came back while this was sent and has cleared it
+                await set_state(f"hb_alerted:{name}", now.isoformat())
             if hint:
                 await set_state(f"hb_stuck:{name}", str(job.stuck))
     elif not overdue and alerted:
