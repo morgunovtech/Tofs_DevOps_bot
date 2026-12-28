@@ -368,6 +368,25 @@ async def test_off_for_hours_the_ups_may_need_its_button_said_once(bot, db):
     assert await get_state("hb_stuck:zima") is None
 
 
+async def test_a_machine_back_while_the_button_is_being_said_stays_back(bot, db, monkeypatch):
+    await settings.add_heartbeat_job("zima", 60)
+    await set_state("hb_added:zima", "2000-01-01T00:00:00+00:00")
+    now = datetime.now(UTC)
+    await _post({"power": [_ev("lost", now - timedelta(hours=5)), _ev("off", now - timedelta(hours=4))]})
+    await set_state("hb_alerted:zima", (now - timedelta(hours=3)).isoformat())
+    said = []
+
+    async def send(text, *args, **kwargs):
+        said.append(text)
+        await set_state("hb_alerted:zima", None)            # what the webhook does when the job is in touch again
+        return True
+
+    monkeypatch.setattr(scheduler.notifier, "send", send)
+    await scheduler._watch_silence(await heartbeats.job_state("zima", 60, None, now), now)
+    assert len(said) == 1 and "нажать кнопку на ИБП" in said[0]
+    assert await get_state("hb_alerted:zima") is None
+
+
 async def test_first_noticed_hours_later_the_button_is_in_the_only_message(bot, db):
     await settings.add_heartbeat_job("zima", 60)
     await set_state("hb_added:zima", "2000-01-01T00:00:00+00:00")
@@ -433,8 +452,16 @@ async def test_a_state_of_the_version_before_is_read(bot, db):
     assert (await power.of("zima")).dark and (await power.of("zima")).ups is None
 
 
-def test_only_what_the_wrong_clock_timed_is_moved():
-    now = int(datetime.now(UTC).timestamp())
+def test_only_what_the_wrong_clock_timed_is_moved(monkeypatch):
+    moment = datetime.now(UTC)
+    now = int(moment.timestamp())
+
+    class Frozen(datetime):         # the offsets are exact: a second passing in between would change them
+        @classmethod
+        def now(cls, tz=None):
+            return moment
+
+    monkeypatch.setattr(power, "datetime", Frozen)
 
     def steps(*events):
         return list(power._ahead([{"id": i, "event": e, "at": now + at} for i, (e, at) in enumerate(events)]).values())
