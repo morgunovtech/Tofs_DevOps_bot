@@ -12,7 +12,9 @@ Once a day:
   the same repository: its last deployment (Account → Workers Scripts →
   Read, «modified_on») against the newest commit under WORKER_DIR. A commit
   that has waited for its deployment longer than LAG: one 🟠 «Worker …
-  отстаёт от кода»; ✅ when it is deployed.
+  отстаёт от кода»; ✅ when it is deployed. Commits that only move the
+  packages of development (Dependabot's new wrangler) change nothing in the
+  Worker and are no lag.
 
 Silent while everything is deployed, while nothing can be compared (no
 version in the answer, no repository with that homepage, no release, no
@@ -141,9 +143,12 @@ async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str]
         committed_at = await github.last_commit_at(repo["name"], WORKER_DIR)
         if deployed_at is None or committed_at is None:
             continue
+        dev_only = committed_at > deployed_at and await github.only_dev_packages_since(repo["name"], WORKER_DIR, deployed_at)
+        if dev_only is None:
+            continue                                       # GitHub did not answer: no verdict
         judged.add(key)
-        if committed_at <= deployed_at or datetime.now(UTC) - committed_at < LAG:
-            continue                                       # deployed, or a deployment may still come today
+        if committed_at <= deployed_at or dev_only or datetime.now(UTC) - committed_at < LAG:
+            continue                                       # deployed, nothing to deploy, or it may still come today
         out[key] = (
             _brief(t("🟠 Worker {script} отстаёт от кода: последний коммит в {dir}/ от {committed}, задеплоен {deployed}").format(
                        script=esc(script), dir=WORKER_DIR, committed=_when(committed_at), deployed=_when(deployed_at)),

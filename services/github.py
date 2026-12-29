@@ -26,6 +26,7 @@ Pull requests, Commit statuses, optionally Dependabot alerts (docs/SETUP.md).
 """
 
 import asyncio
+import base64
 import json
 import logging
 import sqlite3
@@ -371,6 +372,58 @@ async def last_commit_at(name: str, path: str) -> datetime | None:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
     except ValueError:
         return None
+
+
+COMPARE = "https://api.github.com/repos/{name}/compare/{base}...HEAD"
+CONTENTS = "https://api.github.com/repos/{name}/contents/{file}"
+_COMPARE_FILES = 300      # GitHub lists no more files of a comparison than this
+
+
+def _runtime(file: str, text: str) -> dict:
+    """An npm manifest or lock file without what only development needs."""
+    data = json.loads(text)
+    data.pop("devDependencies", None)
+    if file.endswith("package-lock.json"):
+        packages = {k: v for k, v in data["packages"].items() if not v.get("dev")}
+        if "" in packages:
+            packages[""] = {k: v for k, v in packages[""].items() if k != "devDependencies"}
+        data["packages"] = packages
+    return data
+
+
+async def only_dev_packages_since(name: str, path: str, deployed_at: datetime) -> bool | None:
+    """Is all that changed under path since deployed_at the packages of
+    development (a new wrangler), which a deployment does not carry? None
+    when GitHub did not answer."""
+    async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
+        until = deployed_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        commits = await updates.gh_json(session, COMMITS.format(name=name), path=path, until=until, per_page="1")
+        if not isinstance(commits, list):
+            return None
+        if not commits:
+            return False                                   # all of path is newer than the deployment
+        base = commits[0]["sha"]
+        diff = await updates.gh_json(session, COMPARE.format(name=name, base=base))
+        if not isinstance(diff, dict) or not isinstance(diff.get("files"), list):
+            return None
+        changed = [f for f in diff["files"] if f["filename"].startswith(f"{path}/")]
+        manifests = {f"{path}/package.json", f"{path}/package-lock.json"}
+        if len(diff["files"]) >= _COMPARE_FILES or any(
+                f["filename"] not in manifests or f.get("status") != "modified" for f in changed):
+            return False
+        for file in (f["filename"] for f in changed):
+            versions = []
+            for ref in (base, "HEAD"):
+                answer = await updates.gh_json(session, CONTENTS.format(name=name, file=file), ref=ref)
+                if not isinstance(answer, dict):
+                    return None
+                try:
+                    versions.append(_runtime(file, base64.b64decode(answer.get("content") or "").decode()))
+                except (ValueError, KeyError, AttributeError):
+                    return False                           # unreadable: say it rather than hide it
+            if versions[0] != versions[1]:
+                return False
+    return True
 
 
 _PUBLISHED_FIELDS = ("nameWithOwner url homepageUrl isArchived isFork defaultBranchRef { name } "
