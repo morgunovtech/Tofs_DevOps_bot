@@ -1075,7 +1075,7 @@ async def _rollup(db: aiosqlite.Connection, cutoff: str):
              sum_ms = sum_ms + excluded.sum_ms""", (cutoff,))
     await db.execute("DELETE FROM checks WHERE checked_at < ?", (cutoff,))
     # Escalation/ack markers for long-resolved incidents are dead weight.
-    for prefix in ("escalated:", "escalated_n:", "ack:", "flap:", "flap_noted:", "held:"):
+    for prefix in ("escalated:", "escalated_n:", "ack:", "flap:", "flap_noted:", "held:", "alert_msg:inc:"):
         await db.execute(
             """DELETE FROM bot_state WHERE key LIKE ? AND key NOT IN (
                    SELECT ? || id FROM incidents WHERE resolved = 0)""",

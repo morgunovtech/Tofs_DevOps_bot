@@ -426,4 +426,6 @@ async def remove_heartbeat_job(name: str) -> bool:
     for key in ("hb_alerted", "hb_report", "hb_status", "hb_added", "hb_legacy", "hb_legacy_noted", "hb_section", "hb_from",
                 "hb_power", "hb_stuck"):
         await set_state(f"{key}:{name}", None)
+    for key in ("silent", "power", "ups", "hb_report"):     # its 🟠 waiting for an end: notifier.ALERT_MSG
+        await set_state(f"alert_msg:{key}:{name}", None)
     return True

@@ -522,6 +522,8 @@ STRINGS: dict[str, str] = {
     "🟠 Еженедельную копию базы не прислал: {why}.\nНочные копии на сервере целы. Попробовать ещё раз — 🏠 Главная → «💾 Копии» → «💾 Скачать копию базы».":
         "🟠 I did not send the weekly database copy: {why}.\nThe nightly copies on the server are intact. To try again — 🏠 Home → «💾 Copies» → «💾 Download a database copy».",
     "✅ Решено за неделю: {n}": "✅ Solved this week: {n}",
+    "💬 Писал сам: {n} {times}, действия требовали {asked}": "💬 Wrote by myself: {n} {times}, {asked} needed action",
+    "💬 Писал сам с {day}: {n} {times}, действия требовали {asked}": "💬 Wrote by myself since {day}: {n} {times}, {asked} needed action",
     "Сайтов пока нет.": "No sites yet.",
     "проверка, что серверы закрыты снаружи": "the check that servers are closed from outside",
 }

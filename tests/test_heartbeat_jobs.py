@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from aiohttp.test_utils import TestClient, TestServer
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
-from db.database import get_heartbeats, get_state, peek_notifications, set_state
+from db.database import get_heartbeats, get_state, get_states_like, peek_notifications, set_state
 from handlers import heartbeats as hb_screens
 from reports import scheduler
 from services import heartbeats, notifier, public_urls, secrets, settings
@@ -412,8 +412,10 @@ async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, d
     assert bot.sent[1]["text"].startswith("🔴 Zima · Time Machine Nastya:") and len(bot.sent) == 2
     # Removed and added again: the old 🔴 alert does not keep the new one quiet.
     assert await get_state("hb_report:zima")
+    await set_state("alert_msg:silent:zima", json.dumps({"id": 5, "text": "🟠 silent"}))
     await settings.remove_heartbeat_job("zima")
     assert await get_state("hb_report:zima") is None
+    assert not [k for k in await get_states_like("alert_msg:") if k.endswith(":zima")]     # nor is its old 🟠 waiting for an end
 
 
 async def _heard(db, job: str, ago: timedelta, status: dict | None):

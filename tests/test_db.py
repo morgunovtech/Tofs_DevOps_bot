@@ -75,6 +75,22 @@ async def test_rollup_moves_rows_into_daily(db):
     assert (await db.get_uptime_stats(sid, hours=24))["total_checks"] == 1
 
 
+async def test_the_rollup_forgets_the_messages_of_closed_troubles_only(db):
+    sid = await db.get_or_create_site("https://example.com")
+    old, _ = await db.save_incident(sid, "speed", "slow", "warning")
+    await db.resolve_incident(sid, "speed")
+    now, _ = await db.save_incident(sid, "links", "a broken link", "warning")
+    for key in (f"alert_msg:inc:{old}", f"alert_msg:inc:{now}", "alert_msg:silent:backup"):
+        await db.set_state(key, "{}")
+    conn = await db.get_db()
+    await conn.execute(
+        """INSERT INTO checks (site_id, check_type, status, response_time_ms, checked_at)
+           VALUES (?, 'availability', 'ok', 50, datetime('now', '-40 days'))""", (sid,))
+    await conn.commit()
+    assert await db.rollup_old_checks(30) == 1
+    assert set(await db.get_states_like("alert_msg:")) == {f"alert_msg:inc:{now}", "alert_msg:silent:backup"}
+
+
 async def test_incident_lifecycle(db):
     sid = await db.get_or_create_site("https://example.com")
     inc_id, new = await db.save_incident(sid, "availability", "Site down: HTTP 502", "critical")

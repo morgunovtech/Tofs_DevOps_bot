@@ -3,8 +3,9 @@ hosting panel without an API (justhost, December 2026) blocks a VPS when
 the monthly charge finds too little on the balance — and the outage alert
 said only «не открывается». The owner tells the bot in the chat what is
 paid, how much and when the next charge is (handlers.billing); the bot
-reminds on the ladder of monitors.ladder — 🟠 quietly 7 and 3 days before,
-🔴 on the day — and, once the date has come and every check tied to the
+reminds once, 🟠 quietly, 3 days before — and 🔴 on the day itself when the
+service is a prepaid server (its checks are tied): it is what goes dark —
+and, once the date has come and every check tied to the
 server stopped answering, names «похоже на блокировку за неоплату» in the
 outage alert (services.causes).
 
@@ -55,7 +56,7 @@ from utils.urls import host_of, site_label
 logger = logging.getLogger(__name__)
 
 PREFIX = "billing:"
-STEPS = [0, 3, 7]            # the ladder: days before the charge
+SOON = 3                     # days before the charge: the reminder
 MAX_SERVICES = 10
 MAX_NAME = 40
 MAX_AMOUNT = 24
@@ -254,9 +255,15 @@ def when_words(due: date, now: date) -> str:
     return t("завтра") if days == 1 else t("через {days} дн.").format(days=days)
 
 
+def steps(s: Service) -> list[int]:
+    """The ladder of monitors.ladder. Only a server whose checks are tied is
+    blocked when the balance is short: anything else is just charged."""
+    return [0, SOON] if s.checks else [SOON]
+
+
 def icon(s: Service, now: date) -> str:
     days = (s.due_date - now).days
-    return "🔴" if days <= 0 else "🟠" if days <= STEPS[-1] else "✅"
+    return "✅" if days > SOON else "🔴" if days <= 0 and s.checks else "🟠"
 
 
 def line(s: Service, now: date, hushed: bool = False) -> str:
@@ -333,16 +340,16 @@ def reminder_kb(s: Service) -> InlineKeyboardMarkup:
 def reminder_text(s: Service, now: date) -> str:
     days = (s.due_date - now).days
     said = {"name": esc(s.name), "when": when_words(s.due_date, now), "date": day_words(s.due_date),
-            "amount": esc(s.amount)}
+            "amount": esc(s.amount), "icon": icon(s, now)}
     if days > 0:
         head = (t("🟠 {name}: {when}, {date}, спишется {amount}") if s.amount else
                 t("🟠 {name}: списание {when}, {date}")).format(**said)
     elif days == 0:
-        head = (t("🔴 {name}: сегодня спишется {amount}") if s.amount else
-                t("🔴 {name}: списание сегодня")).format(**said)
+        head = (t("{icon} {name}: сегодня спишется {amount}") if s.amount else
+                t("{icon} {name}: списание сегодня")).format(**said)
     else:
-        head = (t("🔴 {name}: {date} должно было списаться {amount}") if s.amount else
-                t("🔴 {name}: {date} должно было пройти списание")).format(**said)
+        head = (t("{icon} {name}: {date} должно было списаться {amount}") if s.amount else
+                t("{icon} {name}: {date} должно было пройти списание")).format(**said)
     # Only a server whose checks are tied can be blocked: a mailbox or a tunnel is just charged.
     risk = t("Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.") + "\n" if s.checks else ""
     return (head + "\n" + risk + t("Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено»."))
@@ -437,7 +444,7 @@ async def run(now: datetime | None = None):
                 if s.due_date < now.date() and not await _tied(s):
                     await _pay(s, now.date())
                 continue
-            step = step_to_say((s.due_date - now.date()).days, s.said, STEPS)
+            step = step_to_say((s.due_date - now.date()).days, s.said, steps(s))
             if step is None:
                 continue
             if todo.hidden(marks.get(f"bill:{s.id}:{s.due}"), icon(s, now.date())):     # put aside in «📋 Дела»

@@ -8,8 +8,9 @@ Every 15 minutes the bot reads what happened since the last read:
 * a dangerous change rings at once (🔴): a DNS record deleted, DNSSEC or the
   nameservers changed, SSL mode set to Flexible or Off, a redirect rule
   (ruleset rule, page rule, bulk redirect) deleted, a new API token, a login
-  from an address the bot has not seen. «✅ Это я» under the alert makes the
-  address known: what comes from it later is only listed. Several at once
+  from a network the bot has not seen (an IPv4 address, the /64 of an IPv6
+  one: a device changes the rest by itself). «✅ Это я» under the alert makes
+  the network known: what comes from it later is only listed. Several at once
   are one message;
 * every change (not the reads, not the failed attempts, not the logins) goes
   to a two-day list: the morning digest says «☁️ Cloudflare за сутки: N
@@ -28,6 +29,7 @@ log]. What is not recognised is still counted and listed — it never rings.
 
 import asyncio
 import hashlib
+import ipaddress
 import json
 import logging
 from dataclasses import asdict, dataclass
@@ -49,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 SINCE = "cf_audit:since"          # the end of the last read (ISO, UTC)
 CHANGES = "cf_audit:changes"      # the changes of the last KEEP, newest last
-KNOWN = "cf_audit:known"          # addresses the owner works from
+KNOWN = "cf_audit:known"          # networks the owner works from: network()
 SEEN = "cf_audit:seen"            # ids read within OVERLAP: not counted twice
 ALERT = "cf_audit:alert:{}"       # the addresses of one 🔴, for «✅ Это я»
 
@@ -72,7 +74,7 @@ DANGER = {
     "ssl_weak": "режим SSL переключили на",
     "redirect_deleted": "удалили правило переадресации",
     "token_created": "создан новый API-токен",
-    "login": "вход в аккаунт с нового адреса",
+    "login": "вход в аккаунт из новой сети",
 }
 
 
@@ -214,12 +216,12 @@ async def poll() -> list[Change]:
             account = await cloudflare.account_id(session)
         seen = set(await _load(SEEN, []))
         fresh = [c for c in entries if c.id not in seen and c.action != "view"]
-        known = await _load(KNOWN, [])
+        known = _remember(await _load(KNOWN, []), [])
         if first:
             known = _remember(known, [c.ip for c in fresh if c.ip])
             danger = []
         else:
-            danger = [c for c in fresh if c.kind and c.ip not in known and c.ip]
+            danger = [c for c in fresh if c.kind and c.ip and network(c.ip) not in known]
         # Nothing is stored before the alarm went out: a read whose 🔴 the
         # notifier did not take is read again, and says it again.
         if danger and not await _ring(danger, account):
@@ -236,10 +238,20 @@ async def poll() -> list[Change]:
         return fresh
 
 
+def network(ip: str) -> str:
+    """The /64 of an IPv6 address — its device changes the rest every day;
+    an IPv4 address, or what is no address at all, as it is."""
+    try:
+        return str(ipaddress.ip_network(f"{ip.partition('/')[0]}/64", strict=False)) if ":" in ip else ip
+    except ValueError:
+        return ip
+
+
 def _remember(known: list, ips: list[str]) -> list[str]:
-    """Known addresses, the most recently confirmed last, at most MAX_KNOWN."""
-    out = [ip for ip in known if isinstance(ip, str) and ip not in ips] + list(dict.fromkeys(ips))
-    return out[-MAX_KNOWN:]
+    """Known networks, the most recently confirmed last, at most MAX_KNOWN."""
+    new = [network(ip) for ip in ips]
+    out = [net for ip in known if isinstance(ip, str) and (net := network(ip)) not in new] + new
+    return list(dict.fromkeys(reversed(out)))[:MAX_KNOWN][::-1]
 
 
 def _danger_words(c: Change) -> str:
@@ -249,7 +261,7 @@ def _danger_words(c: Change) -> str:
     if c.kind == "ssl_weak":
         return f"{what} {esc(c.detail)}"
     if c.kind == "login":
-        return f"{what} {esc(c.ip)}"
+        return f"{what} {esc(network(c.ip))}"
     if c.kind == "dnssec" and c.detail:
         return f"{what} ({esc(c.detail)})"
     return what
@@ -275,7 +287,7 @@ def alert_text(danger: list[Change]) -> str:
         lines = [head] + [f"{i}. {_danger_words(c)} — {_who(c)}, {_hhmm(c.at)}" for i, c in enumerate(danger[:10], 1)]
     lines += ["", t("Если это не ты, у кого-то есть доступ к аккаунту Cloudflare, а через него — к домену и всем "
                     "сайтам на нём."), "", t("Что делать:"),
-              t("1. Это ты — нажми «✅ Это я»: изменения с этого адреса дальше будут только в списке за сутки."),
+              t("1. Это ты — нажми «✅ Это я»: изменения из этой сети дальше будут только в списке за сутки."),
               t("2. Не ты — смени пароль Cloudflare, включи вход с подтверждением, удали лишние API-токены "
                 "(кнопка ниже) и верни, что удалили, по журналу.")]
     tech = "; ".join(esc(c.what) for c in danger[:3])
@@ -312,15 +324,15 @@ async def _ring(danger: list[Change], account: str) -> bool:
 
 
 async def confirm(key: str) -> list[str]:
-    """«✅ Это я»: the addresses of that alert become known. Returns them
+    """«✅ Это я»: the networks of that alert become known. Returns them
     ([] when the alert is too old to know)."""
     ips = await _load(ALERT.format(key), [])
-    ips = [ip for ip in ips if isinstance(ip, str)]
+    ips = list(dict.fromkeys(network(ip) for ip in ips if isinstance(ip, str)))
     if ips:
         known = _remember(await _load(KNOWN, []), ips)
         await set_state(KNOWN, json.dumps(known))
         await set_state(ALERT.format(key), None)
-        await todo.close([k for k, e in (await todo.events()).items() if k.startswith("cf:") and set(e["ips"]) <= set(known)])
+        await todo.close([k for k, e in (await todo.events()).items() if k.startswith("cf:") and {network(ip) for ip in e["ips"]} <= set(known)])
     return ips
 
 
