@@ -425,14 +425,9 @@ async def _note_cannot_check(url: str, site_id: int, reason: str | None):
 # services.notifier.release_held says it after) — the re-send leaves those alone.
 
 MISSED_ALERT_MIN = 2            # a fresh incident gets this long to be alerted by its own job
-# Telegram refused the alert for good (the owner blocked the bot, no admin
-# chat yet, a text it will never take): the incident stays owed, but the
-# next try waits this long — a refusal every minute would only fill the log.
-REFUSED_RETRY_SEC = 30 * 60
 _in_flight: set[int] = set()    # incidents whose alert is queued or being sent right now
 _busy: Counter[str] = Counter()  # check types whose job is running: it alerts on its own incidents
 _sent_unrecorded: set[int] = set()  # alert went out, but the DB refused the mark (no re-send storm)
-_refused: dict[int, float] = {}  # incident → monotonic time Telegram last refused its alert
 _queue: asyncio.Queue | None = None
 _worker: asyncio.Task | None = None
 
@@ -556,9 +551,9 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
             # never take — and the incident stays for deliver_missed_alerts.
             if sent:
                 await _record_alert(incident_id, True, about)
-                _refused.pop(incident_id, None)
+                notifier.refused.pop(incident_id, None)
             else:
-                _refused[incident_id] = time.monotonic()
+                notifier.refused[incident_id] = time.monotonic()
         return sent
     finally:
         if incident_id is not None:
@@ -608,8 +603,8 @@ async def deliver_missed_alerts():
     for inc in await get_unalerted_incidents(MISSED_ALERT_MIN):
         if inc["id"] in _in_flight or inc["id"] in _sent_unrecorded or _busy[inc["check_type"]] > 0:
             continue
-        if time.monotonic() - _refused.get(inc["id"], -REFUSED_RETRY_SEC) < REFUSED_RETRY_SEC:
-            continue        # Telegram refused it a moment ago: the next try waits REFUSED_RETRY_SEC
+        if notifier.refused_lately(inc["id"]):
+            continue
         if await get_state(f"{notifier.HELD}{inc['id']}"):
             continue        # the full alert waits for the end of the pause: release_held says it
         try:
@@ -822,6 +817,8 @@ async def _group_down(known: list[int], fresh: list, group: dict | None) -> bool
         sent = await notifier.send(text, Priority.CRITICAL, reply_markup=kb, always_ring=True,
                                    to_helpers=True, helper_text=helper_text)
         if not sent or sent.state is State.REFUSED:       # nobody was told: one by one, and still owed
+            if sent:
+                notifier.copied(ids)                      # the helpers were, in one message
             return False
         message_id, at = sent.message_id, datetime.now(UTC).isoformat()
     # Said — every incident of the group at once: deliver_missed_alerts

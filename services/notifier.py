@@ -37,6 +37,7 @@ import asyncio
 import json
 import logging
 import sqlite3
+import time
 from datetime import UTC, date, datetime, timedelta
 
 from aiogram import Bot
@@ -276,13 +277,16 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
         closes=closes, loud=original is Priority.CRITICAL)
     if sent.state is State.WRITTEN:
         return sent
-    if to_helpers and original is Priority.CRITICAL:
+    if to_helpers and original is Priority.CRITICAL and announces not in _copied:
         # The owner's settings are the owner's: the copy goes through mute
         # and quiet hours, and rings when the owner's would have rung —
         # «будить только когда сайт лёг» makes the recovery silent for both.
         await tell_helpers(helper_text or text, ring=priority is Priority.CRITICAL)
+        if announces is not None:
+            _copied.add(announces)
     if announces is not None:
         if sent.state is State.REFUSED:
+            refused[announces] = time.monotonic()
             return NOT_SENT             # an incident nobody was told of stays owed (deliver_missed_alerts)
         if sent:
             await _mark_announced(announces)
@@ -340,6 +344,21 @@ async def reacted(message_id: int):
 
 HELD = "held:"
 _released: set[int] = set()     # held alerts said this process; a refused delete must not repeat them
+# Telegram refused the alert for good (the owner blocked the bot, no admin
+# chat yet, a text it will never take): the incident stays owed, but the
+# next try waits this long — a refusal every minute would only fill the log.
+REFUSED_RETRY_SEC = 30 * 60
+refused: dict[int, float] = {}  # incident → monotonic time its alert was last refused
+_copied: set[int] = set()       # incidents the helpers heard about: a new try for the owner is not news to them
+
+
+def refused_lately(incident_id: int) -> bool:
+    return time.monotonic() - refused.get(incident_id, -REFUSED_RETRY_SEC) < REFUSED_RETRY_SEC
+
+
+def copied(incident_ids: list[int]):
+    """The helpers heard about these in one message."""
+    _copied.update(incident_ids)
 
 
 async def announced_at(incident_id: int) -> datetime | None:
@@ -401,7 +420,7 @@ async def release_held():
         if incident_id not in open_ids or not isinstance(item, dict):
             await _forget_held(key)
             continue
-        if await maintenance.is_paused(item["site_id"]):
+        if refused_lately(incident_id) or await maintenance.is_paused(item["site_id"]):
             continue
         at = parse_iso_utc(item.get("at"))
         note = (t("🔕 Это случилось в {time}, пока про сайт было тихо "
