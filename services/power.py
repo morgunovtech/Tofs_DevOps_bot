@@ -42,6 +42,7 @@ DARK = ("lost", "off")
 # The charge is the UPS's guess from the voltage, so no finer than tens.
 ENOUGH = 50
 RECHARGE = timedelta(hours=8)               # a lead-acid battery: what was left says nothing after that
+UPS_AWAY = timedelta(hours=1)               # shorter, a machine loses its UPS by itself and finds it again
 STUCK = timedelta(hours=3)                  # off for so long: maybe it is not the mains any more
 SET_BACK = 600                              # s; less is events written a little out of order
 MAX_EVENTS = 60
@@ -56,7 +57,7 @@ class Power(NamedTuple):
     """What is known of the last power cut: its events, oldest first."""
     seen: int = 0
     events: tuple[dict, ...] = ()
-    ups: dict | None = None         # the «ups-lost» not over yet
+    ups: dict | None = None         # the «ups-lost» not over yet; "told": false — nobody was told of it so far
 
     @property
     def last(self) -> dict | None:
@@ -109,7 +110,7 @@ async def of(job: str) -> Power:
         return Power()
 
 
-async def note(job: str, events: list[dict], send: Callable[[str], Awaitable], heard: datetime | None = None) -> bool:
+async def note(job: str, events: list[dict], send: Callable[..., Awaitable], heard: datetime | None = None) -> bool:
     """Tell the new events of a request and remember them — in this order: what
     `send` did not take is not «told», and the sender's repeat tells it. False then.
     `heard` — when the job was last in touch: a gap in the internet since then is still to be named."""
@@ -118,12 +119,40 @@ async def note(job: str, events: list[dict], send: Callable[[str], Awaitable], h
         now, fresh = _hear(was, events, heard)
         if now.seen == was.seen:
             return job not in _unsaved or await _save(job, was)
-        text = "\n\n".join(part for part in (_cut_part(job, now, fresh), _ups_part(job, was, now, fresh)) if part)
-        if text and not await send(text):
+        # The mains and the UPS are two stories: the end of each is written into the
+        # message about its own beginning (services.notifier). Nothing to do about the
+        # mains — it comes back by itself.
+        cut, ups = _cut_part(job, now, fresh), _ups_part(job, was, now, fresh)
+        if cut and not await send(cut, **_story(f"power:{job}", now.dark), asks=False):
             return False
+        if ups:
+            told = await send(ups, **_story(f"ups:{job}", bool(now.ups)), asks=bool(now.ups))
+            if not told and not cut:
+                return False                # with the mains told already the repeat would tell it twice
+            if told and now.ups:
+                now = now._replace(ups=now.ups | {"told": True})
         if job not in settings.heartbeat_jobs():
             return True                     # removed meanwhile: nothing of it stays
         return await _save(job, now._replace(events=tuple(_kept(now.events))))
+
+
+def _story(key: str, goes_on: bool) -> dict:
+    return {"opens" if goes_on else "closes": key}
+
+
+async def ups_overdue(job: str, send: Callable[..., Awaitable]):
+    """The machine has not seen its UPS for UPS_AWAY and nobody was told: now."""
+    async with _turn:
+        power = await of(job)
+        if not power.ups or power.ups.get("told", True) or not _long_away(power.ups):
+            return
+        if await send(_ups_lost_words(job, power.ups), opens=f"ups:{job}", asks=True) \
+                and job in settings.heartbeat_jobs():
+            await _save(job, power._replace(ups=power.ups | {"told": True}))
+
+
+def _long_away(lost: dict, until: float | None = None) -> bool:
+    return (until or datetime.now(UTC).timestamp()) - lost["at"] >= UPS_AWAY.total_seconds()
 
 
 async def _save(job: str, power: Power) -> bool:
@@ -182,7 +211,7 @@ def _hear(was: Power, events: list[dict], heard: datetime | None) -> tuple[Power
         kind, last = e["event"], Power(seen, tuple(known)).last
         if kind in UPS:
             if (kind == "ups-lost") != bool(ups):       # else: said again, or the end of what nobody heard of
-                ups = e if kind == "ups-lost" else None
+                ups = e | {"told": False} if kind == "ups-lost" else None
                 fresh.append(e)
             continue
         if kind != "offline":
@@ -234,22 +263,29 @@ def _cut_part(job: str, power: Power, fresh: list[dict]) -> str | None:
 
 
 def _ups_part(job: str, was: Power, power: Power, fresh: list[dict]) -> str | None:
-    """The machine lost its UPS, or has it back. Both between two requests: told as one, by its end."""
+    """The machine lost its UPS for long, or has it back after that. Both between two requests: told as one,
+    by its end. A loss that is young yet waits for ups_overdue; one that was short is told to nobody."""
     mine = [e for e in fresh if e["event"] in UPS]
     if not mine:
         return None
-    name, last = esc(job), mine[-1]
-    if last["event"] == "ups-back":
-        since = (mine[-2] if len(mine) > 1 else was.ups)["at"]
-        return t("✅ «{job}» снова видит свой ИБП — не видела {gone}, с {since}.").format(
-            job=name, gone=fmt_duration(max(last["at"] - since, 60) / 60), since=_at(since))
+    last = mine[-1]
+    if last["event"] == "ups-lost":
+        return _ups_lost_words(job, last) if _long_away(last) else None
+    lost, told = (mine[-2], False) if len(mine) > 1 else (was.ups, was.ups.get("told", True))
+    if not told and not _long_away(lost, last["at"]):
+        return None
+    return t("✅ «{job}» снова видит свой ИБП — не видела {gone}, с {since}.").format(
+        job=esc(job), gone=fmt_duration(max(last["at"] - lost["at"], 60) / 60), since=_at(lost["at"]))
+
+
+def _ups_lost_words(job: str, lost: dict) -> str:
     head = t("🟠 «{job}» не видит свой ИБП с {since}. Пропадёт свет — она об этом не узнает и не выключится как "
-             "следует, когда сядет батарея.").format(job=name, since=_at(last["at"]))
+             "следует, когда сядет батарея.").format(job=esc(job), since=_at(lost["at"]))
     todo_ = {False: t("По USB его тоже не видно: попроси того, кто дома, проверить, включён ли ИБП и вставлен ли "
                       "USB-кабель от него."),
              True: t("По USB ИБП виден, но данных от него нет. Перезапусти на машине его программу (NUT). Не поможет — "
                      "попроси того, кто дома, вынуть из машины USB-кабель ИБП и через 10 секунд вставить обратно.")}.get(
-        last.get("usb"), t("Либо отошёл USB-кабель — его может проверить тот, кто дома, — либо не отвечает программа "
+        lost.get("usb"), t("Либо отошёл USB-кабель — его может проверить тот, кто дома, — либо не отвечает программа "
                            "на самой машине (NUT)."))
     return f"{head}\n\n{todo_}"
 

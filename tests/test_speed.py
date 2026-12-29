@@ -87,7 +87,7 @@ async def test_slow_for_visitors_is_said_quietly_and_its_end_too(bot, db, monkey
 
     answers["https://ex.test"] = {"lcp": 1500, "inp": 80, "cls": 0.01, "ttfb": 300}
     await scheduler.run_visitor_checks()
-    assert bot.sent[-1]["text"].startswith("✅ ex.test: у посетителей снова не медленно — страница появляется за 1.5 с")
+    assert bot.over[-1].startswith("✅ ex.test: у посетителей снова не медленно — страница появляется за 1.5 с")
     assert await get_active_incidents() == []
     assert await _speed_line(db, sid) == (
         "✅ У посетителей: страница появляется за 1.5 с, кнопки откликаются за 0.08 с, вёрстка не прыгает · "

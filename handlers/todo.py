@@ -122,7 +122,8 @@ async def _job_things(v: View) -> list[Thing]:
                              t("проверь на машине, почему отчёт не отправляется: сама она на связи")))
             continue
         raw = status.get("items", [])      # in touch: r.items, line by line
-        lost = (await power.of(j.name)).ups or {}      # «does not see its UPS» was a message, the line says the same
+        lost = (await power.of(j.name)).ups or {}
+        lost = lost if lost.get("told", True) else {}  # «does not see its UPS» was a message, the line says the same
         rung, first = await heartbeats.red_said(j.name) if j.reporting else None, heartbeats.red_item({"items": raw})
         for (icon, name, text), item, line in zip(r.items, raw, heartbeats.line_names(raw), strict=False):
             if icon not in PROBLEM_ICONS:

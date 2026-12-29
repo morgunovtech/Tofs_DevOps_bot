@@ -201,11 +201,11 @@ async def run():
         logger.info("Deployed vs released: Cloudflare said %s", e)
     told = {k: name for k, name in (await _told()).items() if workers is None or k in workers or not k.startswith("worker:")}
     for key, (text, kb, name) in lags.items():
-        if key not in told and await notifier.send(text, Priority.NORMAL, reply_markup=kb):
+        if key not in told and await notifier.send(text, Priority.NORMAL, reply_markup=kb, opens=f"lag:{key}"):
             told[key] = name
     for key in [k for k in told if k in judged and k not in lags]:
         words = (t("✅ {what}: выкладывать нечего — с последнего деплоя менялись только инструменты разработки.") if key in idle
                  else t("✅ {what}: задеплоено то, что влито, — больше не отстаёт."))
-        if await notifier.send(words.format(what=told[key]), Priority.NORMAL):
+        if await notifier.send(words.format(what=told[key]), Priority.NORMAL, closes=f"lag:{key}"):
             told.pop(key)
     await set_state(TOLD, json.dumps(told, ensure_ascii=False))

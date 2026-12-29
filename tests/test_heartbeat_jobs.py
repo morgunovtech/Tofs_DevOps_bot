@@ -320,7 +320,7 @@ async def test_a_red_line_that_goes_while_the_mark_stays_late_is_closed_first(bo
     async with await _client() as c:
         await c.get(f"/api/heartbeat/{token}/zima")
     await scheduler.run_heartbeat_watch()
-    assert bot.sent[-1]["text"].startswith("✅ «zima» снова доводит работу до конца — длилось 5 ч")
+    assert len(bot.sent) == 2 and bot.over[0].startswith("✅ «zima» снова доводит работу до конца — длилось 5 ч")
     assert await get_state("hb_report:zima") is None
 
 
@@ -407,10 +407,84 @@ async def test_silent_is_neither_a_mark_nor_a_report_and_a_report_ends_it(bot, d
     # A report without the mark is contact: the silence is over, its 🔴 is the news.
     async with await _client() as c:
         await c.post(f"/api/heartbeat/{secrets.heartbeat_token('zima')}/zima", json=ZIMA_RED)
-    assert bot.sent[1]["text"] == "✅ «zima» снова на связи — без связи было 3 ч."
+    assert bot.over == ["✅ «zima» снова на связи — без связи было 3 ч."] and len(bot.sent) == 1
     await scheduler.run_heartbeat_watch()
-    assert bot.sent[2]["text"].startswith("🔴 Zima · Time Machine Nastya:") and len(bot.sent) == 3
+    assert bot.sent[1]["text"].startswith("🔴 Zima · Time Machine Nastya:") and len(bot.sent) == 2
     # Removed and added again: the old 🔴 alert does not keep the new one quiet.
     assert await get_state("hb_report:zima")
     await settings.remove_heartbeat_job("zima")
     assert await get_state("hb_report:zima") is None
+
+
+async def _heard(db, job: str, ago: timedelta, status: dict | None):
+    """The last contact: the mark, and the report that came with it."""
+    await set_state(f"hb_added:{job}", (datetime.now(UTC) - timedelta(days=30)).isoformat())
+    conn = await db.get_db()
+    await conn.execute("DELETE FROM heartbeats WHERE job = ?", (job,))
+    await _marked(db, job, ago)
+    if status:
+        await set_state(f"hb_status:{job}", json.dumps({**heartbeats.parse_status(status), "at": (
+            datetime.now(UTC) - ago).isoformat()}, ensure_ascii=False))
+
+
+ZIMA_OK = {"title": "Zima", "kind": "server", "items": [{"name": "RAID", "level": "ok", "text": "оба диска на месте"}]}
+
+
+async def test_a_machine_is_silent_after_three_hours_a_task_after_its_interval(bot, db):
+    """A router that restarts or a provider's night work is no news: an hour
+    or two of silence is not said, and nothing says «снова на связи» after it."""
+    await settings.add_heartbeat_job("zima", 60)
+    await _heard(db, "zima", timedelta(hours=2, minutes=50), ZIMA_OK)
+    await scheduler.run_heartbeat_watch()
+    [job] = await heartbeats.job_states()
+    assert bot.sent == [] and job.icon == "✅" and "2 ч 50 мин назад" in job.state
+    assert not heartbeats.outdated(job, await heartbeats.job_status("zima"))
+    await _heard(db, "zima", timedelta(hours=3, minutes=5), ZIMA_OK)
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and "«zima» молчит" in bot.sent[0]["text"]
+    # An hourly task is no machine: it is late as before.
+    await settings.add_heartbeat_job("sync", 60)
+    await _heard(db, "sync", timedelta(hours=2), None)
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 2 and "«sync» молчит" in bot.sent[1]["text"]
+
+
+async def test_a_red_line_of_a_machine_does_not_wait_for_its_silence(bot, db):
+    """The mark is an hour and a half old, the report with its 🔴 is fresh: said now."""
+    await settings.add_heartbeat_job("zima", 60)
+    await _heard(db, "zima", timedelta(minutes=90), ZIMA_OK)
+    await heartbeats.save_status("zima", heartbeats.parse_status(ZIMA_RED))
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and bot.sent[0]["text"].startswith("🔴 Zima · Time Machine Nastya:")
+    # …and a machine that falls silent after it has not «снова не 🔴».
+    status = json.loads(await get_state("hb_status:zima"))
+    await _heard(db, "zima", timedelta(hours=4), None)
+    await set_state("hb_status:zima", json.dumps({**status, "at": (datetime.now(UTC) - timedelta(hours=2)).isoformat()}))
+    await scheduler.run_heartbeat_watch()
+    [job] = await heartbeats.job_states()
+    assert len(bot.sent) == 1 and job.icon == "🔴"
+
+
+async def test_a_sender_says_how_long_its_silence_is_nothing(bot, db):
+    """A laptop is shut for a weekend: its daily task says 3 days are fine."""
+    await settings.add_heartbeat_job("mac-update", 1440)
+    report = {"title": "Mac", "items": [{"name": "Homebrew", "level": "ok", "text": "ok"}], "patience": 4320}
+    await _heard(db, "mac-update", timedelta(hours=70), report)
+    await scheduler.run_heartbeat_watch()
+    assert bot.sent == [] and (await heartbeats.job_states())[0].icon == "✅"
+    await _heard(db, "mac-update", timedelta(hours=73), report)
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and "«mac-update» молчит" in bot.sent[0]["text"]
+
+
+def test_patience_is_minutes_up_to_two_weeks():
+    ok = {"items": [{"name": "a"}]}
+    assert heartbeats.parse_status(ok).get("patience") is None
+    assert heartbeats.parse_status({**ok, "patience": 4320})["patience"] == 4320
+    for bad in (0, -5, 20161, "3 days", True, 1.5):
+        try:
+            heartbeats.parse_status({**ok, "patience": bad})
+        except heartbeats.StatusError as e:
+            assert "patience" in str(e)
+        else:
+            raise AssertionError(bad)

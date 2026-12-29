@@ -144,3 +144,73 @@ async def test_outbox_keeps_only_the_newest(bot):
         await notifier.send(f"m{i}", Priority.CRITICAL)
     rows = await outbox_peek()
     assert len(rows) == OUTBOX_MAX and rows[0]["text"] == "m5"
+
+
+# ── «Снова в порядке» goes into the message about the trouble ────────────────
+
+async def test_the_end_of_a_silent_alert_is_written_into_it(bot):
+    said = await notifier.send("🟠 disk is 88 % full\nClean it", opens="disk", details="🟠 disk is 88 % full, at length")
+    n = len(bot.sent)
+    assert await notifier.send("✅ disk is fine again", closes="disk")
+    assert len(bot.sent) == n                                      # no message of its own
+    edited = bot.edited[-1]
+    assert edited["message_id"] == said.message_id
+    assert edited["text"] == "✅ disk is fine again\n\nБыло:\n🟠 disk is 88 % full\nClean it"
+    assert edited["reply_markup"] is None                          # nothing to do any more: only «🏠 Главная»
+    # Said once: the next end has no message to go into.
+    assert await notifier.send("✅ disk is fine again", closes="disk")
+    assert len(bot.sent) == n + 1
+
+
+async def test_the_end_of_a_ringing_alert_is_a_message(bot):
+    await notifier.send("🟠 disk is 88 % full", opens="disk")
+    await notifier.send("🔴 disk is 97 % full", Priority.CRITICAL, opens="disk")
+    n = len(bot.sent)
+    assert await notifier.send("✅ disk is fine again", closes="disk")
+    assert bot.sent[-1]["text"] == "✅ disk is fine again" and len(bot.sent) == n + 1
+
+
+async def test_the_end_is_a_message_when_the_alert_cannot_be_edited(bot, monkeypatch):
+    await notifier.send("🟠 disk is 88 % full", opens="disk")
+
+    async def gone(*args, **kwargs):
+        raise RuntimeError("message to edit not found")
+
+    monkeypatch.setattr(bot, "edit_message_text", gone)
+    n = len(bot.sent)
+    assert await notifier.send("✅ disk is fine again", closes="disk")
+    assert bot.sent[-1]["text"] == "✅ disk is fine again" and len(bot.sent) == n + 1
+
+
+async def test_the_end_of_a_queued_alert_is_queued_after_it(bot, monkeypatch):
+    """The first alert was delivered, the second waits for the morning: the
+    end belongs to the second, not to the message of the first."""
+    await notifier.send("🟠 first", opens="disk")
+    monkeypatch.setattr(notifier, "in_quiet_hours", lambda hour=None: True)
+    n = len(bot.edited)
+    await notifier.send("🟠 second", opens="disk")
+    await notifier.send("✅ fine", closes="disk")
+    assert len(bot.edited) == n
+    assert [r["text"] for r in await peek_notifications()] == ["🟠 second", "✅ fine"]
+
+
+async def test_the_end_of_an_incident_is_written_into_its_alert(bot, db):
+    sid = await db.activate_or_create_site("https://a.test")
+    inc, _ = await db.save_incident(sid, "ssl", "expires in 10 days", severity="warning")
+    said = await notifier.send("🟠 a.test: certificate", site_id=sid, announces=inc)
+    n = len(bot.sent)
+    assert await notifier.send("✅ a.test: certificate renewed", site_id=sid, resolves=inc)
+    assert len(bot.sent) == n and bot.edited[-1]["message_id"] == said.message_id
+
+
+# ── How much the bot wrote by itself ─────────────────────────────────────────
+
+async def test_what_the_bot_wrote_is_counted_and_what_asked_for_something(bot):
+    await notifier.send("🟠 pay for the server")
+    await notifier.send("🔴 the site is down", Priority.CRITICAL)
+    await notifier.send("🟠 no mains there; it will come back by itself", asks=False)
+    await notifier.send("✅ fine again")
+    await notifier.send("📊 the week", Priority.DIGEST)             # a report is not an interruption
+    await notifier.send("🟠 disk", opens="disk")
+    await notifier.send("✅ disk", closes="disk")                   # an edit is not a message
+    assert (await notifier.said_lately(7))[:2] == (5, 3)

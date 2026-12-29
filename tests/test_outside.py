@@ -63,7 +63,7 @@ async def test_a_refusal_for_a_host_is_believed_when_its_check_passes(bot, db, p
     assert (await outside.verdicts())[f"host:{VPS}"].bad == [445] and len(bot.sent) == 1
     live["status"] = "ok"
     await outside.run()
-    assert (await outside.verdicts())[f"host:{VPS}"].bad == [] and len(bot.sent) == 2
+    assert (await outside.verdicts())[f"host:{VPS}"].bad == [] and len(bot.sent) == len(bot.over) == 1
 
 
 async def test_a_host_moved_to_a_home_address_has_no_open_ports(bot, db, ports, monkeypatch):
@@ -263,7 +263,7 @@ async def test_the_silence_of_a_machine_that_is_off_is_not_a_closed_port(bot, db
     await set_state("hb_from:nas", f"{IP} {utcnow().isoformat()}")     # it is there: a firewall now
     live["status"] = "ok"
     await outside.run_again()
-    assert await bad() == ([], []) and len(bot.sent) == 4
+    assert await bad() == ([], []) and len(bot.sent) == len(bot.over) == 2
 
 
 async def test_a_refusal_at_a_marks_address_may_be_the_routers(bot, db, ports):

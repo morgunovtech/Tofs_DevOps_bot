@@ -40,7 +40,7 @@ import sqlite3
 import time
 from collections import deque
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import aiohttp
 from aiogram import Bot
@@ -183,7 +183,8 @@ def what_rings_through_mute() -> str:
 async def send(text: str, priority: Priority = Priority.NORMAL, *,
                reply_markup=None, site_id: int | None = None, always_ring: bool = False,
                to_helpers: bool = False, helper_text: str | None = None, announces: int | None = None,
-               resolves: int | None = None, details: str | None = None) -> Message | bool:
+               resolves: int | None = None, details: str | None = None, opens: str | None = None,
+               closes: str | None = None, asks: bool | None = None) -> Message | bool:
     """The sent Message when delivered now, True when queued, False when
     dropped or failed — so `if sent:` keeps working for one-shot flags.
     With «будить только когда сайт лёг» on, CRITICAL messages that are not
@@ -204,8 +205,20 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
     details=<full text>: text is the short form of a 🟠 alert — the headline
     and what to do (~/BOT_PRINCIPLES.md §3); the full form is kept and
     «ℹ️ Подробнее» under the message opens it in place (handlers.alerts).
-    When the database will not keep it, the full form goes instead."""
+    When the database will not keep it, the full form goes instead.
+
+    opens=<key>: the message says a trouble began; closes=<key>: it is over.
+    The end of a 🟠 is written into the message about it, without a new one;
+    the end of a 🔴 — or of a 🟠 that cannot be edited — is a message
+    (~/BOT_PRINCIPLES.md §4). An incident is its own key: announces and
+    resolves do the same.
+
+    asks: whether the owner has something to do about it — for the weekly
+    «написал 8 раз, действия требовали 3» (said_lately). By default the icon
+    says it: 🔴 and 🟠 do."""
     original = priority
+    opens = opens or (_incident_key(announces) if announces is not None else None)
+    closes = closes or (_incident_key(resolves) if resolves is not None else None)
     if isinstance(text, Brief) and details is None:
         text, details = text.short, str(text)
     if priority is Priority.CRITICAL and settings.ring_only_down() and not always_ring:
@@ -231,6 +244,8 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
         else:
             logger.info("Site %s paused — dropping: %s", site_id, text[:60])
         return False
+    if closes and await _written_into_its_alert(closes, text, original):
+        return True
     if await _defer(priority) and await _queue(text, _markup_json(reply_markup)):
         logger.info("Queued (mute / quiet hours): %s", text[:60])
         result: Message | bool = True
@@ -248,7 +263,89 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
         await _tell_helpers(helper_text or text, ring=priority is Priority.CRITICAL)
     if result and announces is not None:
         await _mark_announced(announces)
+    if result and opens:
+        await _remember_opening(opens, None if original is Priority.CRITICAL else getattr(result, "message_id", None),
+                                text)
+    if result and priority is not Priority.DIGEST:
+        await _count(text.startswith(("🔴", "🟠")) if asks is None else asks)
     return result
+
+
+# ── The end of a 🟠 is written into its message ──────────────────────────────
+
+ALERT_MSG = "alert_msg:"        # <key> → the delivered 🟠 whose end is still to come: {"id", "text"}
+
+
+def _incident_key(incident_id: int) -> str:
+    return f"inc:{incident_id}"
+
+
+async def _remember_opening(key: str, message_id: int | None, text: str):
+    """None — it rang, or waits in a queue: its end is a message of its own,
+    and the message of an earlier trouble under this key is not to be touched."""
+    try:
+        if message_id or await get_state(ALERT_MSG + key):
+            await set_state(ALERT_MSG + key, json.dumps({"id": message_id, "text": text}, ensure_ascii=False)
+                            if message_id else None)
+    except sqlite3.OperationalError as e:
+        logger.warning("Could not remember the message about %s: %s", key, e)
+
+
+async def _written_into_its_alert(key: str, text: str, priority: Priority) -> bool:
+    try:
+        raw = await get_state(ALERT_MSG + key)
+        if not raw:
+            return False
+        await set_state(ALERT_MSG + key, None)
+    except sqlite3.OperationalError as e:
+        logger.warning("Could not read the message about %s: %s", key, e)
+        return False
+    if priority is Priority.CRITICAL:
+        return False
+    was = json.loads(raw)
+    return await edit(was["id"], clip(f"{text}\n\n{t('Было:')}\n{was['text']}"))
+
+
+# ── How much the bot writes by itself ────────────────────────────────────────
+
+SAID = "said_days"              # {local day: [messages, of them asking for something]}
+SAID_DAYS = 8
+
+
+async def _count(asks: bool):
+    """Not the reports, not the answers to a tap, not an edit: the messages
+    that interrupted. Best effort — a count is no reason to lose a message."""
+    today = now_local().date()
+    try:
+        days = _said_days(await get_state(SAID))
+        n, asked = days.get(today.isoformat(), (0, 0))
+        days[today.isoformat()] = (n + 1, asked + asks)
+        oldest = (today - timedelta(days=SAID_DAYS)).isoformat()
+        await set_state(SAID, json.dumps({d: v for d, v in days.items() if d >= oldest}))
+        if not await get_state(SAID_SINCE):
+            await set_state(SAID_SINCE, today.isoformat())
+    except sqlite3.OperationalError as e:
+        logger.warning("Could not count a message: %s", e)
+
+
+SAID_SINCE = "said_since"       # the first day that was counted
+
+
+def _said_days(raw: str | None) -> dict[str, tuple[int, int]]:
+    try:
+        return {str(day): (int(n), int(asked)) for day, (n, asked) in json.loads(raw or "{}").items()}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+
+
+async def said_lately(days: int) -> tuple[int, int, date | None]:
+    """(messages, of them asking for something, the first counted day — when
+    the counting began inside these days) for the last `days`, today included."""
+    first = now_local().date() - timedelta(days=days - 1)
+    counted = [v for day, v in _said_days(await get_state(SAID)).items() if day >= first.isoformat()]
+    since = await get_state(SAID_SINCE)
+    return (sum(n for n, _ in counted), sum(asked for _, asked in counted),
+            date.fromisoformat(since) if since and since > first.isoformat() else None)
 
 
 MORE = "more:"      # «ℹ️ Подробнее»: more:<alert_details id>:<tag>; «:d» — the «ℹ️ N» of a digest

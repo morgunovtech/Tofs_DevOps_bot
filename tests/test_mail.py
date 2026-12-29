@@ -159,7 +159,7 @@ async def test_mail_job_end_to_end(bot, db, monkeypatch):
     net.down = set()
     net.zone[("TXT", "ex.test")] = ["v=spf1 include:_spf.protonmail.ch ~all"]
     await scheduler.run_mail_checks()
-    said = [m["text"] for m in bot.sent[-2:]]
+    said = [bot.sent[-1]["text"], *bot.over]                      # the 🔴 ends with a message, the 🟠 in its own
     assert any(t.startswith("✅ Почта на ex.test снова принимает письма") for t in said)
     assert "✅ Почта на ex.test: настройки в порядке, письмам ничего не мешает." in said
     assert await get_active_incidents() == []

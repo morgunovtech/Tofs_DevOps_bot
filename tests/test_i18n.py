@@ -385,7 +385,7 @@ async def test_jobs_watchdog_and_small_services(db, monkeypatch):
     now = int(datetime.now(UTC).timestamp())
 
 
-    async def tell(text):
+    async def tell(text, **_):
         english_only(text)
         return True
 
@@ -461,9 +461,9 @@ async def test_a_job_in_touch_by_its_report(bot, db):
     await heartbeats.save_status("zima", heartbeats.parse_status({"title": "Zima", "kind": "server", "items": [
         {"name": "Time Machine", "level": "ok", "text": "copy today"}]}))
     await scheduler.run_heartbeat_watch()
-    assert len(bot.sent) == 4
-    for m in bot.sent[2:]:
-        english_only(m["text"])
+    assert len(bot.sent) == 3 and len(bot.over) == 1      # the end of the 🔴; the 🟠 ends in its own message
+    english_only(bot.sent[2]["text"])
+    english_only(bot.edited[-1]["text"])
 
 
 async def _no_phrase(url):

@@ -70,9 +70,9 @@ async def test_slow_streak_opens_performance_incident(bot, db):
     r.response_time_ms = 100
     for _ in range(2):
         await scheduler._track_slow(r, slow_ms=3000)
-        assert "снова" not in bot.sent[-1]["text"]  # closes after three clearly fast answers
+        assert bot.over == []                       # closes after three clearly fast answers
     await scheduler._track_slow(r, slow_ms=3000)
-    assert "снова открывается за 0.10 с" in bot.sent[-1]["text"]
+    assert "снова открывается за 0.10 с" in bot.over[-1]
     assert not [i for i in await get_active_incidents() if i["check_type"] == "performance"]
 
 
@@ -194,11 +194,11 @@ async def test_local_network_note_is_said_once_per_episode(bot, db):
     assert len(bot.sent) == n
     up = AvailabilityResult(url="https://ext.test", site_id=sid, status="ok", response_time_ms=120)
     await scheduler._site_is_up(up, 3000)                            # the site opens from here again
-    assert len(bot.sent) == n + 1 and bot.sent[-1]["text"] == "✅ ext.test снова открывается и с моего сервера."
+    assert bot.over == ["✅ ext.test снова открывается и с моего сервера."] and len(bot.sent) == n
     await scheduler._site_is_up(up, 3000)                            # said once; an ordinary OK is silent
-    assert len(bot.sent) == n + 1
+    assert len(bot.sent) == n and len(bot.over) == 1
     await scheduler._note_local_network_problem("https://ext.test", sid)
-    assert len(bot.sent) == n + 2 and "открывается с внешних серверов" in bot.sent[-1]["text"]
+    assert len(bot.sent) == n + 1 and "открывается с внешних серверов" in bot.sent[-1]["text"]
 
 
 async def test_host_checks_disk_thresholds(bot, db, cfg, monkeypatch):
@@ -280,7 +280,8 @@ async def test_morning_digest_says_each_thing_once(bot, db, monkeypatch):
     assert (await scheduler._watch_lines(morning=True))[0] == (
         "⚠️ backup — так и не выходит на связь: подключи или удали, кнопки ниже", False)
 
-    await db.save_check(b, "availability", "error", details="Timeout (15s)")
+    for _ in range(2):          # two in a row: an outage, not a blink
+        await db.save_check(b, "availability", "error", details="Timeout (15s)")
     await db.save_check(b, "seo", "error", details="site unreachable, audit skipped")
     text = "\n".join(await scheduler._morning_extras([], await get_active_incidents()))
     assert "📈 За неделю:\n• b.test — недоступен" in text and "\n• остальные — без сбоев" in text
@@ -357,9 +358,9 @@ async def test_watchdog_on_watch_is_seen_and_a_deaf_one_is_said_once(bot, db, mo
     assert len(bot.sent) == n + 1                                   # said once
     answer[0] = None
     await scheduler.run_self_heartbeat()
-    assert "снова на связи" in bot.sent[-1]["text"] and not await get_state("watchdog_alerted")
+    assert "снова на связи" in bot.over[-1] and not await get_state("watchdog_alerted")
     await scheduler.run_self_heartbeat()
-    assert len(bot.sent) == n + 2
+    assert len(bot.sent) == n + 1
     await integrations.set_value("self_heartbeat_url", None)
 
 

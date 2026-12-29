@@ -424,13 +424,18 @@ async def relabel_recent_failures(site_id: int, limit: int):
 # of adding a whole interval each, a changed interval does not re-weigh the
 # past, and hours when nobody checked (the bot was down) count neither as up
 # nor as down. The newest check speaks until now, and for at least a minute
-# (one tick), so a failure seen seconds ago is not «без сбоев». A row that
+# (one tick), so an outage seen seconds ago is not «без сбоев». A row that
 # says nothing about the site («unknown»: the bot's own network was down)
 # ends the span of the check before it and counts neither way itself. The
 # gap to the check before counts as a cadence only while it could be one
 # (the longest interval a site may have, CHECK_INTERVAL_MIN): after a
 # longer silence the check has no series — it speaks for the interval now.
 # LEAD/LAG need SQLite ≥ 3.25 (2018).
+#
+# Downtime is an outage the bot would tell of, not a blink: a failed check
+# counts when the one next to it failed too (two in a row open an incident)
+# or when it lies inside an incident — a site may be set to alert at the
+# first failure. A single failure between two answers is time watched, up.
 
 # The interval of a site that has none of its own: CHECK_INTERVAL_MINUTES
 # from .env, or the one chosen in «🛠 Тонкие настройки» — pushed here by
@@ -459,6 +464,7 @@ _MAX_CAP_SEC = span_cap_sec(CHECK_INTERVAL_MIN[1])
 _GAPS = """SELECT c.site_id, c.check_type, c.status, c.response_time_ms, c.checked_at,{extra}
        (julianday(COALESCE(LEAD(c.checked_at) OVER w, MAX(datetime('now'), datetime(c.checked_at, '+60 seconds'))))
         - julianday(c.checked_at)) * 86400.0 AS until_next,
+       LAG(c.status) OVER w AS prev_status, LEAD(c.status) OVER w AS next_status,
        (julianday(c.checked_at) - julianday(LAG(c.checked_at) OVER w)) * 86400.0 AS since_prev
     FROM checks c{join}
     WHERE {where}
@@ -467,6 +473,13 @@ _GAPS = """SELECT c.site_id, c.check_type, c.status, c.response_time_ms, c.check
 _SPAN = ("MIN(until_next, MAX({cap}, CASE WHEN since_prev <= " + repr(_MAX_CAP_SEC)
          + " THEN since_prev + 60 ELSE 0 END))")
 
+_DOWN = f"""(status = 'error' AND (
+    COALESCE(prev_status = 'error' AND since_prev <= {_MAX_CAP_SEC!r}, 0)
+    OR COALESCE(next_status = 'error' AND until_next <= {_MAX_CAP_SEC!r}, 0)
+    OR EXISTS (SELECT 1 FROM incidents i WHERE i.site_id = gaps.site_id AND i.check_type = 'availability'
+               AND gaps.checked_at >= COALESCE(i.started_at, i.created_at)
+               AND (i.resolved_at IS NULL OR gaps.checked_at < i.resolved_at))))"""
+
 # The window starts a maximal cadence earlier than asked, so that a check at
 # its start knows the gap before it just as in a wider window: «7 days» on
 # the card and «7d» on the status page (one pass over 90) agree.
@@ -474,7 +487,7 @@ _SPANS = ("WITH gaps AS (" + _GAPS.format(
     extra="", join="", partition="",
     where=f"c.site_id = ? AND c.check_type = 'availability' AND c.checked_at >= datetime(?, '-{_MAX_CAP_SEC:.0f} seconds')")
     + """),
-spans AS (SELECT status, response_time_ms, checked_at, """ + _SPAN.format(cap="?") + """ AS span
+spans AS (SELECT status, response_time_ms, checked_at, """ + _DOWN + " AS down, " + _SPAN.format(cap="?") + """ AS span
           FROM gaps WHERE checked_at >= ?)
 """)
 
@@ -488,7 +501,7 @@ SELECT day, SUM(total) AS total, SUM(ok) AS ok, SUM(ms_sum) AS ms_sum, SUM(ms_n)
     SELECT date(checked_at) AS day, COUNT(*) AS total, SUM(status = 'ok') AS ok,
            COALESCE(SUM(CASE WHEN status = 'ok' THEN response_time_ms END), 0) AS ms_sum,
            COUNT(CASE WHEN status = 'ok' AND response_time_ms IS NOT NULL THEN 1 END) AS ms_n,
-           SUM(CASE WHEN status = 'error' THEN span ELSE 0 END) AS down_sec,
+           SUM(CASE WHEN down THEN span ELSE 0 END) AS down_sec,
            SUM(span) AS seen_sec
     FROM spans WHERE status IN ('ok', 'error') GROUP BY date(checked_at)
     UNION ALL
@@ -529,7 +542,7 @@ async def get_uptime_stats(site_id: int, hours: int = 24) -> dict:
         _SPANS + """SELECT COUNT(*), SUM(status = 'ok'),
                        COALESCE(SUM(CASE WHEN status = 'ok' THEN response_time_ms END), 0),
                        COUNT(CASE WHEN status = 'ok' AND response_time_ms IS NOT NULL THEN 1 END),
-                       SUM(CASE WHEN status = 'error' THEN span ELSE 0 END), SUM(span)
+                       SUM(CASE WHEN down THEN span ELSE 0 END), SUM(span)
                     FROM spans WHERE status IN ('ok', 'error')""",
         (site_id, since, span_cap_sec(await _interval_min(site_id)), since))
     total, ok, ms_sum, ms_n, down, seen = await cursor.fetchone()
@@ -1034,13 +1047,13 @@ async def _rollup(db: aiosqlite.Connection, cutoff: str):
         """INSERT INTO checks_daily (site_id, check_type, day, total, ok, sum_ms, down_sec, seen_sec)
            SELECT site_id, check_type, date(checked_at), COUNT(*), SUM(status = 'ok'),
                   COALESCE(SUM(CASE WHEN status = 'ok' THEN response_time_ms END), 0),
-                  SUM(CASE WHEN status = 'error' THEN span ELSE 0 END), SUM(span)
+                  SUM(CASE WHEN down THEN span ELSE 0 END), SUM(span)
            FROM (SELECT site_id, check_type, status, response_time_ms, checked_at, """
-        + _SPAN.format(cap="(MAX(1, COALESCE(check_interval_min, ?)) + 1) * 60.0") + """ AS span
+        + _DOWN + " AS down, " + _SPAN.format(cap="(MAX(1, COALESCE(check_interval_min, ?)) + 1) * 60.0") + """ AS span
                  FROM (""" + _GAPS.format(
                      extra=" s.check_interval_min,", join=" LEFT JOIN sites s ON s.id = c.site_id",
                      partition="PARTITION BY c.site_id ",
-                     where="c.check_type = 'availability' AND c.checked_at < datetime(?, '+1 day')") + """))
+                     where="c.check_type = 'availability' AND c.checked_at < datetime(?, '+1 day')") + """) AS gaps)
            WHERE checked_at < ? AND status IN ('ok', 'error')
            GROUP BY site_id, check_type, date(checked_at)
            ON CONFLICT(site_id, check_type, day) DO UPDATE SET
@@ -1139,7 +1152,7 @@ _PRIVATE_STATE = ("""(key LIKE 'int:%' AND key NOT IN ('int:second_opinion', 'in
                      OR key IN ('helper_invite', 'billing_file', 'deadlines_said', 'deadlines_cf',
                                 'billing_quiet', 'billing_told', 'todo_marks', 'todo_known',
                                 'todo_events', 'outside')
-                     OR key LIKE 'token_end:%' OR key LIKE 'hb_from:%'""")
+                     OR key LIKE 'token_end:%' OR key LIKE 'hb_from:%' OR key LIKE 'alert_msg:%'""")
 
 
 # A request URL is unique, but two checks can differ only by their query.
