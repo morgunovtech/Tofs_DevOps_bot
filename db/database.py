@@ -436,6 +436,8 @@ async def relabel_recent_failures(site_id: int, limit: int):
 # counts when the one next to it failed too (two in a row open an incident)
 # or when it lies inside an incident — a site may be set to alert at the
 # first failure. A single failure between two answers is time watched, up.
+# A site set to alert after three failures or more has downtime inside its
+# incidents only: of two in a row there the bot did not tell.
 
 # The interval of a site that has none of its own: CHECK_INTERVAL_MINUTES
 # from .env, or the one chosen in «🛠 Тонкие настройки» — pushed here by
@@ -474,11 +476,12 @@ _SPAN = ("MIN(until_next, MAX({cap}, CASE WHEN since_prev <= " + repr(_MAX_CAP_S
          + " THEN since_prev + 60 ELSE 0 END))")
 
 _DOWN = f"""(status = 'error' AND (
-    COALESCE(prev_status = 'error' AND since_prev <= {_MAX_CAP_SEC!r}, 0)
-    OR COALESCE(next_status = 'error' AND until_next <= {_MAX_CAP_SEC!r}, 0)
+    (COALESCE((SELECT fail_threshold FROM sites WHERE id = gaps.site_id), 2) <= 2 AND (
+        COALESCE(prev_status = 'error' AND since_prev <= {_MAX_CAP_SEC!r}, 0)
+        OR COALESCE(next_status = 'error' AND until_next <= {_MAX_CAP_SEC!r}, 0)))
     OR EXISTS (SELECT 1 FROM incidents i WHERE i.site_id = gaps.site_id AND i.check_type = 'availability'
                AND gaps.checked_at >= COALESCE(i.started_at, i.created_at)
-               AND (i.resolved_at IS NULL OR gaps.checked_at < i.resolved_at))))"""
+               AND (i.resolved_at IS NULL OR gaps.checked_at <= i.resolved_at))))"""
 
 # The window starts a maximal cadence earlier than asked, so that a check at
 # its start knows the gap before it just as in a wider window: «7 days» on

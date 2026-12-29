@@ -102,6 +102,36 @@ async def test_one_failure_that_did_open_an_incident_is_downtime(db):
     assert round((await db.get_uptime_over_days(sid, 7))["down_min"]) == 5
 
 
+async def test_a_failure_the_bot_told_of_counts_when_it_was_away_right_after(db):
+    """Told at the first failure, then nobody looked: the incident ends where
+    the site was last seen down — at that very check."""
+    sid = await db.activate_or_create_site("https://away.example.com")
+    at = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=200)
+    conn = await db.get_db()
+    for when, status in ((at - timedelta(minutes=5), "ok"), (at, "error"), (at + timedelta(minutes=150), "ok")):
+        await conn.execute("INSERT INTO checks (site_id, check_type, status, checked_at) VALUES (?, 'availability', ?, ?)",
+                           (sid, status, when.strftime("%Y-%m-%d %H:%M:%S")))
+    await conn.commit()
+    await db.save_incident(sid, "availability", "down", "critical")
+    await conn.execute("UPDATE incidents SET started_at = ?, created_at = ?", (at.strftime("%Y-%m-%d %H:%M:%S"),) * 2)
+    await conn.commit()
+    await db.resolve_incident(sid, "availability", at)
+    assert (await db.get_uptime_over_days(sid, 7))["down_min"] >= 5
+
+
+async def test_a_site_told_of_after_five_failures_has_no_downtime_after_two(db):
+    """Its owner asked not to hear of less: the reports do not name it either."""
+    sid = await db.activate_or_create_site("https://patient.example.com")
+    await db.update_site_settings(sid, fail_threshold=5)
+    base = 40 * 24 * 60
+    for start in (base, 0):
+        for ago, status in ((30, "ok"), (25, "error"), (20, "error"), (15, "ok"), (10, "ok")):
+            await _check(db, sid, start + ago, status, 100)
+    assert (await db.get_uptime_over_days(sid, 7))["down_min"] == 0
+    await db.rollup_old_checks(30)
+    assert (await db.get_uptime_over_days(sid, 90))["down_min"] == 0
+
+
 async def test_the_nightly_rollup_leaves_single_failures_out(db):
     sid = await db.activate_or_create_site("https://oldblink.example.com")
     base = 40 * 24 * 60

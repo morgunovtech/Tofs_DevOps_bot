@@ -4,6 +4,7 @@ import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from db.database import OUTBOX_MAX, outbox_peek, peek_notifications, queue_notification
+from handlers import setup
 from services import maintenance, notifier, settings
 from services.notifier import Priority
 
@@ -214,3 +215,26 @@ async def test_what_the_bot_wrote_is_counted_and_what_asked_for_something(bot):
     await notifier.send("🟠 disk", opens="disk")
     await notifier.send("✅ disk", closes="disk")                   # an edit is not a message
     assert (await notifier.said_lately(7))[:2] == (5, 3)
+
+
+async def test_an_alert_said_after_a_pause_is_still_a_red_one(bot, db, monkeypatch):
+    """Held while «🔧» was on, with «ring only when a site is down»: it asks for
+    something, and its end is a message, not a silent edit."""
+    await settings.set_ring_only_down(True)
+    sid = await db.activate_or_create_site("https://a.test")
+    inc, _ = await db.save_incident(sid, "ssl", "expired", severity="critical")
+    monkeypatch.setattr(notifier.maintenance, "maintenance_now", lambda site_id=None: True)
+    assert not await notifier.send("🔴 a.test: certificate", Priority.CRITICAL, site_id=sid, announces=inc)
+    monkeypatch.setattr(notifier.maintenance, "maintenance_now", lambda site_id=None: False)
+    await notifier.release_held()
+    assert "certificate" in bot.sent[-1]["text"] and bot.sent[-1]["silent"]
+    assert (await notifier.said_lately(7))[:2] == (1, 1)
+    n = len(bot.sent)
+    await notifier.send("✅ a.test: certificate", site_id=sid, resolves=inc)
+    assert len(bot.sent) == n + 1
+
+
+async def test_a_test_ring_the_owner_asked_for_is_not_counted(bot, monkeypatch):
+    monkeypatch.setattr(setup, "RING_DELAY_S", 0)
+    await setup._ring_later()
+    assert len(bot.sent) == 1 and (await notifier.said_lately(7))[:2] == (0, 0)

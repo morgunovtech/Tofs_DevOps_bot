@@ -229,6 +229,18 @@ async def _known(login: str) -> list[str] | None:
         return None
 
 
+def _old_forks_key(login: str) -> str:
+    return f"gh:parents:{login.lower()}"
+
+
+async def _old_forks(login: str) -> set[str]:
+    """The forks 4.3 and earlier kept in the list «gone» is told from; the first whole list without them ends it."""
+    try:
+        return set(json.loads(await get_state(_old_forks_key(login)) or "{}"))
+    except (ValueError, TypeError):
+        return set()
+
+
 async def check(weekly: bool = True) -> dict:
     """One look; the list «gone» is told from moves on only on Sunday. Raises GitHubError when the repositories could not
     be read; the stored list of repositories moves on only after a complete
@@ -241,18 +253,20 @@ async def check(weekly: bool = True) -> dict:
     forks = {n["nameWithOwner"] for n in nodes if n.get("isFork")}
     readonly = forks | {n["nameWithOwner"] for n in nodes if n.get("isArchived")}
     mine = {name: found for name, found in (alerts or {}).items() if name not in readonly}
-    previous = await _known(login)
+    previous, old_forks = await _known(login), await _old_forks(login)
     report = {"repos": len(nodes), "owner": login, "partial": holes,
-              "gone": sorted(set(previous) - names) if complete and previous is not None else [],
+              "gone": sorted(set(previous) - names - old_forks) if complete and previous is not None else [],
               "vulns": {name: n for name, (n, *_) in mine.items() if n},
               "unpatched": {name: sorted(set(waits)) for name, (_, waits, _) in mine.items() if waits},
               "checked_at": datetime.now(UTC).isoformat(timespec="minutes")}
     report["unread"] = {        # what this look could not tell: _carry()
-        "complete": complete, "read": sorted(names),
+        "complete": complete, "read": sorted(names), "old_forks": sorted(old_forks),
         "alerts": sorted(names - readonly - set(alerts or {})), "refused": alerts is None,
         "alerts_part": [name for name, (*_, whole) in mine.items() if not whole]}
     if complete and (weekly or previous is None):
         await set_state(_known_key(login), json.dumps(sorted(names - forks)))
+        if old_forks:
+            await set_state(_old_forks_key(login), None)
     return report
 
 
@@ -396,7 +410,7 @@ def _carry(report: dict, last: dict, weekly: bool) -> dict:
     def kept(repo: str) -> bool:
         return (not unread["complete"] and repo not in unread["read"]) or repo in unread["alerts"]
     if not (weekly and unread["complete"]):      # a full Sunday look has compared with the last one itself
-        report["gone"] = sorted({*report["gone"], *(last.get("gone") or [])} - set(unread["read"]))
+        report["gone"] = sorted({*report["gone"], *(last.get("gone") or [])} - set(unread["read"]) - set(unread.get("old_forks", ())))
     # Read in part, what is left counts as ones to look at — unless an earlier look has read them all and found some.
     said = {repo for kind in ("vulns", "unpatched") for repo in last.get(kind) or {}}
     part = guessed & said - {*(last.get("guessed") or [])}

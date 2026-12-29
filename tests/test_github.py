@@ -268,3 +268,18 @@ async def test_setup_wizard_checks_the_token_live(bot, db, monkeypatch):
     assert integrations.github_owner() == "morgunovtech"
     items = {i.key: i for i in await setup.build_items()}
     assert items["github"].status == "ok"
+
+
+async def test_a_fork_the_version_before_remembered_is_not_missed(bot, db, monkeypatch):
+    """4.3 kept the forks among the repositories, and named one as gone."""
+    await set_state("gh:repos:me", json.dumps(["me/bot", "me/fork", "me/lost", "me/site"]))
+    await set_state("gh:parents:me", json.dumps({"me/fork": "them/fork", "me/older": "them/older"}))
+    await set_state("gh:last_report", json.dumps({"owner": "me", "gone": ["me/older"], "vulns": {}, "unpatched": {}}))
+    async with await _github({"repos": [*TIDY], "alerts": None}) as server:
+        monkeypatch.setattr(github, "GRAPHQL", f"http://127.0.0.1:{server.port}/graphql")
+        await integrations.set_value("github_token", "github_pat_" + "a" * 40)
+        await github.refresh()
+        assert (await github.last_report())["gone"] == ["me/lost"]
+        await github.run_watch()
+        assert (await github.last_report())["gone"] == ["me/lost"]
+    assert await get_state("gh:parents:me") is None                     # the new list knows no forks

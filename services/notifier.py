@@ -184,7 +184,7 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
                reply_markup=None, site_id: int | None = None, always_ring: bool = False,
                to_helpers: bool = False, helper_text: str | None = None, announces: int | None = None,
                resolves: int | None = None, details: str | None = None, opens: str | None = None,
-               closes: str | None = None, asks: bool | None = None) -> Message | bool:
+               closes: str | None = None, asks: bool | None = None, counts: bool = True) -> Message | bool:
     """The sent Message when delivered now, True when queued, False when
     dropped or failed — so `if sent:` keeps working for one-shot flags.
     With «будить только когда сайт лёг» on, CRITICAL messages that are not
@@ -215,7 +215,7 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
 
     asks: whether the owner has something to do about it — for the weekly
     «написал 8 раз, действия требовали 3» (said_lately). By default the icon
-    says it: 🔴 and 🟠 do."""
+    says it: 🔴 and 🟠 do. counts=False: he asked for this message himself."""
     original = priority
     opens = opens or (_incident_key(announces) if announces is not None else None)
     closes = closes or (_incident_key(resolves) if resolves is not None else None)
@@ -235,7 +235,7 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
             and not (resolves is not None and await announced_at(resolves)):
         if announces is not None:
             try:
-                await _hold(announces, site_id, text, reply_markup, priority, always_ring, to_helpers,
+                await _hold(announces, site_id, text, reply_markup, original, always_ring, to_helpers,
                             helper_text)
                 logger.info("Site %s paused — holding until the silence ends: %s", site_id, text[:60])
             except sqlite3.OperationalError as e:
@@ -266,8 +266,8 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
     if result and opens:
         await _remember_opening(opens, None if original is Priority.CRITICAL else getattr(result, "message_id", None),
                                 text)
-    if result and priority is not Priority.DIGEST:
-        await _count(text.startswith(("🔴", "🟠")) if asks is None else asks)
+    if result and counts and priority is not Priority.DIGEST:
+        await _count(text.startswith(ASKING) if asks is None else asks)
     return result
 
 
@@ -310,6 +310,7 @@ async def _written_into_its_alert(key: str, text: str, priority: Priority) -> bo
 
 SAID = "said_days"              # {local day: [messages, of them asking for something]}
 SAID_DAYS = 8
+ASKING = ("🔴", "🟠")          # the icon of a message that wants something of the owner
 
 
 async def _count(asks: bool):
@@ -451,7 +452,7 @@ async def release_held():
                           reply_markup=_markup(item.get("markup")), site_id=item["site_id"],
                           always_ring=item.get("always_ring", False), to_helpers=item.get("to_helpers", False),
                           helper_text=clip(note + helper_text) if isinstance(helper_text, str) else None,
-                          announces=incident_id)
+                          announces=incident_id, asks=item["text"].startswith(ASKING))
         if sent:
             _released.add(incident_id)
             await _forget_held(key)

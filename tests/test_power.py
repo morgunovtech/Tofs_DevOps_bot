@@ -490,6 +490,21 @@ async def test_a_ups_away_for_less_than_an_hour_is_not_said(bot, db):
     assert bot.sent == []
 
 
+async def test_the_end_of_a_told_ups_loss_is_told_whatever_came_with_it(bot, db):
+    """No internet there: the return comes in one batch with another loss."""
+    d = _day()
+    for job, after in (("zima", []), ("nas", [_ev("ups-back", d + timedelta(hours=2, minutes=5))])):
+        await settings.add_heartbeat_job(job, 60)
+        await _post({"power": [_ev("ups-lost", d, usb=False)]}, job)
+        n = len(bot.over)
+        await _post({"power": [_ev("ups-back", d + timedelta(hours=1, minutes=59)),
+                               _ev("ups-lost", datetime.now(UTC) if not after else d + timedelta(hours=2)), *after]}, job)
+        assert len(bot.over) == n + 1, job
+        assert bot.over[-1].startswith(f"✅ «{job}» снова видит свой ИБП — не видела 1 ч 59 мин")
+        assert bool((await power.of(job)).ups) == (not after)
+    assert not (await power.of("zima")).ups["told"]                     # the new loss is a story of its own
+
+
 async def test_a_ups_away_for_an_hour_is_said_by_the_watch_once(bot, db):
     await settings.add_heartbeat_job("zima", 60)
     now = datetime.now(UTC)
