@@ -277,18 +277,19 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
         closes=closes, loud=original is Priority.CRITICAL)
     if sent.state is State.WRITTEN:
         return sent
-    if to_helpers and original is Priority.CRITICAL and announces not in _copied:
+    if to_helpers and original is Priority.CRITICAL and (announces is None or announces not in _copied):
         # The owner's settings are the owner's: the copy goes through mute
         # and quiet hours, and rings when the owner's would have rung —
         # «будить только когда сайт лёг» makes the recovery silent for both.
         await tell_helpers(helper_text or text, ring=priority is Priority.CRITICAL)
-        if announces is not None:
-            _copied.add(announces)
+        if sent.state is State.REFUSED:
+            copied([announces])
     if announces is not None:
         if sent.state is State.REFUSED:
             refused[announces] = time.monotonic()
             return NOT_SENT             # an incident nobody was told of stays owed (deliver_missed_alerts)
         if sent:
+            _copied.discard(announces)
             await _mark_announced(announces)
     return sent
 
@@ -349,16 +350,22 @@ _released: set[int] = set()     # held alerts said this process; a refused delet
 # next try waits this long — a refusal every minute would only fill the log.
 REFUSED_RETRY_SEC = 30 * 60
 refused: dict[int, float] = {}  # incident → monotonic time its alert was last refused
-_copied: set[int] = set()       # incidents the helpers heard about: a new try for the owner is not news to them
+_copied: set[int] = set()       # still owed to the owner, and the helpers heard: the next try is not news to them
 
 
 def refused_lately(incident_id: int) -> bool:
     return time.monotonic() - refused.get(incident_id, -REFUSED_RETRY_SEC) < REFUSED_RETRY_SEC
 
 
-def copied(incident_ids: list[int]):
-    """The helpers heard about these in one message."""
-    _copied.update(incident_ids)
+def copied(incident_ids: list[int | None]):
+    """The helpers heard about these, the owner did not. None: an incident the database did not take."""
+    _copied.update(i for i in incident_ids if i is not None)
+
+
+def forget_incidents():
+    """Another database: its numbers mean other incidents."""
+    for known in (_released, refused, _copied):
+        known.clear()
 
 
 async def announced_at(incident_id: int) -> datetime | None:

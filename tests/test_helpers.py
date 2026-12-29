@@ -14,7 +14,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
-from handlers import common, start
+from handlers import common, sites, start
 from handlers import settings as settings_screen
 from monitors.base import AvailabilityResult, CheckResult
 from reports import scheduler
@@ -193,6 +193,32 @@ async def test_a_refused_alert_is_copied_to_the_helper_once(bot, db, monkeypatch
     now[0] += notifier.REFUSED_RETRY_SEC + 1
     await notifier.release_held()
     assert await notifier.announced_at(inc_id) and len(_copies(bot)) == 1
+
+
+async def test_a_helper_hears_what_comes_after_a_refused_alert(bot, db, monkeypatch):
+    """What the helpers heard is remembered by the incident's number: a
+    restored database gives the number out again, and an incident the
+    database refused has none."""
+    await _join(555)
+    bot.sent.clear()
+
+    async def say(incident_id, refused=False):
+        if refused:
+            bot.fail_with = [TelegramBadRequest(method=SendMessage(chat_id=1, text="x"),
+                                                message="Bad Request: TOPIC_CLOSED") for _ in range(3)]
+        before = len(_copies(bot))
+        await notifier.send("🔴 a.test", Priority.CRITICAL, always_ring=True, to_helpers=True, announces=incident_id)
+        bot.fail_with = []
+        return len(_copies(bot)) - before
+
+    sid = await db.get_or_create_site("https://a.test")
+    inc_id, _ = await db.save_incident(sid, "availability", "Site down: HTTP 500", "critical")
+    assert await say(inc_id, refused=True) == 1 and await say(inc_id) == 0      # the owner has it at last
+    assert notifier._copied == set()
+    notifier.copied([inc_id, None])
+    assert await say(None) == 1
+    await sites.reload_services()
+    assert await say(inc_id) == 1
 
 
 async def test_one_link_one_helper_when_two_open_it_at_once(bot, db):
