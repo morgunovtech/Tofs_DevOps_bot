@@ -141,6 +141,21 @@ async def test_the_nightly_rollup_leaves_single_failures_out(db):
     assert round((await db.get_uptime_over_days(sid, 90))["down_min"]) == 10
 
 
+async def test_two_failures_the_rollup_parts_are_still_downtime(db):
+    """Two manual checks open no incident: each is downtime by the other one alone."""
+    sid = await db.activate_or_create_site("https://parted.example.com")
+    base = 30 * 24 * 60
+    for ago, status in ((8, "ok"), (3, "error"), (-2, "error"), (-7, "ok")):       # the cutoff is between the two
+        await _check(db, sid, base + ago, status, 100)
+    before = await db.get_uptime_over_days(sid, 90)
+    assert round(before["down_min"]) == 10
+    assert await db.rollup_old_checks(30) == 1                          # the first failure waits for the second
+    after = await db.get_uptime_over_days(sid, 90)
+    assert round(after["down_min"]) == 10 and after["total_checks"] == 4
+    assert await db.rollup_old_checks(29) == 3                          # the next night both go
+    assert round((await db.get_uptime_over_days(sid, 90))["down_min"]) == 10
+
+
 async def test_answer_time_counts_answered_checks_and_seven_days_are_seven(db):
     sid = await db.activate_or_create_site("https://fast.example.com")
     for minutes_ago, status, ms in ((20, "ok", 300), (15, "error", 15000), (10, "ok", 300), (0, "ok", 300)):

@@ -172,8 +172,12 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
         return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)
     if heard and not is_silent(interval, await silent_minutes(name, heard, now), status):
         # The last report came without its mark: it says why. One that came with it says nothing of the kind.
+        # Within a minute of the mark it is the same run: only its 🔴 counts, and only if it said it has no mark.
+        # A mark is stored to the second, a report to its fraction: inside that second the mark is taken as the later.
         alone = reported and (not last or reported - last > timedelta(minutes=1))
-        red = red_item(status) if alone else None
+        unmarked = alone or (
+            reported and reported - last >= timedelta(seconds=1) and status.get("marked") is False)
+        red = red_item(status) if unmarked else None
         if red:
             words = f"{red['name']}: {red['text']}" if red["text"] else red["name"]
             return Job(name, "🔴", words, interval, ago, True, heard)
@@ -341,8 +345,10 @@ def link_host(url: str) -> str:
     return urlsplit(url).hostname or url
 
 
-async def save_status(job: str, status: dict):
-    await set_state(f"hb_status:{job}", json.dumps({**status, "at": datetime.now(UTC).isoformat()},
+async def save_status(job: str, status: dict, marked: bool | None = None):
+    """marked — whether the report came with the job's mark; None — not known, the times tell (job_state)."""
+    known = {} if marked is None else {"marked": marked}
+    await set_state(f"hb_status:{job}", json.dumps({**status, **known, "at": datetime.now(UTC).isoformat()},
                                                    ensure_ascii=False))
 
 

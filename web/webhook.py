@@ -127,7 +127,7 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         # false: the lines only — and zima-server's health.sh keeps back the
         # mark while its report has a 🔴. Either way the job is in touch.
         mark = data.get("heartbeat", True) is not False
-        await heartbeats.save_status(job, status)
+        await heartbeats.save_status(job, status, marked=mark)
         lines = zip(heartbeats.line_names(status["items"]), status["items"], strict=True)
         names = [name for name, i in lines if i["level"] == "ok"]
         await todo.healed({f"stale:{job}", *(f"report:{job}:{name}" for name in names)}.__contains__)
