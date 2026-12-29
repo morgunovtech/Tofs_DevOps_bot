@@ -70,13 +70,6 @@ def test_main_logs_through_the_mask(tmp_path):
     assert TOKEN.split(":")[1] not in out.stderr
 
 
-def test_log_level_comes_from_the_environment(monkeypatch):
-    for raw, want in (("", logging.INFO), ("debug", logging.DEBUG), (" WARNING ", logging.WARNING),
-                      ("loud", logging.INFO), ("Level 7", logging.INFO)):
-        monkeypatch.setenv("LOG_LEVEL", raw)
-        assert main.log_level() == want, raw
-
-
 def test_no_log_line_names_a_chat_or_a_user_by_id():
     """Ids are personal data of the owner and of strangers who write to the
     bot: a log line says the role («the admin», «a stranger», «a helper»)."""

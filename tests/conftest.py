@@ -44,6 +44,7 @@ import pytest  # noqa: E402
 from aiogram.exceptions import TelegramBadRequest  # noqa: E402
 from aiogram.methods import SendMessage  # noqa: E402
 from aiogram.types import InlineKeyboardMarkup  # noqa: E402
+from botkit.run import JobStreaks  # noqa: E402
 
 from config import config  # noqa: E402
 from db import database  # noqa: E402
@@ -408,8 +409,7 @@ def _fresh_module_state(monkeypatch):
     monkeypatch.setattr(runtime, "_bot_username", "")
     scheduler._next_avail_check.clear()
     scheduler._failed_jobs.clear()
-    scheduler._job_told.clear()
-    scheduler._job_fails.clear()
+    monkeypatch.setattr(scheduler, "_jobs", JobStreaks(scheduler._EVERY_MINUTE))
     scheduler._slow_streak.clear()
     scheduler._fast_streak.clear()
     scheduler._ext_ok_noted.clear()

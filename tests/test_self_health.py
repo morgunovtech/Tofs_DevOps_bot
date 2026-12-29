@@ -25,8 +25,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 @pytest.fixture(autouse=True)
 def fresh_health():
     health.reset()
-    scheduler._job_fails.clear()
-    scheduler._job_told.clear()
     yield
     health.reset()
 
@@ -150,7 +148,7 @@ async def test_a_job_that_keeps_failing_is_told_once(bot, db):
     await settle()
     assert "«проверка сайтов»: OverflowError" in bot.sent[-1]["text"]
     scheduler._on_job_event(event(EVENT_JOB_EXECUTED, "availability_checks"))
-    assert "availability_checks" not in scheduler._job_told  # works again: the next streak is told anew
+    assert "availability_checks" not in scheduler._jobs.broken  # works again: the next streak is told anew
 
 
 async def test_a_broken_weekly_section_costs_only_itself(bot, db, monkeypatch):

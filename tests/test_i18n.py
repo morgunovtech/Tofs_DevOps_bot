@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from botkit import delivery
+from botkit import delivery, schema, watchdog
 from conftest import FakeCall, FakeMessage, FakeState, buttons, queue_notification
 from test_auto_actions import StaleCall
 from test_docs import _config_with
@@ -944,7 +944,7 @@ COMPOSED = {
     "в ответе стоп-фраза «{phrase}»", "в ответе нет фразы «{phrase}»",
     # botkit.text.clip — the shared package's own words, translated here
     "… (обрезано)",
-} | set(delivery.PHRASES) - {delivery.WAS}      # botkit.delivery's; «Было:» is in the bot's own code as well
+} | ({*delivery.PHRASES, *schema.PHRASES, *watchdog.PHRASES} - {delivery.WAS, "не отвечает"})      # botkit's; the two are in the bot's own code as well
 
 
 def _literals() -> set[str]:
@@ -979,8 +979,8 @@ def test_every_entry_has_its_key_in_the_code():
     assert sorted(k for k in COMPOSED if k in literals or k not in STRINGS) == []     # the allow-list holds nothing extra
 
 
-def test_the_shared_delivery_speaks_english():
-    for phrase in delivery.PHRASES:
+def test_the_shared_code_speaks_english():
+    for phrase in (*delivery.PHRASES, *schema.PHRASES, *watchdog.PHRASES):
         assert phrase in STRINGS and not CYRILLIC.search(STRINGS[phrase]), phrase
         assert set(re.findall(r"{\w+}", phrase)) == set(re.findall(r"{\w+}", STRINGS[phrase])), phrase
     assert all(one in PLURALS for one, *_ in delivery.PLURALS)

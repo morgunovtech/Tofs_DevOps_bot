@@ -9,6 +9,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from botkit import osv
 
 from db.database import get_state, set_state
 from services import updates
@@ -24,33 +25,25 @@ GROUP_BODY = ("Bumps the python-deps group with 2 updates: [aiogram](https://git
 
 def test_the_named_packages_are_the_requirements():
     req = Path(__file__).resolve().parent.parent / "requirements.in"   # the lock has every package
-    direct = {updates._canonical(line.split("==")[0].split(" @ ")[0].strip())
+    direct = {osv.canonical(line.split("==")[0].split(" @ ")[0].strip())
               for line in req.read_text().splitlines() if line.strip() and not line.startswith(("#", " ", "-"))}
     assert set(updates.PACKAGES) == direct
-
-
-def test_installed_versions_are_canonical_and_without_the_installer():
-    versions = updates.installed_versions()
-    assert set(updates.PACKAGES) <= set(versions)                 # «APScheduler», «aiohttp_socks» → PEP 503 names
-    assert not {"pip", "setuptools", "wheel"} & set(versions)
-    assert all(name == updates._canonical(name) for name in versions)
-    assert updates._canonical("python_dotenv") == "python-dotenv" and updates._canonical("APScheduler") == "apscheduler"
 
 
 async def test_osv_is_asked_about_every_installed_package(db, monkeypatch):
     asked: list[str] = []
 
-    async def osv(request):
+    async def answer(request):
         asked.extend(q["package"]["name"] for q in (await request.json())["queries"])
         return web.json_response({"results": [{} for _ in asked]})
 
     app = web.Application()
-    app.router.add_post("/v1/querybatch", osv)
+    app.router.add_post("/v1/querybatch", answer)
     async with TestServer(app) as server:
-        monkeypatch.setattr(updates, "OSV_BATCH", f"http://127.0.0.1:{server.port}/v1/querybatch")
+        monkeypatch.setattr(osv, "URL", f"http://127.0.0.1:{server.port}/v1/querybatch")
         async with aiohttp.ClientSession() as session:
-            assert await updates._vulnerabilities(session, updates.installed_versions()) == {}
-    assert sorted(asked) == sorted(updates.installed_versions())
+            assert await updates._vulnerabilities(session, osv.installed_versions()) == {}
+    assert sorted(asked) == sorted(osv.installed_versions())
     assert {"aiohttp-socks", "yarl", "multidict", "certifi", "idna"} <= set(asked)   # were never asked
     assert "pip" not in asked
 

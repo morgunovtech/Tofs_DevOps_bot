@@ -378,9 +378,9 @@ async def test_watchdog_ping_reads_the_answer_not_just_the_code(db):
     async with TestServer(app) as server:
         ok_url = str(server.make_url("/ok"))
         assert await heartbeats.ping_watchdog(ok_url) is None
-        assert await heartbeats.ping_watchdog(str(server.make_url("/gone"))) == "check не найден"
+        assert await heartbeats.ping_watchdog(str(server.make_url("/gone"))) == "check не найден — удалён или ссылка скопирована не целиком"
         assert await heartbeats.ping_watchdog(str(server.make_url("/broken"))) == "отвечает ошибкой 503"
-    assert await heartbeats.ping_watchdog(ok_url) == "не удаётся подключиться (сеть или DNS на моей стороне)"   # server gone
+    assert await heartbeats.ping_watchdog(ok_url) == "не удаётся подключиться — сеть или DNS"   # server gone
 
 
 async def test_a_long_absence_is_said_and_the_missed_morning_comes_late(bot, db, monkeypatch):

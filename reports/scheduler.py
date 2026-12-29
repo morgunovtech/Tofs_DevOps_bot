@@ -22,7 +22,9 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from botkit import watchdog
 from botkit.delivery import Brief
+from botkit.run import JobStreaks
 
 from config import config
 from db.database import (
@@ -2667,7 +2669,7 @@ async def run_self_heartbeat():
         logger.error("Not marking in with the watchdog: %s", ", ".join(problems))
         return
     rec = await heartbeats.record_watchdog(await heartbeats.ping_watchdog(url))
-    name = esc(heartbeats.watchdog_name(url))
+    name = esc(watchdog.name(url))
     failing = heartbeats.failing_minutes(rec)
     alerted = await get_state("watchdog_alerted")
     if failing >= heartbeats.WATCHDOG_ALERT_MIN and not alerted:
@@ -3212,8 +3214,7 @@ _JOB_TITLES = {
     "downtime_note": "сообщение о том, сколько меня не было",
     "morning_report": "утренняя сводка", "evening_report": "вечерняя сводка", "weekly_report": "недельный отчёт",
 }
-_job_fails: dict[str, int] = {}
-_job_told: set[str] = set()
+_jobs = JobStreaks(_EVERY_MINUTE)
 _listener_tasks: set[asyncio.Task] = set()
 
 
@@ -3227,13 +3228,10 @@ def _on_job_event(event):
     elif ":" in job_id:                # one-off follow-ups (followup:…): their failure is in the log
         return
     if event.code == EVENT_JOB_EXECUTED:
-        _job_fails.pop(job_id, None)
-        _job_told.discard(job_id)
+        _jobs.ok(job_id)
         return
-    n = _job_fails[job_id] = _job_fails.get(job_id, 0) + 1
-    if job_id in _job_told or n < (3 if job_id in _EVERY_MINUTE else 1):
+    if not _jobs.failed(job_id):
         return
-    _job_told.add(job_id)
     exc = getattr(event, "exception", None)
     why = type(exc).__name__ if exc else t("прошлый запуск ещё не закончился")
     task = asyncio.get_running_loop().create_task(_tell_job_broken(t(_JOB_TITLES.get(job_id, job_id)), why))
@@ -3243,7 +3241,7 @@ def _on_job_event(event):
 
 def broken_jobs() -> dict[str, str]:
     """{id: the owner's words} of what the bot itself fails to run now."""
-    return {job_id: t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_job_told, *_failed_jobs})}
+    return {job_id: t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_jobs.broken, *_failed_jobs})}
 
 
 async def _tell_job_broken(title: str, why: str):

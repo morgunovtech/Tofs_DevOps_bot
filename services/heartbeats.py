@@ -16,6 +16,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import aiohttp
+from botkit import watchdog as wd
 
 from db.database import get_heartbeats, get_state, set_state
 from services import health, humanize, integrations, power, settings
@@ -413,31 +414,15 @@ class Watchdog(NamedTuple):
     state: str
 
 
-def watchdog_name(url: str) -> str:
-    host = (urlsplit(url).hostname or "").lower()
-    return "healthchecks.io" if host.endswith(("hc-ping.com", "healthchecks.io")) else host
-
-
 async def ping_watchdog(url: str) -> str | None:
     """Mark in with the watchdog: None when it took the mark, else why not,
     in a few words."""
-    try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s:
+    async def fetch() -> tuple[int, str]:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=wd.TIMEOUT)) as s:
             async with s.get(url) as resp:
-                status, body = resp.status, (await resp.content.read(512)).decode(errors="replace")
-    except TimeoutError:
-        return t("не ответил за 10 с")
-    except aiohttp.ClientConnectorError:
-        return t("не удаётся подключиться (сеть или DNS на моей стороне)")
-    except Exception as e:
-        # Never the exception text: it may carry the whole address, and the address is a secret.
-        logger.warning("Watchdog ping to %s failed: %s", watchdog_name(url), type(e).__name__)
-        return t("не отвечает")
-    if status >= 400:
-        return t("отвечает ошибкой {status}").format(status=status)
-    if "not found" in body.lower():
-        return t("check не найден")
-    return None
+                return resp.status, (await resp.content.read(512)).decode(errors="replace")
+    code = await wd.ping(fetch)
+    return wd.reason(code) if code else None
 
 
 async def _watchdog_record() -> dict:
@@ -476,7 +461,7 @@ async def watchdog() -> Watchdog | None:
     url = integrations.self_heartbeat_url()
     if not url:
         return None
-    rec, name = await _watchdog_record(), watchdog_name(url)
+    rec, name = await _watchdog_record(), wd.name(url)
     failing = failing_minutes(rec)
     if failing >= WATCHDOG_FAIL_MIN:
         return Watchdog("🟠", name, t("не на связи {duration} ({why})").format(duration=fmt_duration(failing),

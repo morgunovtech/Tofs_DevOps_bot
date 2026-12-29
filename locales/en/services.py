@@ -420,10 +420,11 @@ STRINGS: dict[str, str] = {
     " {duration} назад": " {duration} ago",
     "что видит, присылал последний раз{when} — строки устарели": "last sent what it sees{when} — the lines are stale",
     "не ответил за 10 с": "did not answer within 10 s",
-    "не удаётся подключиться (сеть или DNS на моей стороне)": "cannot connect (the network or DNS on my side)",
+    "не удаётся подключиться — сеть или DNS": "cannot connect — the network or DNS",
     "не отвечает": "does not answer",
     "отвечает ошибкой {status}": "answers with error {status}",
-    "check не найден": "check not found",
+    "check не найден — удалён или ссылка скопирована не целиком":
+        "check not found — deleted, or the link was not copied whole",
     "не на связи {duration} ({why})": "out of touch for {duration} ({why})",
     "на связи": "in touch",
     "пока не на связи": "not in touch yet",
@@ -541,6 +542,7 @@ STRINGS: dict[str, str] = {
         "🔀 Waiting for your decision: {n} PR — {pr_links}. These do not merge by themselves (a major version or the base image): open it, read «what changed» and tap Merge.",
     "без имени": "no name",
     "OSV ответил HTTP {status}": "OSV answered HTTP {status}",
+    "OSV ответил не по форме": "OSV answered in an unknown form",
     "OSV не ответил ({err_text})": "OSV did not answer ({err_text})",
     # ── services/integrations.py, gsc.py, yandex_webmaster.py ──────────────
     "это не JSON-ключ сервис-аккаунта (нет client_email или private_key)": "not a service account JSON key (no client_email or private_key)",

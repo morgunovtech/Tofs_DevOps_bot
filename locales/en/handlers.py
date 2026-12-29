@@ -910,7 +910,7 @@ STRINGS: dict[str, str] = {
     "файл повреждён": "the file is damaged",
     "в файле есть {kind} «{name}» — я такого не создаю, это не моя копия": "the file holds a {kind} «{name}» — I create none of those, this is not my copy",
     "копию сделала более новая версия бота — сначала обнови бота": "the copy was made by a newer version of the bot — update the bot first",
-    "в файле нет таблицы sites": "the file has no table sites",
+    "в файле нет таблицы {name}": "the file has no table {name}",
     "файл не читается как база: {e}": "the file does not read as a database: {e}",
     "копия не подходит к этой версии бота: {e}": "the copy does not fit this version of the bot: {e}",
     "не смог открыть восстановленную базу ({e}) — вернул прежнюю": "could not open the restored database ({e}) — the previous one is back",
