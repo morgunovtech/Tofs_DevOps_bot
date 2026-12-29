@@ -13,8 +13,8 @@ Once a day:
   Read, «modified_on») against the newest commit under WORKER_DIR. A commit
   that has waited for its deployment longer than LAG: one 🟠 «Worker …
   отстаёт от кода»; ✅ when it is deployed. Commits that only move the
-  packages of development (Dependabot's new wrangler) change nothing in the
-  Worker and are no lag.
+  tools of development (Dependabot's new wrangler) change nothing in the
+  Worker and are no lag; a 🟠 already said ends with «nothing to deploy».
 
 Silent while everything is deployed, while nothing can be compared (no
 version in the answer, no repository with that homepage, no release, no
@@ -121,17 +121,19 @@ def _brief(head: str, meaning: str, todo: str, tech: str) -> Brief:
     return Brief("\n".join([head, meaning, "", todo, "", tech]), "\n".join([head, "", todo]))
 
 
-async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str], set[str] | None]:
+async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str], set[str], set[str] | None]:
     """The Workers deployed before the newest commit under WORKER_DIR of
-    their host's repository, every Worker that got a verdict, and every one
-    there is (None — not read)."""
+    their host's repository, every Worker that got a verdict, those of them
+    where only the tools of development moved, and every one there is
+    (None — not read)."""
     if not cloudflare.configured() or not repos:
-        return {}, set(), None
+        return {}, set(), set(), None
     async with aiohttp.ClientSession(timeout=cloudflare.TIMEOUT) as s:
         routes = await cloudflare.worker_routes(s)
         scripts = {str(w.get("id") or ""): w for w in await cloudflare.worker_scripts(s)}
     out: dict[str, Lag] = {}
     judged: set[str] = set()
+    idle: set[str] = set()
     for route in routes:
         script = str(route.get("script") or "")
         host = str(route.get("pattern") or "").split("/", 1)[0].lower()
@@ -147,6 +149,8 @@ async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str]
         if dev_only is None:
             continue                                       # GitHub did not answer: no verdict
         judged.add(key)
+        if dev_only:
+            idle.add(key)
         if committed_at <= deployed_at or dev_only or datetime.now(UTC) - committed_at < LAG:
             continue                                       # deployed, nothing to deploy, or it may still come today
         out[key] = (
@@ -157,7 +161,7 @@ async def _worker_lags(repos: dict[str, dict]) -> tuple[dict[str, Lag], set[str]
                      "почему упал автоматический деплой."),
                    f"<i>{esc(repo['name'])}/{WORKER_DIR} · {esc(script)}</i>"),
             None, t("Worker {script}").format(script=esc(script)))
-    return out, judged, {f"worker:{script}" for script in scripts}
+    return out, judged, idle, {f"worker:{script}" for script in scripts}
 
 
 async def _told() -> dict[str, str]:
@@ -188,9 +192,9 @@ async def run():
         logger.info("Deployed vs released: GitHub said %s", e)
         return
     lags, judged = await _api_lags(repos)
-    workers = None
+    workers, idle = None, set()
     try:
-        worker_lags, worker_judged, workers = await _worker_lags(repos)
+        worker_lags, worker_judged, idle, workers = await _worker_lags(repos)
         lags.update(worker_lags)
         judged |= worker_judged
     except CloudflareError as e:
@@ -200,7 +204,8 @@ async def run():
         if key not in told and await notifier.send(text, Priority.NORMAL, reply_markup=kb):
             told[key] = name
     for key in [k for k in told if k in judged and k not in lags]:
-        if await notifier.send(t("✅ {what}: задеплоено то, что влито, — больше не отстаёт.").format(what=told[key]),
-                               Priority.NORMAL):
+        words = (t("✅ {what}: выкладывать нечего — с последнего деплоя менялись только инструменты разработки.") if key in idle
+                 else t("✅ {what}: задеплоено то, что влито, — больше не отстаёт."))
+        if await notifier.send(words.format(what=told[key]), Priority.NORMAL):
             told.pop(key)
     await set_state(TOLD, json.dumps(told, ensure_ascii=False))

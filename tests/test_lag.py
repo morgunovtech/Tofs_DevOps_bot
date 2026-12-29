@@ -134,7 +134,7 @@ async def test_a_commit_of_today_waits_for_its_deployment(bot, db, world, worker
     assert bot.sent == []
 
 
-async def test_new_packages_of_development_are_no_lag(bot, db, world, workers):
+async def test_new_tools_of_development_are_no_lag(bot, db, world, workers):
     await lag.run()
     assert len(bot.sent) == 1
     world["dev_only"] = None                                      # GitHub did not answer: no verdict, no ✅
@@ -142,7 +142,8 @@ async def test_new_packages_of_development_are_no_lag(bot, db, world, workers):
     assert len(bot.sent) == 1 and await lag.behind_now()
     world["dev_only"] = True
     await lag.run()
-    assert bot.sent[-1]["text"].startswith("✅ Worker fp-api") and not await lag.behind_now()
+    assert bot.sent[-1]["text"] == "✅ Worker fp-api: выкладывать нечего — с последнего деплоя менялись только инструменты разработки."
+    assert not await lag.behind_now()
     await lag.run()
     assert len(bot.sent) == 2
 
@@ -177,27 +178,38 @@ async def test_the_newest_commit_under_a_path(db, monkeypatch):
     assert seen[0] == {"path": "worker", "per_page": "1"}
 
 
-def manifest(wrangler: str, hono: str) -> str:
-    return json.dumps({"name": "w", "dependencies": {"hono": hono}, "devDependencies": {"wrangler": wrangler}})
+def package(wrangler: str, hono: str, dev: bool) -> dict:
+    if dev:
+        return {"devDependencies": {"wrangler": wrangler, "hono": hono}}
+    return {"dependencies": {"hono": hono}, "devDependencies": {"wrangler": wrangler}}
 
 
-def lock(wrangler: str, hono: str) -> str:
+def manifest(*versions) -> str:
+    return json.dumps({"name": "w", **package(*versions)})
+
+
+def lock(wrangler: str, hono: str, dev: bool) -> str:
     return json.dumps({"name": "w", "packages": {
-        "": {"dependencies": {"hono": hono}, "devDependencies": {"wrangler": wrangler}},
-        "node_modules/hono": {"version": hono}, "node_modules/wrangler": {"version": wrangler, "dev": True}}})
+        "": package("^1", "^1", dev),                                # the ranges stay, the versions move
+        "node_modules/hono": {"version": hono, **({"dev": True} if dev else {})},
+        "node_modules/wrangler": {"version": wrangler, "dev": True}}})
 
 
 BOTH = ("worker/package.json", "worker/package-lock.json")
 
 
-@pytest.mark.parametrize(("files", "new", "verdict"), [
-    (BOTH, ("2", "1"), True),                                      # wrangler alone
-    ((*BOTH, "README.md"), ("2", "1"), True),                      # outside worker/: not the Worker's
-    (BOTH, ("2", "2"), False),                                     # a package the Worker runs
-    ((*BOTH, "worker/src/index.js"), ("2", "1"), False),           # its code
-    (BOTH, None, None),                                            # GitHub did not give the file
+@pytest.mark.parametrize(("files", "new", "verdict", "hono_in_dev", "parents"), [
+    (BOTH, ("2", "1"), True, False, 1),                            # wrangler alone
+    ((*BOTH, "README.md"), ("2", "1"), True, False, 1),            # outside worker/: not the Worker's
+    (BOTH, ("2", "2"), False, False, 1),                           # a package the Worker runs
+    (BOTH, ("1", "2"), False, True, 1),                            # the same, listed in devDependencies
+    (BOTH[1:], ("1", "2"), False, True, 1),                        # and moved in the lock file alone
+    ((*BOTH, "worker/src/index.js"), ("2", "1"), False, False, 1),  # its code
+    ((*BOTH, "worker/a.js -> site/a.js"), ("2", "1"), False, False, 1),   # its code, moved out
+    (BOTH, ("2", "1"), False, False, 2),                           # a merge: may bring older commits
+    (BOTH, None, None, False, 1),                                  # GitHub did not give the file
 ])
-async def test_what_changed_since_the_deployment(db, monkeypatch, files, new, verdict):
+async def test_what_changed_since_the_deployment(db, monkeypatch, files, new, verdict, hono_in_dev, parents):
     seen = []
 
     async def commits(request):
@@ -206,13 +218,16 @@ async def test_what_changed_since_the_deployment(db, monkeypatch, files, new, ve
 
     async def compare(request):
         assert request.match_info["range"] == "old...HEAD"
-        return web.json_response({"files": [{"filename": f, "status": "modified"} for f in files]})
+        listed = [{"filename": f, "status": "modified"} for f in files if " -> " not in f]
+        listed += [{"filename": f.split(" -> ")[1], "previous_filename": f.split(" -> ")[0], "status": "renamed"}
+                   for f in files if " -> " in f]
+        return web.json_response({"files": listed, "total_commits": 1, "commits": [{"sha": "new", "parents": [{}] * parents}]})
 
     async def contents(request):
         at = ("1", "1") if request.query["ref"] == "old" else new
         if at is None:
             return web.json_response({}, status=502)
-        text = (lock if request.match_info["file"].endswith("lock.json") else manifest)(*at)
+        text = (lock if request.match_info["file"].endswith("lock.json") else manifest)(*at, hono_in_dev)
         return web.json_response({"content": base64.b64encode(text.encode()).decode()})
 
     app = web.Application()

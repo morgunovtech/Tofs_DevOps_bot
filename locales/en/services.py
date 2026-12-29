@@ -811,6 +811,7 @@ STRINGS: dict[str, str] = {
     "Что делать: задеплой Worker (wrangler deploy или кнопка в Cloudflare → Workers) или проверь, почему упал автоматический деплой.":
         "What to do: deploy the Worker (wrangler deploy or the button in Cloudflare → Workers), or find out why the automatic deployment failed.",
     "✅ {what}: задеплоено то, что влито, — больше не отстаёт.": "✅ {what}: what was merged is deployed — no longer behind.",
+    "✅ {what}: выкладывать нечего — с последнего деплоя менялись только инструменты разработки.": "✅ {what}: nothing to deploy — only development tools have moved since the last deployment.",
     # ── services/index_status.py: coverage in words ─────────────────────────
     "просканирована, но не проиндексирована — Google обошёл страницу и пока не показывает её: помогают уникальный текст, ссылки на неё с других страниц и «Запросить индексирование»":
         "crawled, not indexed — Google visited the page and does not show it yet: unique text, links to it from other pages and «Request indexing» help",
