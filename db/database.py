@@ -930,6 +930,18 @@ async def get_alert_details(row_id: int) -> str | None:
 
 # ── Retention & backup ───────────────────────────────────────────────────────
 
+# The last row before the cutoff stays when it and the row right after the cutoff are two failures of one
+# outage: with no incident (manual checks open none) each is downtime by the other one (_DOWN), and the
+# one left alone would turn into a blink. It goes the next night, with its neighbour.
+_PARTED = f"""SELECT id FROM (
+    SELECT id, status, checked_at, LEAD(status) OVER w AS next_status, LEAD(checked_at) OVER w AS next_at
+    FROM checks WHERE check_type = 'availability' AND checked_at >= datetime(:cutoff, '-{_MAX_CAP_SEC:.0f} seconds')
+        AND checked_at <= datetime(:cutoff, '+{_MAX_CAP_SEC:.0f} seconds')
+    WINDOW w AS (PARTITION BY site_id ORDER BY checked_at, id))
+WHERE checked_at < :cutoff AND next_at >= :cutoff AND status = 'error' AND next_status = 'error'
+    AND (julianday(next_at) - julianday(checked_at)) * 86400.0 <= {_MAX_CAP_SEC!r}"""
+
+
 async def rollup_old_checks(retention_days: int) -> int:
     """Aggregate raw checks older than N days into checks_daily, then delete
     them. Returns the number of raw rows rolled up."""
@@ -942,7 +954,7 @@ async def rollup_old_checks(retention_days: int) -> int:
     # night, doubling the 30/90-day numbers.
     async with _tx() as db:
         cursor = await db.execute(
-            "SELECT COUNT(*) FROM checks WHERE checked_at < ?", (cutoff,))
+            f"SELECT COUNT(*) FROM checks WHERE checked_at < :cutoff AND id NOT IN ({_PARTED})", {"cutoff": cutoff})
         count = (await cursor.fetchone())[0]
         if count:
             await _rollup(db, cutoff)
@@ -959,13 +971,13 @@ async def _rollup(db: aiosqlite.Connection, cutoff: str):
            SELECT site_id, check_type, date(checked_at), COUNT(*), SUM(status = 'ok'),
                   COALESCE(SUM(CASE WHEN status = 'ok' THEN response_time_ms END), 0),
                   SUM(CASE WHEN down THEN span ELSE 0 END), SUM(span)
-           FROM (SELECT site_id, check_type, status, response_time_ms, checked_at, """
-        + _DOWN + " AS down, " + _SPAN.format(cap="(MAX(1, COALESCE(check_interval_min, ?)) + 1) * 60.0") + """ AS span
+           FROM (SELECT id, site_id, check_type, status, response_time_ms, checked_at, """
+        + _DOWN + " AS down, " + _SPAN.format(cap="(MAX(1, COALESCE(check_interval_min, :interval)) + 1) * 60.0") + """ AS span
                  FROM (""" + _GAPS.format(
-                     extra=" s.check_interval_min,", join=" LEFT JOIN sites s ON s.id = c.site_id",
+                     extra=" c.id, s.check_interval_min,", join=" LEFT JOIN sites s ON s.id = c.site_id",
                      partition="PARTITION BY c.site_id ",
-                     where="c.check_type = 'availability' AND c.checked_at < datetime(?, '+1 day')") + """) AS gaps)
-           WHERE checked_at < ? AND status IN ('ok', 'error')
+                     where="c.check_type = 'availability' AND c.checked_at < datetime(:cutoff, '+1 day')") + f""") AS gaps)
+           WHERE checked_at < :cutoff AND status IN ('ok', 'error') AND id NOT IN ({_PARTED})
            GROUP BY site_id, check_type, date(checked_at)
            ON CONFLICT(site_id, check_type, day) DO UPDATE SET
              total = total + excluded.total,
@@ -973,7 +985,7 @@ async def _rollup(db: aiosqlite.Connection, cutoff: str):
              sum_ms = sum_ms + excluded.sum_ms,
              down_sec = COALESCE(down_sec, 0) + excluded.down_sec,
              seen_sec = COALESCE(seen_sec, 0) + excluded.seen_sec""",
-        (default_interval_min(), cutoff, cutoff))
+        {"interval": default_interval_min(), "cutoff": cutoff})
     await db.execute(
         """INSERT INTO checks_daily (site_id, check_type, day, total, ok, sum_ms)
            SELECT site_id, check_type, date(checked_at), COUNT(*),
@@ -984,7 +996,7 @@ async def _rollup(db: aiosqlite.Connection, cutoff: str):
              total = total + excluded.total,
              ok = ok + excluded.ok,
              sum_ms = sum_ms + excluded.sum_ms""", (cutoff,))
-    await db.execute("DELETE FROM checks WHERE checked_at < ?", (cutoff,))
+    await db.execute(f"DELETE FROM checks WHERE checked_at < :cutoff AND id NOT IN ({_PARTED})", {"cutoff": cutoff})
     # Escalation/ack markers for long-resolved incidents are dead weight.
     for prefix in ("escalated:", "escalated_n:", "ack:", "flap:", "flap_noted:", "held:", "alert_msg:inc:"):
         await db.execute(

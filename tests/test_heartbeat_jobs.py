@@ -467,6 +467,30 @@ async def test_a_red_line_of_a_machine_does_not_wait_for_its_silence(bot, db):
     assert len(bot.sent) == 1 and job.icon == "🔴"
 
 
+async def _late_mark_and_report(job: str, status: dict, marked: bool | None):
+    """An hourly mark 75 min 15 s old, and a report 30 s after it: the mark is late, the report is not."""
+    now = datetime.now(UTC)
+    await set_state(f"hb_added:{job}", (now - timedelta(days=30)).isoformat())
+    await heartbeats.save_status(job, heartbeats.parse_status(status), marked=marked)
+    stored = json.loads(await get_state(f"hb_status:{job}"))
+    await set_state(f"hb_status:{job}", json.dumps({**stored, "at": (now - timedelta(minutes=74, seconds=45)).isoformat()}))
+    return await heartbeats.job_state(job, 60, (now - timedelta(minutes=75, seconds=15)).strftime("%Y-%m-%d %H:%M:%S"), now)
+
+
+async def test_a_red_report_right_after_a_mark_says_why_the_next_one_is_late(bot, db):
+    await settings.add_heartbeat_job("sync", 60)
+    red = {"title": "Sync", "items": [{"name": "Disk", "level": "critical", "text": "full"}]}
+    fine = {"title": "Sync", "items": [{"name": "Disk", "level": "ok", "text": "ok"}]}
+    assert (await _late_mark_and_report("sync", red, marked=False)).icon == "🔴"
+    assert (await _late_mark_and_report("sync", red, marked=True)).icon == "✅"       # it came with its mark
+    assert (await _late_mark_and_report("sync", red, marked=None)).icon == "✅"       # kept by an older version
+    # With no 🔴 half a minute after the mark is the same run, not work that stopped finishing.
+    assert (await _late_mark_and_report("sync", fine, marked=False)).icon == "✅"
+    # A mark on time is never overruled by a report.
+    now = datetime.now(UTC)
+    assert (await heartbeats.job_state("sync", 60, now.strftime("%Y-%m-%d %H:%M:%S"), now)).icon == "✅"
+
+
 async def test_a_sender_says_how_long_its_silence_is_nothing(bot, db):
     """A laptop is shut for a weekend: its daily task says 3 days are fine."""
     await settings.add_heartbeat_job("mac-update", 1440)
