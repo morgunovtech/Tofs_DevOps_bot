@@ -25,8 +25,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 @pytest.fixture(autouse=True)
 def fresh_health():
     health.reset()
-    scheduler._job_fails.clear()
-    scheduler._job_told.clear()
     yield
     health.reset()
 
@@ -118,7 +116,7 @@ async def test_a_bot_that_cannot_write_to_its_owner_is_not_healthy(bot, db):
     """Telegram answers every call, but refuses to deliver to the admin chat
     (blocked, thrown out of the group): the watchdog must see that too."""
     bot.fail_with = [TelegramForbiddenError(SendMessage(chat_id=1, text="x"), "Forbidden: bot was blocked")]
-    assert await notifier.send("🔴 a.test", notifier.Priority.CRITICAL) is False
+    assert not await notifier.send("🔴 a.test", notifier.Priority.CRITICAL)
     assert health._delivery_failed_since is not None and "cannot deliver" not in health.problems()   # a blip so far
     health._delivery_failed_since = _ago(16 * 60)
     assert "cannot deliver to the owner" in health.problems()
@@ -150,7 +148,7 @@ async def test_a_job_that_keeps_failing_is_told_once(bot, db):
     await settle()
     assert "«проверка сайтов»: OverflowError" in bot.sent[-1]["text"]
     scheduler._on_job_event(event(EVENT_JOB_EXECUTED, "availability_checks"))
-    assert "availability_checks" not in scheduler._job_told  # works again: the next streak is told anew
+    assert "availability_checks" not in scheduler._jobs.broken  # works again: the next streak is told anew
 
 
 async def test_a_broken_weekly_section_costs_only_itself(bot, db, monkeypatch):

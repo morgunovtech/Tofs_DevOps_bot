@@ -4,11 +4,12 @@ import time
 import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from botkit import osv
 
 from db.database import get_state, set_state
 from handlers import settings as settings_screen
 from services import updates
-from services.updates import installed_versions, is_major_bump, short_bump, summary_lines
+from services.updates import is_major_bump, short_bump, summary_lines
 from utils.clock import to_local, utcnow
 from utils.text import day_words
 
@@ -19,7 +20,7 @@ BOT = {"login": "dependabot[bot]", "type": "Bot"}
 def test_installed_versions_and_summary():
     """A newer version on PyPI is not news — Dependabot installs it on
     Saturday by itself. Only what needs a human is a line."""
-    versions = installed_versions()
+    versions = osv.installed_versions()
     assert "aiohttp" in versions and "aiogram" in versions
     assert summary_lines(None) == []
     lines = summary_lines({"outdated": [["aiohttp", "3.10", "3.14"]], "vulns": {"cryptography": ["X"]}})

@@ -6,13 +6,15 @@ import re
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandObject
+from aiogram.methods import SendMessage
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from conftest import FakeCall, FakeMessage, FakeState, buttons
 
-from handlers import common, start
+from handlers import common, sites, start
 from handlers import settings as settings_screen
 from monitors.base import AvailabilityResult, CheckResult
 from reports import scheduler
@@ -156,6 +158,67 @@ async def test_a_held_alert_keeps_the_helpers_copy(bot, db, monkeypatch):
     await notifier.release_held()
     (copy,) = _copies(bot)
     assert "для помощника)" in copy["text"] and "🔕 Это случилось" in copy["text"]
+
+
+async def test_a_refused_alert_is_copied_to_the_helper_once(bot, db, monkeypatch):
+    """Telegram takes the owner's alert in no form: it is tried again every
+    half an hour, and the helper, who heard it, hears nothing more."""
+    await _join(555)
+    bot.sent.clear()
+    now = [1_000_000.0]
+    monkeypatch.setattr(notifier.time, "monotonic", lambda: now[0])
+    sid = await db.get_or_create_site("https://a.test")
+    inc_id, _ = await db.save_incident(sid, "availability", "Site down: HTTP 500", "critical")
+    await maintenance.pause_site(sid, 60)
+    await notifier.send("🔴 a.test не открывается", Priority.CRITICAL, site_id=sid, always_ring=True,
+                        to_helpers=True, announces=inc_id)
+    await maintenance.pause_site(sid, None)
+    real, tries = bot.send_message, []
+
+    async def closed_topic(chat_id, text, **kwargs):
+        if str(chat_id) != "555":
+            tries.append(text)
+            raise TelegramBadRequest(method=SendMessage(chat_id=1, text="x"), message="Bad Request: TOPIC_CLOSED")
+        return await real(chat_id=chat_id, text=text, **kwargs)
+
+    monkeypatch.setattr(bot, "send_message", closed_topic)
+    await notifier.release_held()
+    first = len(tries)
+    await notifier.release_held()
+    assert first and len(tries) == first and len(_copies(bot)) == 1
+    now[0] += notifier.REFUSED_RETRY_SEC + 1
+    await notifier.release_held()
+    assert len(tries) > first and len(_copies(bot)) == 1
+    monkeypatch.setattr(bot, "send_message", real)
+    now[0] += notifier.REFUSED_RETRY_SEC + 1
+    await notifier.release_held()
+    assert await notifier.announced_at(inc_id) and len(_copies(bot)) == 1
+
+
+async def test_a_helper_hears_what_comes_after_a_refused_alert(bot, db, monkeypatch):
+    """What the helpers heard is remembered by the incident's number: a
+    restored database gives the number out again, and an incident the
+    database refused has none."""
+    await _join(555)
+    bot.sent.clear()
+
+    async def say(incident_id, refused=False):
+        if refused:
+            bot.fail_with = [TelegramBadRequest(method=SendMessage(chat_id=1, text="x"),
+                                                message="Bad Request: TOPIC_CLOSED") for _ in range(3)]
+        before = len(_copies(bot))
+        await notifier.send("🔴 a.test", Priority.CRITICAL, always_ring=True, to_helpers=True, announces=incident_id)
+        bot.fail_with = []
+        return len(_copies(bot)) - before
+
+    sid = await db.get_or_create_site("https://a.test")
+    inc_id, _ = await db.save_incident(sid, "availability", "Site down: HTTP 500", "critical")
+    assert await say(inc_id, refused=True) == 1 and await say(inc_id) == 0      # the owner has it at last
+    assert notifier._copied == set()
+    notifier.copied([inc_id, None])
+    assert await say(None) == 1
+    await sites.reload_services()
+    assert await say(inc_id) == 1
 
 
 async def test_one_link_one_helper_when_two_open_it_at_once(bot, db):

@@ -76,6 +76,19 @@ async def test_slow_streak_opens_performance_incident(bot, db):
     assert not [i for i in await get_active_incidents() if i["check_type"] == "performance"]
 
 
+async def test_a_slow_site_is_looked_at_again_after_the_alert(bot, db, monkeypatch):
+    jobs = []
+    monkeypatch.setattr(scheduler, "_scheduler",
+                        type("S", (), {"add_job": lambda self, *a, **kw: jobs.append((a[0], kw))})())
+    r = type("R", (), {})()
+    r.site_id, r.url, r.response_time_ms, r.ok = await db.get_or_create_site("https://slow.test"), "https://slow.test", 5000, True
+    scheduler.forget_slow_streak(r.site_id)
+    for _ in range(scheduler.SLOW_RESPONSE_STREAK):
+        await scheduler._track_slow(r, slow_ms=3000)
+    [(job, how)] = jobs
+    assert job is scheduler._followup_slow and how["args"][2] == len(bot.sent)      # its message
+
+
 async def test_escalation_respects_ack(bot, db, cfg):
     cfg(escalation_repeat_min=1)
     sid = await db.get_or_create_site("https://down.test")
@@ -378,9 +391,9 @@ async def test_watchdog_ping_reads_the_answer_not_just_the_code(db):
     async with TestServer(app) as server:
         ok_url = str(server.make_url("/ok"))
         assert await heartbeats.ping_watchdog(ok_url) is None
-        assert await heartbeats.ping_watchdog(str(server.make_url("/gone"))) == "check не найден"
+        assert await heartbeats.ping_watchdog(str(server.make_url("/gone"))) == "check не найден — удалён или ссылка скопирована не целиком"
         assert await heartbeats.ping_watchdog(str(server.make_url("/broken"))) == "отвечает ошибкой 503"
-    assert await heartbeats.ping_watchdog(ok_url) == "не удаётся подключиться (сеть или DNS на моей стороне)"   # server gone
+    assert await heartbeats.ping_watchdog(ok_url) == "не удаётся подключиться — сеть или DNS"   # server gone
 
 
 async def test_a_long_absence_is_said_and_the_missed_morning_comes_late(bot, db, monkeypatch):

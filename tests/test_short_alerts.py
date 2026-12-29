@@ -2,12 +2,14 @@
 grows the same message to the full form kept when it was sent; a 🔴 stays
 whole (~/BOT_PRINCIPLES.md §3)."""
 
+import re
 import sqlite3
 from datetime import timedelta
 
 from aiogram import Bot
 from aiogram.methods import AnswerCallbackQuery
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from botkit.delivery import Brief, Letter, details_tag, headline
 from conftest import FakeCall, buttons, full_text
 from test_dispatcher import DP, MockedSession, _callback
 from test_i18n import english_only, screen_english
@@ -19,7 +21,6 @@ from reports import scheduler
 from reports.formatter import format_links_report, format_ssl_alert
 from services import notifier, runtime
 from services.actions import explain_keyboard
-from services.humanize import Brief
 from services.notifier import Priority
 from utils import i18n
 
@@ -76,19 +77,29 @@ async def test_a_short_alert_in_the_digest_opens_below_it(bot, db):
     await notifier.set_mute(None)
     await notifier.flush_queue()
     [digest] = bot.sent
-    assert "· 🟠 a\n\n2." in digest["text"] and "шаги" not in digest["text"]    # one line: the headline
+    assert "· 🟠 a\n2." in digest["text"] and "шаги" not in digest["text"]    # one line: the headline
     datas = [b.callback_data for row in digest["reply_markup"].inline_keyboard for b in row]
     assert buttons(digest["reply_markup"]) == ["ℹ️ 1", "ℹ️ 2"]
-    assert datas[0].startswith("more:") and datas[0].endswith(":d") and datas[1] == "inc_explain:3:a"
     call = FakeCall(datas[0])
-    await alerts.cb_alert_more(call)
-    assert call.message.texts == ["🟠 a\nполно"]                         # below the digest, not over it
+    await alerts.cb_digest_line(call)
+    assert call.message.texts == []                                      # below the digest, not over it
+    assert re.fullmatch(r"🕒 \d\d:\d\d\n🟠 a\nполно", bot.sent[-1]["text"])
+    await alerts.cb_digest_line(FakeCall(datas[1]))
+    assert buttons(bot.sent[-1]["reply_markup"]) == buttons(explain_keyboard(3))       # its own buttons, as they were
+
+    bot.fail = True
+    call = FakeCall(datas[1])
+    await alerts.cb_digest_line(call)
+    assert "нажми ещё раз" in call.answers[0]
+    call = FakeCall(datas[1][:-1] + ("0" if datas[1][-1] != "0" else "1"))    # another message has the number now
+    await alerts.cb_digest_line(call)
+    assert "Подробностей уже нет" in call.answers[0]
 
 
 async def test_without_a_place_for_details_the_full_form_goes(bot, db, monkeypatch):
     async def refuse(text):
         raise sqlite3.OperationalError("database or disk is full")
-    monkeypatch.setattr(notifier, "save_alert_details", refuse)
+    monkeypatch.setattr(database, "save_alert_details", refuse)
     assert await notifier.send(Brief("🟠 a\nполно", "🟠 a"), Priority.NORMAL)
     assert bot.sent[-1]["text"] == "🟠 a\nполно" and bot.sent[-1]["reply_markup"] is None
 
@@ -101,7 +112,7 @@ async def test_details_past_their_keeping_say_so(bot, db, monkeypatch):
     monkeypatch.setattr(runtime, "_user_id", "777")
     session = MockedSession()
     tg = Bot(token="123456:TEST", session=session)
-    await DP.feed_raw_update(tg, _callback(777, f"more:{ids[0]}:{notifier.details_tag('t0')}", 1))      # routed: no other handler takes it
+    await DP.feed_raw_update(tg, _callback(777, f"more:{ids[0]}:{details_tag('t0')}", 1))      # routed: no other handler takes it
     [answer] = [m for m in session.calls if isinstance(m, AnswerCallbackQuery)]
     assert answer.show_alert and "Подробностей уже нет" in answer.text
 
@@ -126,10 +137,10 @@ async def test_the_short_form_its_details_and_the_button_speak_english(bot, db):
 async def test_a_button_from_before_a_restore_does_not_open_a_later_alert(bot, db):
     """A restored backup starts the ids again: the tag on the button tells the two apart."""
     details_id = await database.save_alert_details("🟠 b\nпозже")
-    call = FakeCall(f"more:{details_id}:{notifier.details_tag('🟠 a\nраньше')}")
+    call = FakeCall(f"more:{details_id}:{details_tag('🟠 a\nраньше')}")
     await alerts.cb_alert_more(call)
     assert "Подробностей уже нет" in call.answers[0] and call.message.texts == []
-    call = FakeCall(f"more:{details_id}:{notifier.details_tag('🟠 b\nпозже')}")
+    call = FakeCall(f"more:{details_id}:{details_tag('🟠 b\nпозже')}")
     await alerts.cb_alert_more(call)
     assert call.message.texts == ["🟠 b\nпозже"]
 
@@ -141,4 +152,4 @@ async def test_the_list_of_broken_links_is_behind_the_details():
 
 
 def test_a_late_short_alert_keeps_its_headline_in_the_digest():
-    assert notifier._headline("⏳ Задержалось с 03:12, отправляю сейчас:\n\n🟠 Диск 91 %\n\nшаги") == "🟠 Диск 91 %"
+    assert headline(Letter("⏳ Задержалось с 03:12, отправляю сейчас:\n\n🟠 Диск 91 %\n\nшаги")) == "🟠 Диск 91 %"

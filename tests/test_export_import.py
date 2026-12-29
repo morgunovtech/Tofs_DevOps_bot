@@ -7,12 +7,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from botkit.delivery import Letter
+from botkit.notify import Priority
 from conftest import FakeCall, FakeMessage, FakeState
 
 from db import database, migrations
 from handlers import sites
 from handlers.common import MAX_SITES
-from services import integrations, maintenance, settings
+from services import integrations, maintenance, notifier, settings
 
 
 async def test_export_v2_roundtrip_and_db_restore(bot, db, tmp_path):
@@ -171,7 +173,7 @@ async def test_a_real_copy_keeps_every_row_of_every_table(bot, db, tmp_path):
     await db.save_check(sid, "availability", "ok", 120, 200)
     await db.save_incident(sid, "ssl", "Сертификат скоро истечёт", "warning")
     await db.heartbeat_ping("backup")
-    await db.outbox_add("не дошло", None, "critical")
+    await notifier.store.outbox_add(Letter("не дошло", Priority.CRITICAL))
     copy = tmp_path / "copy.db"
     await database.backup_db(str(copy))
     before = await _counts()

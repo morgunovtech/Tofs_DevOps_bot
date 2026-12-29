@@ -16,12 +16,15 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MAX_INSTANCES
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from botkit import watchdog
+from botkit.delivery import Brief, Outcome, State
+from botkit.run import JobStreaks
 
 from config import config
 from db.database import (
@@ -141,7 +144,6 @@ from services.actions import (
     seo_fix_keyboard,
     without_explain,
 )
-from services.humanize import Brief
 from services.notifier import Priority
 from utils import validate
 from utils.clock import day_words, local_tz, now_local, stamp, to_local
@@ -423,14 +425,9 @@ async def _note_cannot_check(url: str, site_id: int, reason: str | None):
 # services.notifier.release_held says it after) — the re-send leaves those alone.
 
 MISSED_ALERT_MIN = 2            # a fresh incident gets this long to be alerted by its own job
-# Telegram refused the alert for good (the owner blocked the bot, no admin
-# chat yet, a text it will never take): the incident stays owed, but the
-# next try waits this long — a refusal every minute would only fill the log.
-REFUSED_RETRY_SEC = 30 * 60
 _in_flight: set[int] = set()    # incidents whose alert is queued or being sent right now
 _busy: Counter[str] = Counter()  # check types whose job is running: it alerts on its own incidents
 _sent_unrecorded: set[int] = set()  # alert went out, but the DB refused the mark (no re-send storm)
-_refused: dict[int, float] = {}  # incident → monotonic time Telegram last refused its alert
 _queue: asyncio.Queue | None = None
 _worker: asyncio.Task | None = None
 
@@ -525,7 +522,7 @@ def _alerts_on(*check_types: str):
 
 async def _alert_once(incident_id: int | None, site_id: int, text: str, priority: Priority, kb,
                       *, always_ring: bool = False, to_helpers: bool = False,
-                      helper_text: str | None = None) -> Message | bool | None:
+                      helper_text: str | None = None) -> Outcome | None:
     """Send an incident's alert and record that it went out. None — the site
     is paused or inside a maintenance window: the full alert is held by the
     notifier (held:<id>) and said once the pause is over; the incident stays
@@ -554,9 +551,9 @@ async def _alert_once(incident_id: int | None, site_id: int, text: str, priority
             # never take — and the incident stays for deliver_missed_alerts.
             if sent:
                 await _record_alert(incident_id, True, about)
-                _refused.pop(incident_id, None)
+                notifier.refused.pop(incident_id, None)
             else:
-                _refused[incident_id] = time.monotonic()
+                notifier.refused[incident_id] = time.monotonic()
         return sent
     finally:
         if incident_id is not None:
@@ -606,8 +603,8 @@ async def deliver_missed_alerts():
     for inc in await get_unalerted_incidents(MISSED_ALERT_MIN):
         if inc["id"] in _in_flight or inc["id"] in _sent_unrecorded or _busy[inc["check_type"]] > 0:
             continue
-        if time.monotonic() - _refused.get(inc["id"], -REFUSED_RETRY_SEC) < REFUSED_RETRY_SEC:
-            continue        # Telegram refused it a moment ago: the next try waits REFUSED_RETRY_SEC
+        if notifier.refused_lately(inc["id"]):
+            continue
         if await get_state(f"{notifier.HELD}{inc['id']}"):
             continue        # the full alert waits for the end of the pause: release_held says it
         try:
@@ -819,9 +816,11 @@ async def _group_down(known: list[int], fresh: list, group: dict | None) -> bool
     else:
         sent = await notifier.send(text, Priority.CRITICAL, reply_markup=kb, always_ring=True,
                                    to_helpers=True, helper_text=helper_text)
-        if not sent:
+        if not sent or sent.state is State.REFUSED:       # nobody was told: one by one, and still owed
+            if sent:
+                notifier.copied(ids)                      # the helpers were, in one message
             return False
-        message_id, at = getattr(sent, "message_id", None), datetime.now(UTC).isoformat()
+        message_id, at = sent.message_id, datetime.now(UTC).isoformat()
     # Said — every incident of the group at once: deliver_missed_alerts
     # would otherwise re-send them one by one, and the mark is also «о
     # падении сказано», which lets the ✅ through a «🔧» pause later.
@@ -1204,7 +1203,7 @@ async def _track_slow(r, slow_ms: int):
                         + f"\n{expl.meaning}")
                 kb = explain_keyboard(inc_id, _recheck_button(r.site_id))
                 sent = await _alert_once(inc_id, r.site_id, text, Priority.NORMAL, kb)
-                if isinstance(sent, Message) and _scheduler is not None:
+                if sent and sent.message_id is not None and _scheduler is not None:
                     _scheduler.add_job(_followup_slow, "date",
                                        run_date=datetime.now(UTC) + timedelta(minutes=5),
                                        args=[r.url, r.site_id, sent.message_id, text, kb, slow_ms],
@@ -1229,7 +1228,7 @@ async def _track_slow(r, slow_ms: int):
 async def _notify_transitions(results: list[CheckResult], alert, recovery,
                               priority=lambda r: Priority.NORMAL, keyboard=None):
     """Alert on incident_new (with «ℹ️ Что делать» for the incident; a
-    short 🟠 — humanize.Brief — has its steps in the text and «ℹ️ Подробнее»
+    short 🟠 — botkit.delivery.Brief — has its steps in the text and «ℹ️ Подробнее»
     instead), a one-liner on recovery."""
     for r in results:
         with _isolated(f"Alert for {site_label(r.url)} ({type(r).__name__})"):
@@ -2667,7 +2666,7 @@ async def run_self_heartbeat():
         logger.error("Not marking in with the watchdog: %s", ", ".join(problems))
         return
     rec = await heartbeats.record_watchdog(await heartbeats.ping_watchdog(url))
-    name = esc(heartbeats.watchdog_name(url))
+    name = esc(watchdog.name(url))
     failing = heartbeats.failing_minutes(rec)
     alerted = await get_state("watchdog_alerted")
     if failing >= heartbeats.WATCHDOG_ALERT_MIN and not alerted:
@@ -3212,8 +3211,7 @@ _JOB_TITLES = {
     "downtime_note": "сообщение о том, сколько меня не было",
     "morning_report": "утренняя сводка", "evening_report": "вечерняя сводка", "weekly_report": "недельный отчёт",
 }
-_job_fails: dict[str, int] = {}
-_job_told: set[str] = set()
+_jobs = JobStreaks(_EVERY_MINUTE)
 _listener_tasks: set[asyncio.Task] = set()
 
 
@@ -3227,13 +3225,10 @@ def _on_job_event(event):
     elif ":" in job_id:                # one-off follow-ups (followup:…): their failure is in the log
         return
     if event.code == EVENT_JOB_EXECUTED:
-        _job_fails.pop(job_id, None)
-        _job_told.discard(job_id)
+        _jobs.ok(job_id)
         return
-    n = _job_fails[job_id] = _job_fails.get(job_id, 0) + 1
-    if job_id in _job_told or n < (3 if job_id in _EVERY_MINUTE else 1):
+    if not _jobs.failed(job_id):
         return
-    _job_told.add(job_id)
     exc = getattr(event, "exception", None)
     why = type(exc).__name__ if exc else t("прошлый запуск ещё не закончился")
     task = asyncio.get_running_loop().create_task(_tell_job_broken(t(_JOB_TITLES.get(job_id, job_id)), why))
@@ -3243,7 +3238,7 @@ def _on_job_event(event):
 
 def broken_jobs() -> dict[str, str]:
     """{id: the owner's words} of what the bot itself fails to run now."""
-    return {job_id: t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_job_told, *_failed_jobs})}
+    return {job_id: t(_JOB_TITLES.get(job_id, job_id)) for job_id in sorted({*_jobs.broken, *_failed_jobs})}
 
 
 async def _tell_job_broken(title: str, why: str):

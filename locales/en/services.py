@@ -323,6 +323,7 @@ STRINGS: dict[str, str] = {
         "The group became a supergroup — I write here now. In .env replace TELEGRAM_ADMIN_CHAT_ID with <code>{chat_id}</code>.",
     "🔕 Это случилось в {time}, пока про сайт было тихо («🔧 Я чиню» или плановые работы), и до сих пор не прошло:":
         "🔕 This happened at {time}, while the site was on mute («🔧 I'm fixing it» or planned maintenance), and has not passed yet:",
+    "(возможно, повтор)": "(possibly a repeat)",
     "⚠️ Если это сообщение уже было — это повтор: в {time} Telegram не подтвердил доставку.":
         "⚠️ If you have seen this message already, this is a repeat: at {time} Telegram did not confirm delivery.",
     "⏳ Задержалось с {time}, отправляю сейчас:": "⏳ Delayed since {time}, sending now:",
@@ -341,8 +342,10 @@ STRINGS: dict[str, str] = {
     "(ещё {n} {messages} не сохранил — очередь держит последние {max})":
         "({n} more {messages} not kept — the queue holds the last {max})",
     "🌙 (продолжение)": "🌙 (continued)",
-    "⚠️ Одно отложенное сообщение Telegram так и не принял — я его убрал, чтобы не задерживать остальные.":
-        "⚠️ Telegram never accepted one deferred message — I dropped it so as not to hold up the rest.",
+    "ℹ️ N — пункт целиком, с его кнопками.": "ℹ️ N — the whole message with its buttons.",
+    "⚠️ Telegram не принял моё сообщение ни в каком виде, я его убрал. О чём оно было: «{headline}».":
+        "⚠️ Telegram did not accept a message of mine in any form, so I dropped it. It was about: «{headline}».",
+    "До него так же пропали: {n}.": "Lost the same way before it: {n}.",
     # ── services/actions.py ─────────────────────────────────────────────────
     "🔧 Я чиню, {length} тишины": "🔧 I'm fixing it, {length} of silence",
     "🔧 Я чиню все — {length} тишины": "🔧 I'm fixing all — {length} of silence",
@@ -418,10 +421,11 @@ STRINGS: dict[str, str] = {
     " {duration} назад": " {duration} ago",
     "что видит, присылал последний раз{when} — строки устарели": "last sent what it sees{when} — the lines are stale",
     "не ответил за 10 с": "did not answer within 10 s",
-    "не удаётся подключиться (сеть или DNS на моей стороне)": "cannot connect (the network or DNS on my side)",
+    "не удаётся подключиться — сеть или DNS": "cannot connect — the network or DNS",
     "не отвечает": "does not answer",
     "отвечает ошибкой {status}": "answers with error {status}",
-    "check не найден": "check not found",
+    "check не найден — удалён или ссылка скопирована не целиком":
+        "check not found — deleted, or the link was not copied whole",
     "не на связи {duration} ({why})": "out of touch for {duration} ({why})",
     "на связи": "in touch",
     "пока не на связи": "not in touch yet",
@@ -539,6 +543,7 @@ STRINGS: dict[str, str] = {
         "🔀 Waiting for your decision: {n} PR — {pr_links}. These do not merge by themselves (a major version or the base image): open it, read «what changed» and tap Merge.",
     "без имени": "no name",
     "OSV ответил HTTP {status}": "OSV answered HTTP {status}",
+    "OSV ответил не по форме": "OSV answered in an unknown form",
     "OSV не ответил ({err_text})": "OSV did not answer ({err_text})",
     # ── services/integrations.py, gsc.py, yandex_webmaster.py ──────────────
     "это не JSON-ключ сервис-аккаунта (нет client_email или private_key)": "not a service account JSON key (no client_email or private_key)",

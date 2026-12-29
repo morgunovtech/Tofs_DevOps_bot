@@ -235,7 +235,7 @@ async def test_an_alert_telegram_refused_stays_owed_and_is_retried_later(bot, db
     assert bot.sent == [] and not await _alerted(inc_id)           # refused — still owed
     await scheduler.deliver_missed_alerts()
     assert bot.sent == []                                          # not every minute
-    now[0] += scheduler.REFUSED_RETRY_SEC + 1
+    now[0] += notifier.REFUSED_RETRY_SEC + 1
     await scheduler.deliver_missed_alerts()
     assert len(bot.sent) == 1 and "blocked.test" in bot.sent[0]["text"]
     assert await _alerted(inc_id)

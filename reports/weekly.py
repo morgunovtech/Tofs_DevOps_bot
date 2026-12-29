@@ -255,11 +255,12 @@ async def build_weekly_summary() -> str:
 async def _wrote_line() -> str | None:
     """How often the bot interrupted this week, and how often for a reason:
     the two numbers drifting apart is noise nobody has complained of yet."""
-    n, asked, since = await notifier.said_lately(7)
-    if not n:
+    week = await notifier.lately(7)
+    if not week.said:
         return None
-    words = t("💬 Писал сам с {day}: {n} {times}, действия требовали {asked}") if since else t("💬 Писал сам: {n} {times}, действия требовали {asked}")
-    return words.format(day=day_words(since) if since else "", n=n, times=plural(n, "раз", "раза", "раз"), asked=asked)
+    words = t("💬 Писал сам с {day}: {n} {times}, действия требовали {asked}") if week.since else t("💬 Писал сам: {n} {times}, действия требовали {asked}")
+    return words.format(day=day_words(week.since) if week.since else "", n=week.said,
+                        times=plural(week.said, "раз", "раза", "раз"), asked=week.asked)
 
 
 async def _section(name: str, make) -> list[str]:

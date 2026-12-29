@@ -14,51 +14,14 @@ the next one. Inside a step use db.execute or _script, never executescript
 import logging
 import sqlite3
 
+from botkit import schema
+
+# The names the released steps were written with: a released step never changes.
+from botkit.schema import add_columns as _add_columns
+from botkit.schema import columns as _columns
+from botkit.schema import script as _script
+
 logger = logging.getLogger(__name__)
-
-
-class StartRefused(RuntimeError):
-    """The database cannot be used by this build as it is: said in one
-    sentence, and the start stops before anything is changed."""
-
-
-class SchemaTooNew(StartRefused):
-    def __init__(self, found: int, known: int):
-        super().__init__(
-            f"База от более новой версии бота (схема v{found}, эта версия знает v{known}). "
-            f"Верни версию поновее или восстанови копию data/backups/schema-v{known:03d}-….db, "
-            f"сделанную перед обновлением, — раздел «Откат версии» в README.")
-        self.found, self.known = found, known
-
-
-async def schema_version(db) -> int:
-    cursor = await db.execute("PRAGMA user_version")
-    return (await cursor.fetchone())[0]
-
-
-async def _script(db, script: str):
-    """executescript() commits whatever is open first — inside a migration's
-    transaction it must not: the statements go one by one."""
-    statement = ""
-    for line in script.splitlines(keepends=True):
-        statement += line
-        if sqlite3.complete_statement(statement):
-            await db.execute(statement)
-            statement = ""
-    if statement.strip():
-        raise ValueError(f"incomplete SQL in a migration: {statement.strip()[:60]}")
-
-
-async def _columns(db, table: str) -> set[str]:
-    cursor = await db.execute(f"PRAGMA table_info({table})")
-    return {row[1] for row in await cursor.fetchall()}
-
-
-async def _add_columns(db, table: str, columns: dict[str, str]):
-    existing = await _columns(db, table)
-    for name, decl in columns.items():
-        if name not in existing:
-            await db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
 
 async def _drop_column(db, table: str, column: str):
@@ -281,30 +244,6 @@ MIGRATIONS = [m1_base_schema, m2_site_dials_and_indexes, m3_drop_dead_columns, m
 
 
 async def migrate(db, upto: int | None = None) -> int:
-    """Apply pending migrations; returns the number applied. A database newer
-    than this build is refused, not used: old code on a new schema breaks in
-    ways nobody sees (a dropped column, a table it does not know). `upto`
-    stops after that step: a restore builds the copy's own schema version
-    first, moves the rows in, and only then catches up — so migrations that
-    change data reach the restored rows too (db.database.restore_from_file).
-    Each step is one transaction with its user_version: all or nothing."""
-    version = await schema_version(db)
-    if version > len(MIGRATIONS):
-        raise SchemaTooNew(version, len(MIGRATIONS))
-    applied = 0
-    for number, step in enumerate(MIGRATIONS, start=1):
-        if number <= version or (upto is not None and number > upto):
-            continue
-        logger.info("DB migration %d: %s", number, step.__name__)
-        if db.in_transaction:
-            await db.commit()
-        await db.execute("BEGIN IMMEDIATE")
-        try:
-            await step(db)
-            await db.execute(f"PRAGMA user_version = {number}")
-            await db.commit()
-        except BaseException:
-            await db.rollback()
-            raise
-        applied += 1
-    return applied
+    """The steps this database has not had yet; how many ran. `upto` — for a
+    restore (db.database.restore_from_file)."""
+    return await schema.migrate(db, MIGRATIONS, upto)

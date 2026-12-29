@@ -94,6 +94,7 @@ from services import (
     humanize,
     integrations,
     maintenance,
+    notifier,
     runtime,
     screenshots,
     secrets,
@@ -1386,4 +1387,5 @@ async def reload_services():
     await settings.load()
     await maintenance.load()
     await integrations.load()
+    notifier.forget_incidents()
     reschedule_all()

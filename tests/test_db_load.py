@@ -4,11 +4,13 @@ retention of everything nothing reads, no picture of a removed site."""
 
 import os
 import re
+from datetime import timedelta
 
 import aiosqlite
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
-from conftest import FakeCall
+from botkit import delivery
+from conftest import FakeCall, peek_notifications, queue_notification
 
 from db import database
 from handlers import sites as site_handlers
@@ -50,28 +52,32 @@ async def test_existing_site_lookup_writes_nothing(db):
 
 
 async def test_quiet_queue_keeps_the_newest_and_says_how_many_did_not_fit(bot):
-    for i in range(database.PENDING_MAX + 50):
-        await database.queue_notification(f"m{i}")
-    rows = await database.peek_notifications()
-    assert len(rows) == database.PENDING_MAX and rows[0]["text"] == "m50"
+    await notifier.set_mute(timedelta(hours=1))
+    for i in range(delivery.QUIET_MAX + 50):
+        await notifier.send(f"m{i}")
+    await notifier.set_mute(None)
+    rows = await peek_notifications()
+    assert len(rows) == delivery.QUIET_MAX and rows[0]["text"] == "m50"
     await notifier.flush_queue()
     assert "ещё 50 старых сообщений не сохранил" in bot.sent[0]["text"]
-    assert await database.peek_notifications() == []
-    await database.queue_notification("later")
+    assert await peek_notifications() == []
+    await queue_notification("later")
     await notifier.flush_queue()
     assert "не сохранил" not in bot.sent[-1]["text"]          # said once
 
 
 async def test_dropped_count_waits_for_a_digest_that_got_through(bot):
-    for i in range(database.PENDING_MAX + 1):
-        await database.queue_notification(f"m{i}")
+    await notifier.set_mute(timedelta(hours=1))
+    for i in range(delivery.QUIET_MAX + 1):
+        await notifier.send(f"m{i}")
+    await notifier.set_mute(None)
     bot.fail = True
     await notifier.flush_queue()                              # Telegram took nothing
-    assert bot.sent == [] and await database.get_state(database.PENDING_DROPPED) == "1"
+    assert bot.sent == [] and await database.get_state(delivery.QUIET_DROPPED) == "1"
     bot.fail = False
     await notifier.flush_queue()
     assert "ещё 1 старое сообщение не сохранил" in bot.sent[0]["text"]
-    assert await database.get_state(database.PENDING_DROPPED) is None
+    assert await database.get_state(delivery.QUIET_DROPPED) is None
 
 
 async def test_retention_deletes_what_nothing_reads(db):

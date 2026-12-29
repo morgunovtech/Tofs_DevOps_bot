@@ -910,7 +910,7 @@ STRINGS: dict[str, str] = {
     "файл повреждён": "the file is damaged",
     "в файле есть {kind} «{name}» — я такого не создаю, это не моя копия": "the file holds a {kind} «{name}» — I create none of those, this is not my copy",
     "копию сделала более новая версия бота — сначала обнови бота": "the copy was made by a newer version of the bot — update the bot first",
-    "в файле нет таблицы sites": "the file has no table sites",
+    "в файле нет таблицы {name}": "the file has no table {name}",
     "файл не читается как база: {e}": "the file does not read as a database: {e}",
     "копия не подходит к этой версии бота: {e}": "the copy does not fit this version of the bot: {e}",
     "не смог открыть восстановленную базу ({e}) — вернул прежнюю": "could not open the restored database ({e}) — the previous one is back",
@@ -1607,6 +1607,7 @@ STRINGS: dict[str, str] = {
     "🔗 Адрес для своего сервера — по нему он забирает копию без секретов, например, ночью на Zima и дальше в B2:\n<code>{url}</code>\nОн меняется вместе с адресами задач — кнопкой «🔑 Адрес мог утечь — сменить» в карточке задачи.": "🔗 The address for your own server — it takes the copy without secrets from here, for example every night to Zima and on to B2:\n<code>{url}</code>\nIt changes together with the task addresses — the «🔑 The address may have leaked — change it» button on a task card.",
     "🔗 Адрес, по которому свой сервер забирает копию, показываю только в личке со мной.": "🔗 The address your own server takes the copy from is shown only in a private chat with me.",
     "Подробностей уже нет: храню их для последних {n} тревог.": "The details are gone: I keep them for the last {n} alerts.",
+    "Telegram не принял сообщение — нажми ещё раз.": "Telegram did not take the message — press again.",
     # handlers/seo.py — «🤖 Починить с Claude»
     "🤖 Починить с Claude": "🤖 Fix with Claude",
     # ── handlers/common.py, handlers/commands.py: the ☰ menu ──────────────────────

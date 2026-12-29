@@ -12,9 +12,10 @@ import sys
 import time
 
 import pytest
+from botkit.schema import COPIES_KEPT, SchemaTooNew, version_of
 
 from db import database, migrations
-from db.migrations import MIGRATIONS, SchemaTooNew
+from db.migrations import MIGRATIONS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -76,7 +77,7 @@ async def test_a_failing_step_leaves_the_database_as_it_was(db, monkeypatch):
     conn = await db.get_db()
     with pytest.raises(sqlite3.OperationalError):
         await migrations.migrate(conn)
-    assert await migrations.schema_version(conn) == len(MIGRATIONS)
+    assert await version_of(conn) == len(MIGRATIONS)
     cursor = await conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'half_done'")
     assert await cursor.fetchone() is None
 
@@ -94,7 +95,7 @@ async def test_only_the_last_three_copies_are_kept_by_age_not_by_name(db, tmp_pa
     _set_version(tmp_path / "test.db", len(MIGRATIONS) - 1)
     await _reopen(tmp_path / "test.db")
     copies = _copies(tmp_path)
-    assert len(copies) == database.PRE_MIGRATION_KEEP
+    assert len(copies) == COPIES_KEPT
     assert "schema-v009-20261201-000000.db" not in copies and "schema-v010-20270101-000000.db" not in copies
     assert "schema-v012-20270301-000000.db" in copies
 

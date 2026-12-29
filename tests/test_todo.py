@@ -1086,7 +1086,8 @@ async def test_another_reason_is_not_behind_the_answer_to_the_first(bot, db, mon
     await follows("own:backup", lambda: copy(2), lambda: copy(48))
 
     async def fails(*jobs_):
-        scheduler._job_told.update(jobs_)
+        for job in jobs_ * 3:                       # three in a row: broken for a minute job too
+            scheduler._jobs.failed(job)
     async def holes(n):
         await set_state("gh:last_report", json.dumps({"owner": "me", "vulns": {"me/bot": n}}))
     monkeypatch.setattr(todo.github, "available", lambda: True)

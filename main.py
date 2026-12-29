@@ -11,9 +11,8 @@ import signal
 import sys
 from urllib.parse import parse_qsl, urlsplit
 
-from botkit.redact import RedactingFormatter
-
-LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+from botkit.run import setup_logging, step
+from botkit.schema import StartRefused
 
 
 def _template_secrets(template: str) -> list[str]:
@@ -35,22 +34,9 @@ def secret_values() -> list[str]:
             *_template_secrets(config.screenshot_template)]
 
 
-def log_level() -> int:
-    """LOG_LEVEL from the environment (DEBUG, INFO, WARNING, ERROR); INFO when
-    it is empty or not a level name — a typo must not stop the bot."""
-    level = logging.getLevelName((os.getenv("LOG_LEVEL") or "INFO").strip().upper())
-    return level if isinstance(level, int) else logging.INFO
-
-
-def setup_logging() -> None:
-    handler = logging.StreamHandler()
-    handler.setFormatter(RedactingFormatter(LOG_FORMAT, secret_values))
-    logging.basicConfig(level=log_level(), handlers=[handler])
-
-
 # Before `config`: it warns about junk .env values while it is imported, and
 # those lines must carry a time and a level like every other.
-setup_logging()
+setup_logging(secret_values)
 logger = logging.getLogger(__name__)
 
 from aiogram import Bot, Dispatcher  # noqa: E402
@@ -69,7 +55,6 @@ from db.database import (  # noqa: E402
     get_or_create_site,
     init_db,
 )
-from db.migrations import StartRefused  # noqa: E402
 from handlers import behavior, router  # noqa: E402
 from handlers.commands import publish_commands, take_old_keyboard_away  # noqa: E402
 from handlers.common import MAX_SITES, LeanMemoryStorage  # noqa: E402
@@ -160,33 +145,25 @@ async def whoami(bot: Bot, first_delay: float = 1.0) -> str:
             delay = min(delay * 2, 60)
 
 
-async def _step(name: str, coro) -> None:
-    """A start step that must not stop the start: logged and skipped."""
-    try:
-        await coro
-    except Exception:
-        logger.exception("Start step «%s» failed — going on without it", name)
-
-
 async def on_startup(bot: Bot):
     username = await whoami(bot)
     runtime.set_bot_username(username)
     logger.info("Bot started: @%s — TofsDevOps %s (commit %s) on duty 🐕",  # log-ok: the bot's own @username
                 username, config.app_version, config.app_commit or "unknown")
-    await _step("alerts already said", findings.read_alerts())
+    await step("alerts already said", findings.read_alerts())
     # ☰ holds two doors, for the owner alone; typed /mute and /unmute still work.
-    await _step("commands", publish_commands(bot))
-    await _step("old keyboard", take_old_keyboard_away(bot))
+    await step("commands", publish_commands(bot))
+    await step("old keyboard", take_old_keyboard_away(bot))
     # No «I'm up» ping — silence is the default. A start speaks only when
     # the bot was gone long enough that its silence meant nothing («Меня не
     # было …»); what version runs is a line in «⚙️ Настройки».
     if runtime.db_on_persistent_disk() is False:
         logger.warning("The database is not on a persistent disk — it is wiped on every deploy")
-        await _step("volume warning", notifier.send(t(runtime.NO_VOLUME)))
-    await _step("update report", _report_update())
-    await _step("behaviour shift", behavior.report_shift())
-    await _step("schema copy note", _report_schema_copy())
-    await _step("catch-up after restart", catch_up_after_restart())
+        await step("volume warning", notifier.send(t(runtime.NO_VOLUME)))
+    await step("update report", _report_update())
+    await step("behaviour shift", behavior.report_shift())
+    await step("schema copy note", _report_schema_copy())
+    await step("catch-up after restart", catch_up_after_restart())
 
 
 async def _report_schema_copy():

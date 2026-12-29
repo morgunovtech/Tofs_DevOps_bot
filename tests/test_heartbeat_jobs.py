@@ -8,9 +8,9 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from aiohttp.test_utils import TestClient, TestServer
-from conftest import FakeCall, FakeMessage, FakeState, buttons
+from conftest import FakeCall, FakeMessage, FakeState, buttons, peek_notifications
 
-from db.database import get_heartbeats, get_state, get_states_like, peek_notifications, set_state
+from db.database import get_heartbeats, get_state, get_states_like, set_state
 from handlers import heartbeats as hb_screens
 from reports import scheduler
 from services import heartbeats, notifier, public_urls, secrets, settings

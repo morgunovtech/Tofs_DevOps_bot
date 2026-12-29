@@ -10,8 +10,10 @@ from datetime import UTC, datetime, timedelta
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from botkit.delivery import details_tag
 
 from db.database import DETAILS_MAX, get_active_incidents, get_alert_details, get_state, set_state
+from db.letters import SHELF
 from handlers.common import CANCEL, STALE_TAP, ack, cb_args, cb_int, render, site_by_cb
 from monitors.availability import check_availability
 from reports.formatter import incident_line
@@ -56,26 +58,41 @@ async def _ask(call: CallbackQuery, action: str, site: dict):
         InlineKeyboardButton(text=t(CANCEL), callback_data=f"act:no:{site['id']}")]]))
 
 
+GONE = "Подробностей уже нет: храню их для последних {n} тревог."
+
+
+@router.callback_query(F.data.startswith(SHELF))
+async def cb_digest_line(call: CallbackQuery):
+    """«ℹ️ N» under a digest: the message of that line, whole and with its
+    buttons, comes below; the digest stays as it is."""
+    opened = await notifier.open_line(call.data)
+    if opened is None:
+        await ack(call, t(GONE).format(n=DETAILS_MAX), show_alert=True)
+    elif opened:
+        await ack(call)
+    else:
+        await ack(call, t("Telegram не принял сообщение — нажми ещё раз."), show_alert=True)
+
+
 @router.callback_query(F.data.startswith(notifier.MORE))
 async def cb_alert_more(call: CallbackQuery):
     """«ℹ️ Подробнее» under a short 🟠 alert (~/BOT_PRINCIPLES.md §3): the
     same message grows to the full form kept when it was sent, the button
-    goes, the others stay. «:d» — the «ℹ️ N» of a digest: the full form
-    comes below it, the digest stays as it is."""
+    goes, the others stay. «:d» — the «ℹ️ N» of a digest sent before 4.5.0."""
     parts = call.data.split(":")
     details_id = cb_int(parts[1]) if len(parts) > 2 else None
     text = await get_alert_details(details_id) if details_id is not None else None
-    if text and notifier.details_tag(text) != parts[2]:
+    if text and details_tag(text) != parts[2]:
         text = None         # the number was given again after a restore: not this alert's details
     if not text:
-        await ack(call, t("Подробностей уже нет: храню их для последних {n} тревог.").format(n=DETAILS_MAX),
+        await ack(call, t(GONE).format(n=DETAILS_MAX),
                   show_alert=True)
         return
     await ack(call)
     message = call.message
     if message is None:
         return
-    if parts[-1] == "d" or not hasattr(message, "edit_text"):    # a digest, or too old to grow: below it
+    if parts[-1] == "d" or not hasattr(message, "edit_text"):    # a digest, or too old to grow
         await message.answer(text)
         return
     rows = [[b for b in row if b.callback_data != call.data] for row in

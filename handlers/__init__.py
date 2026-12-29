@@ -35,6 +35,7 @@ from handlers import (
     tune,
 )
 from handlers.common import (
+    CountPress,
     DropInputOnNavigation,
     ForgetWizardDoor,
     deny_router,
@@ -53,6 +54,8 @@ admin = Router(name="admin")
 # list of types is pinned by a test in tests/test_dispatcher.py.
 admin.message.filter(AdminFilter())
 admin.callback_query.filter(AdminFilter())
+# A tap under an alert says the alert was of use.
+admin.callback_query.middleware(CountPress())
 # A tap anywhere but inside the step ends a pending input step (UX-019).
 admin.callback_query.middleware(DropInputOnNavigation())
 # A tap anywhere but inside a connection wizard forgets where it was opened from.

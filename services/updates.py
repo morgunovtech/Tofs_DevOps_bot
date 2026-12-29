@@ -24,12 +24,11 @@ import json
 import logging
 import os
 import platform
-import re
 from datetime import UTC, datetime, timedelta
-from importlib import metadata
 
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from botkit import osv
 from botkit.deps import is_dependabot, is_digest_bump, is_major_bump, short_bump
 
 from config import config
@@ -51,32 +50,13 @@ PACKAGES = (
     "aiogram", "aiohttp", "aiohttp-socks", "aiosqlite", "apscheduler", "beautifulsoup4",
     "python-dotenv", "cryptography", "dnspython", "idna", "morgunov-botkit",
 )
-_NOT_THE_BOTS = {"pip", "setuptools", "wheel"}   # the installer, not the bot
 GITHUB_PULLS = "https://api.github.com/repos/{slug}/pulls"
 GITHUB_COMMIT = "https://api.github.com/repos/{slug}/commits/{ref}"
 GITHUB_STATUS = "https://api.github.com/repos/{slug}/commits/{ref}/status"
 _GH_HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": "TofsDevOps"}
 # A minor/patch PR still open after this long did not auto-merge: CI is red.
 STUCK_AFTER = timedelta(days=2)
-OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
-
-
-def _canonical(name: str) -> str:
-    """PEP 503 form: «APScheduler», «python_dotenv» → «apscheduler», «python-dotenv»."""
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
-def installed_versions() -> dict[str, str]:
-    """{name: version} of every installed distribution (the image holds only
-    the bot's packages), the installer itself left out. A name found twice on
-    sys.path keeps the first — the one `import` would load."""
-    out: dict[str, str] = {}
-    for dist in metadata.distributions():
-        name = _canonical(dist.metadata["Name"] or "")
-        if name and name not in _NOT_THE_BOTS:
-            out.setdefault(name, dist.version)
-    return dict(sorted(out.items()))
 
 
 # ── Startup: "what changed since last boot?" ─────────────────────────────────
@@ -93,7 +73,7 @@ async def report_startup_changes() -> bool:
         "commit": config.app_commit,
         "version": config.app_version,
         "python": platform.python_version(),
-        "packages": installed_versions(),
+        "packages": osv.installed_versions(),
     }
     prev_raw = await get_state("deps:snapshot")
     await set_state("deps:snapshot", json.dumps(current))
@@ -104,7 +84,7 @@ async def report_startup_changes() -> bool:
     except ValueError:
         return False
     new_build = bool(current["commit"]) and prev.get("commit") != current["commit"]
-    old_pkgs = {_canonical(k): v for k, v in (prev.get("packages") or {}).items()}
+    old_pkgs = {osv.canonical(k): v for k, v in (prev.get("packages") or {}).items()}
     changed = [f"{name} {old_pkgs[name]} → {ver}" for name, ver in sorted(current["packages"].items())
                if old_pkgs.get(name) and old_pkgs[name] != ver]
     if prev.get("python") != current["python"]:
@@ -132,11 +112,8 @@ async def _vulnerabilities(session: aiohttp.ClientSession,
                            versions: dict[str, str]) -> dict[str, list[str]] | None:
     """{name: [ids]} — None when OSV could not be asked: «unknown» must not
     read as «no vulnerabilities» (that would send a false all-clear)."""
-    names = list(versions)
-    body = {"queries": [{"package": {"name": n, "ecosystem": "PyPI"},
-                         "version": versions[n]} for n in names]}
     try:
-        async with session.post(OSV_BATCH, json=body) as resp:
+        async with session.post(osv.URL, json=osv.question(versions)) as resp:
             if resp.status != 200:
                 logger.warning("OSV answered HTTP %s", resp.status)
                 await integrations.record_result("osv", False, t("OSV ответил HTTP {status}").format(status=resp.status))
@@ -146,15 +123,13 @@ async def _vulnerabilities(session: aiohttp.ClientSession,
         logger.warning("OSV query failed: %s", err_text(e))
         await integrations.record_result("osv", False, t("OSV не ответил ({err_text})").format(err_text=err_text(e)))
         return None
-    await integrations.record_result("osv", True)
-    if not isinstance(data, dict):
+    vulns = osv.found(versions, data)
+    if vulns is None:
+        logger.warning("OSV answered in an unknown form")
+        await integrations.record_result("osv", False, t("OSV ответил не по форме"))
         return None
-    out: dict[str, list[str]] = {}
-    for name, result in zip(names, data.get("results", []), strict=False):
-        ids = sorted(v["id"] for v in (result or {}).get("vulns", []) if v.get("id"))
-        if ids:
-            out[name] = ids
-    return out
+    await integrations.record_result("osv", True)
+    return vulns
 
 
 def repo_slug() -> str | None:
@@ -249,7 +224,7 @@ async def check_dependencies() -> dict:
     "waiting_prs": [{number, title, label, url, major}] or None when GitHub
     did not answer, "checked_at": iso}. Every installed package goes to OSV:
     a hole in yarl or certifi is as real as one in aiohttp."""
-    versions = installed_versions()
+    versions = osv.installed_versions()
     async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
         vulns = await _vulnerabilities(session, versions)
         prs = await waiting_prs(session)
@@ -297,7 +272,7 @@ async def _recheck_vulns(session: aiohttp.ClientSession):
     """The verdict is weekly, an update of the bot is not: a package of
     another version than the one judged is judged again. Another version is
     not a fixed one: until OSV has answered, the old finding stays."""
-    last, now = await last_check() or {}, installed_versions()
+    last, now = await last_check() or {}, osv.installed_versions()
     vulns, then = last.get("vulns") or {}, last.get("versions") or {}
     changed = {name for name in vulns if then.get(name) != now.get(name)}
     if not changed:
@@ -401,7 +376,7 @@ async def run_dependency_watch():
         return
     if vuln_ids:
         lines = [
-            f"  • {esc(name)} {esc(installed_versions().get(name, '?'))}: "
+            f"  • {esc(name)} {esc(osv.installed_versions().get(name, '?'))}: "
             f"{len(ids)} {plural(len(ids), 'уязвимость', 'уязвимости', 'уязвимостей')} "
             f"({esc(', '.join(ids[:3]))}{'…' if len(ids) > 3 else ''})"
             for name, ids in result["vulns"].items()

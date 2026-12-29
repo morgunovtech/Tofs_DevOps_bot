@@ -9,8 +9,8 @@ import math
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from aiogram.exceptions import TelegramRetryAfter
-from aiogram.methods import EditMessageText
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
+from aiogram.methods import EditMessageText, SendMessage
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from conftest import FakeCall, FakeMessage, buttons
@@ -19,7 +19,7 @@ from handlers import alerts
 from handlers.common import on_handler_error, render
 from monitors.base import AvailabilityResult
 from reports import scheduler
-from services import maintenance
+from services import maintenance, notifier
 
 
 def _server(state: dict) -> web.Application:
@@ -65,6 +65,30 @@ async def test_ten_sites_down_in_one_tick_are_one_message_and_so_is_their_return
                 break
     assert await db.get_active_incidents() == []
     assert len(bot.sent) == 2 and bot.sent[1]["text"].startswith("✅ Снова открываются 10 сайтов")
+
+
+async def test_an_outage_telegram_took_in_no_form_stays_owed(bot, db):
+    async with TestServer(_server({"status": 503})) as server:
+        bot.fail_with = [TelegramBadRequest(method=SendMessage(chat_id=1, text="x"), message="Bad Request: TOPIC_CLOSED")
+                         for _ in range(100)]
+        await _ticks(await _sites(db, server.port, 4), 2)
+        bot.fail_with = []
+    incidents = await db.get_active_incidents()
+    assert len(incidents) == 4 and not any(inc["alerted_at"] for inc in incidents)
+
+
+async def test_a_refused_outage_reaches_the_helpers_once(bot, db, monkeypatch):
+    copies = []
+
+    async def tell(text, ring=True):
+        copies.append(text)
+
+    monkeypatch.setattr(notifier, "tell_helpers", tell)
+    async with TestServer(_server({"status": 503})) as server:
+        bot.fail_with = [TelegramBadRequest(method=SendMessage(chat_id=1, text="x"), message="Bad Request: TOPIC_CLOSED")
+                         for _ in range(100)]
+        await _ticks(await _sites(db, server.port, 4), 2)
+    assert len(copies) == 1
 
 
 async def test_sites_that_fall_a_few_minutes_later_join_the_same_message(bot, db):

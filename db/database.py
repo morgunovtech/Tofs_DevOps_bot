@@ -8,7 +8,6 @@ can't interleave statements into each other's transactions.
 
 import asyncio
 import contextlib
-import glob
 import hmac
 import logging
 import os
@@ -19,10 +18,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import aiosqlite
+from botkit import schema
 
 from config import config
 from db import migrations as _migrations
-from db.migrations import SchemaTooNew, migrate, schema_version
+from db.migrations import migrate
 from utils.i18n import t
 from utils.urls import NAMES, host_key, is_api_check, is_http_url, is_web_page
 from utils.validate import CHECK_INTERVAL_MIN
@@ -93,9 +93,8 @@ async def close_db():
         _conn = None
 
 
-# Copies taken right before a schema change; the nightly rotation (bot-*.db)
-# does not touch them.
-PRE_MIGRATION_KEEP = 3
+# The copies taken right before a schema change (botkit.schema.copy_before) are
+# not touched by the nightly rotation (bot-*.db).
 # Why the last schema change went without a copy (None — it had one, or
 # there was none): said to the owner once the bot can talk.
 _migrated_without_copy: str | None = None
@@ -104,11 +103,12 @@ _migrated_without_copy: str | None = None
 async def init_db():
     global _migrated_without_copy
     db = await get_db()
-    version = await schema_version(db)
+    version = await schema.version_of(db)
     if version > len(_migrations.MIGRATIONS):
-        raise SchemaTooNew(version, len(_migrations.MIGRATIONS))
+        raise schema.SchemaTooNew(version, len(_migrations.MIGRATIONS))
     if version < len(_migrations.MIGRATIONS) and await _has_data(db):
-        _migrated_without_copy = await _snapshot_before_migration(version)
+        # backup_db takes _write_lock itself — so before the lock below
+        _migrated_without_copy = await schema.copy_before(version, os.path.join(db_dir(), "backups"), backup_db)
     async with _write_lock:
         await migrate(db)
         await db.commit()
@@ -135,27 +135,6 @@ def migrated_without_copy() -> str | None:
 async def _has_data(db) -> bool:
     cursor = await db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sites'")
     return await cursor.fetchone() is not None
-
-
-async def _snapshot_before_migration(version: int) -> str | None:
-    """The way back: the database exactly as the previous version left it,
-    named by the schema it holds. A copy that fails (no room on the volume)
-    does not stop the start — a bot that does not run alerts nobody; the
-    schema change goes on and the owner hears that there is no copy.
-    Returns why there is no copy, or None."""
-    folder = os.path.join(os.path.dirname(_db_path) or ".", "backups")
-    path = os.path.join(folder, f"schema-v{version:03d}-{datetime.now(UTC):%Y%m%d-%H%M%S}.db")
-    try:
-        os.makedirs(folder, exist_ok=True)
-        await backup_db(path)          # takes _write_lock itself — so before init_db takes it
-    except (OSError, sqlite3.Error) as e:
-        logger.warning("No copy before the schema change (%s) — migrating without a way back", e)
-        return str(e)
-    logger.info("DB copy before the schema change: %s", path)
-    copies = sorted(glob.glob(os.path.join(folder, "schema-v*.db")), key=os.path.getmtime)
-    for stale in copies[:-PRE_MIGRATION_KEEP]:
-        os.remove(stale)
-    return None
 
 
 async def _all(sql: str, params: tuple | list = ()) -> list[dict]:
@@ -929,48 +908,6 @@ async def set_dns_state(host: str, rtype: str, value: str):
         await db.commit()
 
 
-# ── Deferred notifications (quiet hours / mute) ──────────────────────────────
-
-PENDING_MAX = 200
-PENDING_DROPPED = "pending_dropped"   # bot_state: how many old ones did not fit
-
-
-async def queue_notification(text: str, reply_markup: str | None = None):
-    """reply_markup: the keyboard as JSON, delivered with the text later.
-    Only the newest PENDING_MAX wait (CRITICAL is never queued): a week of
-    mute under a stream of 🟠 messages must not fill memory and disk.
-    The older ones are dropped and counted — the digest says how many."""
-    async with _tx() as db:
-        await db.execute("INSERT INTO pending_notifications (text, reply_markup) VALUES (?, ?)",
-                         (text, reply_markup))
-        cursor = await db.execute(
-            "DELETE FROM pending_notifications WHERE id NOT IN "
-            "(SELECT id FROM pending_notifications ORDER BY id DESC LIMIT ?)", (PENDING_MAX,))
-        if cursor.rowcount > 0:
-            await db.execute(
-                """INSERT INTO bot_state (key, value, updated_at) VALUES (?, ?, datetime('now'))
-                   ON CONFLICT(key) DO UPDATE SET
-                     value = CAST(value AS INTEGER) + excluded.value, updated_at = datetime('now')""",
-                (PENDING_DROPPED, cursor.rowcount))
-
-
-async def peek_notifications(limit: int = PENDING_MAX) -> list[dict]:
-    """Queued notifications (oldest first) WITHOUT removing them — delete
-    explicitly after a successful send, or a failed send loses the digest."""
-    return await _all(
-        "SELECT id, text, reply_markup, created_at FROM pending_notifications ORDER BY id LIMIT ?", (limit,))
-
-
-async def delete_notifications(ids: list[int]):
-    if not ids:
-        return
-    db = await get_db()
-    async with _write_lock:
-        await db.executemany(
-            "DELETE FROM pending_notifications WHERE id = ?", [(i,) for i in ids])
-        await db.commit()
-
-
 # ── The full text behind a short 🟠 alert («ℹ️ Подробнее») ──────────────────
 
 DETAILS_MAX = 500     # the newest are kept: a month of 🟠 at a busy pace
@@ -989,35 +926,6 @@ async def save_alert_details(text: str) -> int:
 async def get_alert_details(row_id: int) -> str | None:
     row = await _one("SELECT text FROM alert_details WHERE id = ?", (row_id,))
     return row["text"] if row else None
-
-
-# ── Undelivered messages (Telegram did not take them) ────────────────────────
-
-OUTBOX_MAX = 50
-
-
-async def outbox_add(text: str, reply_markup: str | None, priority: str) -> int:
-    """Keep a message for a retry. Past OUTBOX_MAX rows the oldest NON-critical
-    ones go first, then the oldest critical. Returns how many were dropped."""
-    async with _tx() as db:
-        await db.execute("INSERT INTO outbox (text, reply_markup, priority) VALUES (?, ?, ?)",
-                         (text, reply_markup, priority))
-        cursor = await db.execute(
-            """DELETE FROM outbox WHERE id IN (
-                   SELECT id FROM outbox ORDER BY priority = 'critical', id
-                   LIMIT max(0, (SELECT COUNT(*) FROM outbox) - ?))""", (OUTBOX_MAX,))
-    return cursor.rowcount
-
-
-async def outbox_peek() -> list[dict]:
-    return await _all("SELECT id, text, reply_markup, priority, created_at FROM outbox ORDER BY id")
-
-
-async def outbox_delete(row_id: int):
-    db = await get_db()
-    async with _write_lock:
-        await db.execute("DELETE FROM outbox WHERE id = ?", (row_id,))
-        await db.commit()
 
 
 # ── Retention & backup ───────────────────────────────────────────────────────
@@ -1242,48 +1150,18 @@ def db_dir() -> str:
     return os.path.dirname(_db_path) or "."
 
 
-def _ro_uri(path: str) -> str:
-    # immutable: no -wal/-shm next to an uploaded file, nothing written to it.
-    # resolve(): DB_PATH is relative by default (config.py), and a file URI
-    # needs an absolute path.
-    return Path(path).resolve().as_uri() + "?mode=ro&immutable=1"
-
-
-def _harden(con: sqlite3.Connection):
-    con.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
-    con.execute("PRAGMA trusted_schema = OFF")
-
-
 def probe_copy(path: str) -> dict:
     """Read-only checks of an uploaded copy — call it in a worker thread.
     ValueError says why the file is refused, in words for the owner and in
     the owner's language (handlers.sites puts it into the ❌ line as it is)."""
-    try:
-        con = sqlite3.connect(_ro_uri(path), uri=True)
-        try:
-            _harden(con)
-            if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-                raise ValueError(t("файл повреждён"))
-            odd = con.execute("SELECT type, name FROM sqlite_master WHERE type IN ('trigger', 'view') "
-                              "OR (type = 'table' AND sql LIKE 'CREATE VIRTUAL%')").fetchone()
-            if odd:
-                raise ValueError(t("в файле есть {kind} «{name}» — я такого не создаю, это не моя копия").format(
-                    kind=odd[0], name=odd[1]))
-            version = con.execute("PRAGMA user_version").fetchone()[0]
-            if version > len(_migrations.MIGRATIONS):
-                raise ValueError(t("копию сделала более новая версия бота — сначала обнови бота"))
-            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            if "sites" not in tables:
-                raise ValueError(t("в файле нет таблицы sites"))
-            urls = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 1 ORDER BY url")]
-            state = dict(con.execute("SELECT key, value FROM bot_state")) if "bot_state" in tables else {}
-            refs = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 0 AND instr(url, ?) > 0",
-                                               (_QUERY_MARK + "1-",))]
-            return {"urls": urls, "state": state, "version": version, "query_refs": refs}
-        finally:
-            con.close()
-    except sqlite3.DatabaseError as e:
-        raise ValueError(t("файл не читается как база: {e}").format(e=e)) from e
+    def read(con: sqlite3.Connection, version: int) -> dict:
+        urls = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 1 ORDER BY url")]
+        has_state = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bot_state'").fetchone()
+        state = dict(con.execute("SELECT key, value FROM bot_state")) if has_state else {}
+        refs = [r[0] for r in con.execute("SELECT url FROM sites WHERE active = 0 AND instr(url, ?) > 0",
+                                          (_QUERY_MARK + "1-",))]
+        return {"urls": urls, "state": state, "version": version, "query_refs": refs}
+    return schema.probe(path, len(_migrations.MIGRATIONS), "sites", read)
 
 
 def _copy_rows(src: str, dst: str, keep: dict[str, str | None],
@@ -1299,8 +1177,8 @@ def _copy_rows(src: str, dst: str, keep: dict[str, str | None],
     copy has. Rows per table returned."""
     con = sqlite3.connect(Path(dst).resolve().as_uri(), uri=True)
     try:
-        _harden(con)
-        con.execute("ATTACH DATABASE ? AS src", (_ro_uri(src),))
+        schema.harden(con)
+        con.execute("ATTACH DATABASE ? AS src", (schema.read_only(src),))
         theirs = {r[0] for r in con.execute("SELECT name FROM src.sqlite_master WHERE type = 'table'")}
         ours = [r[0] for r in con.execute("SELECT name FROM main.sqlite_master WHERE type = 'table' "
                                           "AND name NOT LIKE 'sqlite_%'")]
