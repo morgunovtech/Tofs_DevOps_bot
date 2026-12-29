@@ -189,7 +189,7 @@ def manifest(*versions) -> str:
 
 
 def lock(wrangler: str, hono: str, dev: bool) -> str:
-    return json.dumps({"name": "w", "packages": {
+    return json.dumps({"name": "w", "dependencies": {"wrangler": {"version": wrangler, "dev": True}}, "packages": {
         "": package("^1", "^1", dev),                                # the ranges stay, the versions move
         "node_modules/hono": {"version": hono, **({"dev": True} if dev else {})},
         "node_modules/wrangler": {"version": wrangler, "dev": True}}})
@@ -207,6 +207,7 @@ BOTH = ("worker/package.json", "worker/package-lock.json")
     ((*BOTH, "worker/src/index.js"), ("2", "1"), False, False, 1),  # its code
     ((*BOTH, "worker/a.js -> site/a.js"), ("2", "1"), False, False, 1),   # its code, moved out
     (BOTH, ("2", "1"), False, False, 2),                           # a merge: may bring older commits
+    (BOTH[1:], "torn", False, False, 1),                           # not a lock file any more
     (BOTH, None, None, False, 1),                                  # GitHub did not give the file
 ])
 async def test_what_changed_since_the_deployment(db, monkeypatch, files, new, verdict, hono_in_dev, parents):
@@ -224,9 +225,11 @@ async def test_what_changed_since_the_deployment(db, monkeypatch, files, new, ve
         return web.json_response({"files": listed, "total_commits": 1, "commits": [{"sha": "new", "parents": [{}] * parents}]})
 
     async def contents(request):
-        at = ("1", "1") if request.query["ref"] == "old" else new
+        at = {"old": ("1", "1"), "new": new}[request.query["ref"]]
         if at is None:
             return web.json_response({}, status=502)
+        if at == "torn":
+            return web.json_response({"content": base64.b64encode(b'{"packages": [], "devDependencies": []}').decode()})
         text = (lock if request.match_info["file"].endswith("lock.json") else manifest)(*at, hono_in_dev)
         return web.json_response({"content": base64.b64encode(text.encode()).decode()})
 

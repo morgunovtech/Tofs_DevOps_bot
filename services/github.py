@@ -391,20 +391,24 @@ def _without_tools(package: dict) -> dict:
 def _runtime(file: str, text: str) -> dict:
     """An npm manifest or lock file without the tools of development. With
     another package in devDependencies the lock file keeps everything: it
-    does not say whose dependency an entry is."""
+    does not say whose dependency an entry is. The tree «dependencies» of a
+    version 2 lock file only repeats «packages» for an old npm."""
     data = json.loads(text)
     if not file.endswith("package-lock.json"):
         return _without_tools(data)
     root = _without_tools(data["packages"][""])
     rest = {k: v for k, v in data["packages"].items() if k and (root["devDependencies"] or not v.get("dev"))}
-    return {**data, "packages": {"": root, **rest}}
+    return {**{k: v for k, v in data.items() if k != "dependencies"}, "packages": {"": root, **rest}}
 
 
 async def only_dev_packages_since(name: str, path: str, deployed_at: datetime) -> bool | None:
     """Is all that changed under path since deployed_at the tools of
     development (a new wrangler), which a deployment does not carry? In doubt
     it is not: a merge commit brings commits older than the deployment, so
-    what was deployed cannot be told. None when GitHub did not answer."""
+    what was deployed cannot be told. (A commit made before the deployment
+    and pushed as it was after it is not seen: GitHub dates it by the commit;
+    squash and rebase merges get the date of the merge.) None when GitHub did
+    not answer."""
     async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
         until = deployed_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         commits = await updates.gh_json(session, COMMITS.format(name=name), path=path, until=until, per_page="1")
@@ -427,13 +431,13 @@ async def only_dev_packages_since(name: str, path: str, deployed_at: datetime) -
             return False
         for file in (f["filename"] for f in changed):
             versions = []
-            for ref in (base, "HEAD"):
+            for ref in (base, commits[-1]["sha"]):              # not HEAD: main may move meanwhile
                 answer = await updates.gh_json(session, CONTENTS.format(name=name, file=file), ref=ref)
                 if not isinstance(answer, dict):
                     return None
                 try:
                     versions.append(_runtime(file, base64.b64decode(answer.get("content") or "").decode()))
-                except (ValueError, KeyError, AttributeError):
+                except (ValueError, KeyError, AttributeError, TypeError):
                     return False                           # unreadable: say it rather than hide it
             if versions[0] != versions[1]:
                 return False
