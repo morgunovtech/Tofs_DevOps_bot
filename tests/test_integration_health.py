@@ -103,7 +103,7 @@ async def test_a_refused_key_is_said_once_and_its_return_too(bot, db):
         gsc.reset_token_cache()
         assert (await gsc.search_totals("2026-11-01", "2026-11-07"))["clicks"] == 120
         await scheduler.run_integration_health()
-        assert bot.sent[-1]["text"] == "✅ Google Search Console: снова работает."
+        assert bot.over == ["✅ Google Search Console: снова работает."]
 
 
 async def test_a_day_without_an_answer_is_not_the_keys_fault(bot, db):
@@ -283,11 +283,11 @@ async def test_a_remark_on_structured_data_is_said_once_and_closed_with_its_leng
         assert len(bot.sent) == 3                                    # it came back: news again
         google.inspect_body = answer()
         await scheduler.run_index_checks()
-        assert len(bot.sent) == 4 and bot.sent[-1]["silent"] is True
-        assert bot.sent[-1]["text"].startswith("✅ Google больше не видит замечаний к разметке ex.test. Замечания висели ")
-        assert bot.sent[-1]["text"].endswith(" Ничего делать не нужно.")
+        assert len(bot.sent) == 3 and len(bot.over) == 1
+        assert bot.over[0].startswith("✅ Google больше не видит замечаний к разметке ex.test. Замечания висели ")
+        assert bot.over[0].endswith(" Ничего делать не нужно.")
         await scheduler.run_index_checks()
-        assert len(bot.sent) == 4                                    # nothing left, nothing said
+        assert len(bot.sent) == 3 and len(bot.over) == 1                                    # nothing left, nothing said
 
 
 async def test_many_remarks_are_counted_not_listed(bot, db):

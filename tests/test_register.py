@@ -570,7 +570,7 @@ async def test_the_hourly_job_reads_the_file_at_any_hour_and_reminds_from_the_mo
     assert set(await _named()) == {"Soon", "No sum"} and bot.sent == []       # read at night, said in the morning
     await register.run(datetime(NOW.year, NOW.month, NOW.day, 12, tzinfo=local_tz()))
     heads = sorted(m["text"].split("\n")[0] for m in bot.sent)
-    assert heads == ["🔴 No sum: списание сегодня", "🟠 Soon: через 3 дн., 14 дек, спишется $5"]
+    assert heads == ["🟠 No sum: списание сегодня", "🟠 Soon: через 3 дн., 14 дек, спишется $5"]
     hub.status = 500
     await register.run(datetime(NOW.year, NOW.month, NOW.day, 13, tzinfo=local_tz()))
     assert len(bot.sent) == 2                                    # a failed read says nothing
@@ -583,7 +583,7 @@ async def test_a_sync_that_broke_does_not_stop_the_reminders(hub, bot, monkeypat
         raise RuntimeError('amount = "€777.77"')
     monkeypatch.setattr(register, "sync", boom)
     await register.run(datetime(NOW.year, NOW.month, NOW.day, 12, tzinfo=local_tz()))
-    assert bot.sent[-1]["text"].startswith("🔴 Hand: сегодня спишется $5")
+    assert bot.sent[-1]["text"].startswith("🟠 Hand: сегодня спишется $5")
     assert "Payments file sync failed: RuntimeError" in caplog.text and "€777.77" not in caplog.text
 
 
@@ -687,8 +687,8 @@ async def test_an_entry_without_a_sum_has_its_own_words(hub, bot):
     (s,) = await billing.services()
     assert billing.line(s, NOW) == "🟠 No sum — 14 дек 2026"
     assert billing.reminder_text(s, NOW).startswith("🟠 No sum: списание через 3 дн., 14 дек\n")
-    assert billing.reminder_text(s, date(2026, 12, 14)).startswith("🔴 No sum: списание сегодня\n")
-    assert billing.reminder_text(s, date(2026, 12, 16)).startswith("🔴 No sum: 14 дек должно было пройти списание\n")
+    assert billing.reminder_text(s, date(2026, 12, 14)).startswith("🟠 No sum: списание сегодня\n")
+    assert billing.reminder_text(s, date(2026, 12, 16)).startswith("🟠 No sum: 14 дек должно было пройти списание\n")
     text, _ = await screens.card(s)
     assert "🟠 Следующее списание — 14 дек 2026 (через 3 дн.), каждый месяц." in text
     call = FakeCall(billing.paid_cb(s, ":a"))

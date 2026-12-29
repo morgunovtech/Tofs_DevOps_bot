@@ -2,16 +2,21 @@
 what is fine: problems first and counted in full, a quiet morning is a few
 lines, an old 🟠 does not bring the evening back, the week shows what changed."""
 
+from datetime import timedelta
+
 from conftest import FakeCall
 
-from db.database import save_incident
+from db.database import save_incident, set_state
 from handlers import blocks, menu, sites
 from monitors.base import AvailabilityResult
 from reports import scheduler
 from reports.formatter import format_compact_status_report
-from reports.weekly import build_weekly_report, incidents_block
-from services import screenshots, sitestatus
+from reports.weekly import build_weekly_report, build_weekly_summary, incidents_block
+from services import notifier, screenshots, sitestatus
 from services import settings as settings_service
+from utils import i18n
+from utils.clock import now_local
+from utils.text import day_words
 
 
 async def _const(value):
@@ -135,6 +140,21 @@ async def test_the_week_is_one_message_with_the_rest_behind_a_button(bot, db):
     call = FakeCall("weekly:full:a")
     await blocks.cb_week(call)
     assert "📊 Итоги недели" in call.message.texts[0]
+
+
+async def test_the_week_says_how_much_the_bot_wrote(bot, db, monkeypatch):
+    assert "Писал сам" not in await build_weekly_summary()                    # nothing counted yet
+    await notifier.send("🟠 a", asks=True)
+    await notifier.send("✅ b")
+    today = now_local().date()
+    assert f"💬 Писал сам с {day_words(today)}: 2 раза, действия требовали 1" in await build_weekly_summary()
+    await set_state(notifier.SAID_SINCE, (today - timedelta(days=30)).isoformat())
+    assert "💬 Писал сам: 2 раза, действия требовали 1" in await build_weekly_summary()
+    i18n.set_language("en")
+    try:
+        assert "💬 Wrote by myself: 2 times, 1 needed action" in await build_weekly_summary()
+    finally:
+        i18n.set_language("ru")
 
 
 async def test_a_down_site_and_five_search_findings_name_each_site_once(bot, db, monkeypatch):

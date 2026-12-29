@@ -25,6 +25,7 @@ from services import (
     humanize,
     index_status,
     integrations,
+    notifier,
     search_closed,
     settings,
     sitestatus,
@@ -242,10 +243,23 @@ async def _sites_week(sites: list[dict]) -> tuple[list[str], list[str]]:
 async def build_weekly_summary() -> str:
     """The Sunday message itself: the sites, and what was solved in a line."""
     lines, _ = await _sites_week(await get_all_sites())
+    lines = lines or [t("Сайтов пока нет.")]
     solved = sum(1 for i in await get_incidents_since(7) if i["resolved"])
     if solved:
         lines.append(t("✅ Решено за неделю: {n}").format(n=solved))
-    return "\n".join([t("📊 Итоги недели"), "", *(lines or [t("Сайтов пока нет.")])])
+    if wrote := await _wrote_line():
+        lines.append(wrote)
+    return "\n".join([t("📊 Итоги недели"), "", *lines])
+
+
+async def _wrote_line() -> str | None:
+    """How often the bot interrupted this week, and how often for a reason:
+    the two numbers drifting apart is noise nobody has complained of yet."""
+    n, asked, since = await notifier.said_lately(7)
+    if not n:
+        return None
+    words = t("💬 Писал сам с {day}: {n} {times}, действия требовали {asked}") if since else t("💬 Писал сам: {n} {times}, действия требовали {asked}")
+    return words.format(day=day_words(since) if since else "", n=n, times=plural(n, "раз", "раза", "раз"), asked=asked)
 
 
 async def _section(name: str, make) -> list[str]:

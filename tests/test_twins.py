@@ -113,4 +113,4 @@ async def test_google_choosing_another_main_copy_is_said_once(bot, db):
     await scheduler._google_canonical(site, {"verdict": "PASS"})                 # no canonicals: no word
     assert len(bot.sent) == 1
     await scheduler._google_canonical(site, {**google, "google_canonical": "https://shop.ex.test/"})
-    assert bot.sent[-1]["text"] == "✅ Google снова считает главной копией shop.ex.test адрес, который называет страница."
+    assert bot.over[-1] == "✅ Google снова считает главной копией shop.ex.test адрес, который называет страница."

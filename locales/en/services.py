@@ -518,13 +518,6 @@ STRINGS: dict[str, str] = {
         "⚠️ GitHub: {partial} {words} not read — the token lacks permissions (Metadata, Contents, Pull requests, Commit statuses are needed).",
     "🟠 Пропали с прошлой недели: {listing} — удалены, переименованы или токен их больше не видит. Если это не ты — проверь доступы аккаунта.":
         "🟠 Gone since last week: {listing} — deleted, renamed, or no longer visible to the token. If it was not you — check the account's access.",
-    "🟠 CI упал на основной ветке: {listing} — последний коммит не прошёл проверки, открой и посмотри, что красное.":
-        "🟠 CI failed on the main branch: {listing} — the last commit did not pass the checks, open it and see what is red.",
-    " ({days} дн.)": " ({days} d)",
-    "🟠 PR висят дольше недели: {listing} — влей или закрой.": "🟠 PRs open for over a week: {listing} — merge or close them.",
-    "🟠 {n} {words} (не основная и без открытого PR): {listing}. Смёрженные можно удалить.": "🟠 {n} {words} (not the main one and without an open PR): {listing}. Merged ones can be deleted.",
-    "🟠 Ветки не удаляются после мержа: {listing} — Settings → General → «Automatically delete head branches».":
-        "🟠 Branches are not deleted after merge: {listing} — Settings → General → «Automatically delete head branches».",
     "🟠 Dependabot видит уязвимости: {listing} — вкладка Security, обычно лечится обновлением пакета.":
         "🟠 Dependabot sees vulnerabilities: {listing} — the Security tab, usually fixed by updating the package.",
     "⚠️ Уязвимости, для которых исправления пока нет: {listing} — появится, скажу в «📋 Дела».":
@@ -570,8 +563,8 @@ STRINGS: dict[str, str] = {
     "было {date}": "was {date}",
     "✅ Оплачено": "✅ Paid",
     "🟠 {name}: {when}, {date}, спишется {amount}": "🟠 {name}: {amount} will be charged {when}, {date}",
-    "🔴 {name}: сегодня спишется {amount}": "🔴 {name}: {amount} will be charged today",
-    "🔴 {name}: {date} должно было списаться {amount}": "🔴 {name}: {amount} was due to be charged {date}",
+    "{icon} {name}: сегодня спишется {amount}": "{icon} {name}: {amount} will be charged today",
+    "{icon} {name}: {date} должно было списаться {amount}": "{icon} {name}: {amount} was due to be charged {date}",
     "Если на балансе не хватит, хостинг заблокирует сервер — и он перестанет отвечать.":
         "If the balance is short, the hosting will block the server — and it will stop answering.",
     "Проверь баланс и пополни, если нужно. Уже оплатил — нажми «✅ Оплачено».":
@@ -582,8 +575,8 @@ STRINGS: dict[str, str] = {
     "✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}, {amount}.":
         "✅ {name}: the charge of {was} is past and the server answers — I count it as paid. Next — {next}, {amount}.",
     "🟠 {name}: списание {when}, {date}": "🟠 {name}: a charge {when}, {date}",
-    "🔴 {name}: списание сегодня": "🔴 {name}: a charge today",
-    "🔴 {name}: {date} должно было пройти списание": "🔴 {name}: a charge was due {date}",
+    "{icon} {name}: списание сегодня": "{icon} {name}: a charge today",
+    "{icon} {name}: {date} должно было пройти списание": "{icon} {name}: a charge was due {date}",
     "💳 Похоже на блокировку за неоплату: {date} должно было пройти списание за «{name}». Проверь баланс{where}.":
         "💳 Looks like a block for non-payment: a charge for «{name}» was due {date}. Check the balance{where}.",
     "✅ {name}: списание {was} прошло, сервер отвечает — считаю, что оплачено. Следующее — {next}.":
@@ -739,15 +732,15 @@ STRINGS: dict[str, str] = {
     "режим SSL переключили на": "the SSL mode was switched to",
     "удалили правило переадресации": "a redirect rule was deleted",
     "создан новый API-токен": "a new API token was created",
-    "вход в аккаунт с нового адреса": "a login to the account from a new address",
+    "вход в аккаунт из новой сети": "a login to the account from a new network",
     "неизвестно": "unknown",
     "с адреса {ip}": "from {ip}",
     "Кто: {who}, {time}.": "Who: {who}, {time}.",
     "🔴 Cloudflare: {n} {changes} в аккаунте": "🔴 Cloudflare: {n} {changes} in the account",
     "Если это не ты, у кого-то есть доступ к аккаунту Cloudflare, а через него — к домену и всем сайтам на нём.":
         "If this was not you, someone has access to the Cloudflare account, and through it to the domain and every site on it.",
-    "1. Это ты — нажми «✅ Это я»: изменения с этого адреса дальше будут только в списке за сутки.":
-        "1. It was you — tap «✅ It was me»: changes from this address will only go to the day's list from now on.",
+    "1. Это ты — нажми «✅ Это я»: изменения из этой сети дальше будут только в списке за сутки.":
+        "1. It was you — tap «✅ It was me»: changes from this network will only go to the day's list from now on.",
     "2. Не ты — смени пароль Cloudflare, включи вход с подтверждением, удали лишние API-токены (кнопка ниже) и верни, что удалили, по журналу.":
         "2. It was not you — change the Cloudflare password, turn on two-factor login, delete the API tokens you do not know (button below) and restore what was deleted, using the audit log.",
     "✅ Это я": "✅ It was me",
@@ -918,7 +911,6 @@ PLURALS: dict[str, tuple[str, str]] = {
     "точки": ("node", "nodes"),
     "уязвимость": ("vulnerability", "vulnerabilities"),
     "репозиторий": ("repository", "repositories"),
-    "лишняя ветка": ("stray branch", "stray branches"),
     "раз": ("time", "times"),
     "старое сообщение": ("old message", "old messages"),
     "критическая проблема": ("critical problem", "critical problems"),

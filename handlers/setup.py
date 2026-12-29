@@ -484,7 +484,8 @@ def _ring_kb() -> InlineKeyboardMarkup:
 
 async def _ring_later():
     await asyncio.sleep(RING_DELAY_S)
-    await notifier.send(t(RING_TEST), Priority.CRITICAL, reply_markup=_ring_kb(), always_ring=True)
+    await notifier.send(t(RING_TEST), Priority.CRITICAL, reply_markup=_ring_kb(), always_ring=True,
+                        counts=False)
 
 
 def schedule_ring_test() -> asyncio.Task:
@@ -1194,7 +1195,7 @@ def _cf_state_line() -> str:
 @router.callback_query(F.data == "setup:cf")
 async def cb_guide_cf(call: CallbackQuery):
     await ack(call)
-    await render(call, (t("☁️ Cloudflare\n\n{cf_state_line}\n\n<b>Deploy hook</b> даёт кнопку «🚀 Пересобрать сайт» в тревогах. ⚠️ Пока пересборка не выключена, я и сам вызываю хук, когда сайт падает, — не чаще раза в час на хук и никогда на паузе; выключить — «🤖 Что делаю сам». Где взять: Cloudflare Pages → проект → Settings → Builds → Deploy hooks → Add. Пришли сюда «хост URL».\n\n<b>Сброс кэша</b> даёт кнопку «🧹»: API-токен с правами Zone → Read и Zone → Cache Purge — без первого Cloudflare не даст боту зону; «🧹 Токен для сброса кэша» откроет форму Cloudflare, где все нужные права уже отмечены, — и Zone ID со страницы Overview домена.\n\n<b>Журнал и деплои</b>: добавь тому же токену Account → Account Settings → Read и Account → Cloudflare Pages → Read — тогда я звоню об опасных изменениях в аккаунте (удалили запись DNS или правило переадресации, сменили DNSSEC, NS или режим SSL, создали API-токен, вошли с нового адреса), пишу в утренней сводке, сколько изменилось за сутки, и называю причину короткого простоя («деплой Pages … в 14:02»). С Zone → DNS → Read, Zone → Workers Routes → Read и Account → Workers Scripts → Read раз в сутки сверяю, что опубликовано, но не под присмотром, и звоню о записях DNS, через которые можно захватить поддомен. С Zone → Bot Management → Read вижу, пускает ли Cloudflare ИИ-ассистентов.").format(cf_state_line=esc(_cf_state_line()))), _cf_kb())
+    await render(call, (t("☁️ Cloudflare\n\n{cf_state_line}\n\n<b>Deploy hook</b> даёт кнопку «🚀 Пересобрать сайт» в тревогах. ⚠️ Пока пересборка не выключена, я и сам вызываю хук, когда сайт падает, — не чаще раза в час на хук и никогда на паузе; выключить — «🤖 Что делаю сам». Где взять: Cloudflare Pages → проект → Settings → Builds → Deploy hooks → Add. Пришли сюда «хост URL».\n\n<b>Сброс кэша</b> даёт кнопку «🧹»: API-токен с правами Zone → Read и Zone → Cache Purge — без первого Cloudflare не даст боту зону; «🧹 Токен для сброса кэша» откроет форму Cloudflare, где все нужные права уже отмечены, — и Zone ID со страницы Overview домена.\n\n<b>Журнал и деплои</b>: добавь тому же токену Account → Account Settings → Read и Account → Cloudflare Pages → Read — тогда я звоню об опасных изменениях в аккаунте (удалили запись DNS или правило переадресации, сменили DNSSEC, NS или режим SSL, создали API-токен, вошли из новой сети), пишу в утренней сводке, сколько изменилось за сутки, и называю причину короткого простоя («деплой Pages … в 14:02»). С Zone → DNS → Read, Zone → Workers Routes → Read и Account → Workers Scripts → Read раз в сутки сверяю, что опубликовано, но не под присмотром, и звоню о записях DNS, через которые можно захватить поддомен. С Zone → Bot Management → Read вижу, пускает ли Cloudflare ИИ-ассистентов.").format(cf_state_line=esc(_cf_state_line()))), _cf_kb())
 
 
 @router.callback_query(F.data == "setup:cf_hook")
@@ -1307,7 +1308,7 @@ def _gh_state_line() -> str:
 @router.callback_query(F.data == "setup:gh")
 async def cb_guide_github(call: CallbackQuery):
     await ack(call)
-    await render(call, (t("🐙 GitHub\n\n{gh_state_line}\n\nРаз в неделю, в воскресном отчёте — что прибрать в репозиториях: PR старше недели, лишние ветки, выключенное удаление веток после мержа, красный CI на основной ветке, репозитории, которые пропали, уязвимости от Dependabot. Только чтение; когда всё в порядке, раздела нет.\n\n1. <a href=\"https://github.com/settings/personal-access-tokens/new\">GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token</a>.\n2. Repository access: <b>All repositories</b>. Permissions → Repository, всё <b>Read-only</b>: Metadata, Contents, Pull requests, Commit statuses; по желанию Dependabot alerts.\n3. «🔑 Ввести токен» — пришли его сюда, я проверю живым запросом и удалю сообщение.\n\nРепозитории организации: выбери её в Resource owner при создании токена и укажи её в «👤 Чьи репозитории».").format(gh_state_line=_gh_state_line())), _gh_kb())
+    await render(call, (t("🐙 GitHub\n\n{gh_state_line}\n\nРаз в неделю, в воскресном отчёте — репозитории, которые пропали, и уязвимости от Dependabot. Только чтение; когда всё в порядке, раздела нет.\n\n1. <a href=\"https://github.com/settings/personal-access-tokens/new\">GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token</a>.\n2. Repository access: <b>All repositories</b>. Permissions → Repository, всё <b>Read-only</b>: Metadata, Contents, Pull requests, Commit statuses; по желанию Dependabot alerts.\n3. «🔑 Ввести токен» — пришли его сюда, я проверю живым запросом и удалю сообщение.\n\nРепозитории организации: выбери её в Resource owner при создании токена и укажи её в «👤 Чьи репозитории».").format(gh_state_line=_gh_state_line())), _gh_kb())
 
 
 @router.callback_query(F.data == "setup:gh_token")
@@ -1336,7 +1337,7 @@ async def msg_gh_token(message: Message, state: FSMContext):
         await message.answer(t(UNCHECKED_NOTE).format(service="GitHub"),
                              reply_markup=back_button(*wizard_back()))
         return
-    await message.answer(t("✅ GitHub подключён: аккаунт {login}. Первый раздел придёт в воскресном отчёте — если будет что прибрать.").format(login=esc(login)),
+    await message.answer(t("✅ GitHub подключён: аккаунт {login}. Первый раздел придёт в воскресном отчёте — если будет о чём сказать.").format(login=esc(login)),
                          reply_markup=back_button(*wizard_back()))
 
 

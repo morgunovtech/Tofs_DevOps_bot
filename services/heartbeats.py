@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 INTERVALS = [("раз в час", 60), ("раз в 6 часов", 360), ("раз в сутки", 1440), ("раз в неделю", 10080)]
 LATE = 1.25
+MACHINE_PATIENCE = 180          # minutes
+MAX_PATIENCE = 14 * 1440
 # The watchdog is pinged every 5 minutes: one lost ping is a blip, three
 # in a row turn its line 🟠, and half an hour of them is an alert.
 WATCHDOG_FAIL_MIN = 15
@@ -47,6 +49,16 @@ def every(interval: int) -> str:
 
 def is_late(interval: int, ago: float) -> bool:
     return ago > interval * LATE
+
+
+def is_silent(interval: int, ago: float, status: dict | None) -> bool:
+    """Nothing came for longer than this sender may be away: a machine loses
+    its internet for an hour or two by itself, and a report may name its own
+    `patience`. Only silence waits for it — a report without its mark, and
+    the 🔴 in it, are judged by is_late."""
+    status = status or {}
+    return is_late(interval, ago) and ago > max(status.get("patience") or 0,
+                                                MACHINE_PATIENCE if status.get("server") else 0)
 
 
 async def note_downtime(down_from: datetime | None, down_until: datetime):
@@ -145,7 +157,8 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
     In touch is a mark or a report: a sender that keeps back its mark while
     its report has a 🔴 is not silent — that line is the verdict. With no
     🔴, a report that comes while the mark does not says the work stopped
-    finishing. «Молчит» only when neither came for the interval. Never in
+    finishing. «Молчит» only when neither came for longer than the sender
+    may be away (is_silent). Never in
     touch is ⏳ until the watch has said so, then ⚠️ like its alert."""
     now = now or datetime.now(UTC)
     last = parse_sqlite_utc(marked)
@@ -156,17 +169,19 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
     # Late by the silence the bot could hear; the words still say how long since it was in touch.
     if last and not is_late(interval, await silent_minutes(name, last, now)):
         return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)
-    if reported and not is_late(interval, await silent_minutes(name, reported, now)):
-        red = red_item(status)
+    if heard and not is_silent(interval, await silent_minutes(name, heard, now), status):
+        # The last report came without its mark: it says why. One that came with it says nothing of the kind.
+        alone = reported and (not last or reported - last > timedelta(minutes=1))
+        red = red_item(status) if alone else None
         if red:
             words = f"{red['name']}: {red['text']}" if red["text"] else red["name"]
             return Job(name, "🔴", words, interval, ago, True, heard)
-        if last or is_late(interval, await silent_minutes(name, None, now)):
+        if alone and (last or is_late(interval, await silent_minutes(name, None, now))):
             words = (t("на связи, но работа не завершалась {duration}").format(
                          duration=fmt_duration((now - last).total_seconds() / 60)) if last
                      else t("на связи, но работа ещё не завершалась"))
             return Job(name, "🟠", words, interval, ago, True, heard)
-        return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)   # new, its report says it is connected
+        return Job(name, "✅", _in_touch(ago), interval, ago, heard=heard)   # new, or away for a while
     if heard:
         dark, stuck = await _dark(name, heard, now)
         words = t("молчит {duration}").format(duration=fmt_duration(ago))
@@ -244,6 +259,7 @@ def digest_line(job: Job) -> tuple[str, bool]:
 #    "open_url": "https://t.me/some_bot",         optional, https
 #    "kind": "server",                            optional: the block is a server
 #    "host": "203.0.113.7",                       optional: one line with the tcp/ping checks of this host
+#    "patience": 4320,                            optional: minutes this sender may be silent (a laptop that is shut)
 #    "heartbeat": true}                           false: status only, not a mark
 #   "power": […], beside "items" or alone: the mains there, as the machine saw it — services.power
 
@@ -283,8 +299,11 @@ def parse_status(data) -> dict:
     open_url = data.get("open_url")
     if open_url is not None and not _https_link(open_url):
         raise StatusError("open_url: an https link up to 200 characters")
-    host = data.get("host")
-    return {"title": title.strip()[:40] if isinstance(title, str) and title.strip() else None,
+    host, patience = data.get("host"), data.get("patience")
+    if patience is not None and (type(patience) is not int or not 0 < patience <= MAX_PATIENCE):
+        raise StatusError(f"patience: minutes, 1 to {MAX_PATIENCE}")
+    return {**({"patience": patience} if patience else {}),
+            "title": title.strip()[:40] if isinstance(title, str) and title.strip() else None,
             "items": out_items, "open_url": open_url,
             "server": data.get("kind") == "server" or bool(host),
             "host": host.strip().lower()[:100] if isinstance(host, str) and host.strip() else None}
@@ -369,7 +388,7 @@ def _age(status: dict) -> float | None:
 def outdated(job: Job, status: dict) -> bool:
     """The mark comes, its lines do not: they say nothing about now."""
     age = _age(status)
-    return not job.reporting and (age is None or is_late(job.interval, age))
+    return not job.reporting and (age is None or is_silent(job.interval, age, status))
 
 
 def status_items(job: Job, status: dict) -> list[tuple[str, str, str]]:

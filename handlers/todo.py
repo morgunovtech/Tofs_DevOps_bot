@@ -122,7 +122,8 @@ async def _job_things(v: View) -> list[Thing]:
                              t("проверь на машине, почему отчёт не отправляется: сама она на связи")))
             continue
         raw = status.get("items", [])      # in touch: r.items, line by line
-        lost = (await power.of(j.name)).ups or {}      # «does not see its UPS» was a message, the line says the same
+        lost = (await power.of(j.name)).ups or {}
+        lost = lost if lost.get("told", True) else {}  # «does not see its UPS» was a message, the line says the same
         rung, first = await heartbeats.red_said(j.name) if j.reporting else None, heartbeats.red_item({"items": raw})
         for (icon, name, text), item, line in zip(r.items, raw, heartbeats.line_names(raw), strict=False):
             if icon not in PROBLEM_ICONS:
@@ -199,10 +200,8 @@ PUBLISHED_SAYS = {"unwatched": ("адреса без присмотра: {listin
                   "nowhere": ("записи ведут в никуда: {listing}", "удали их в настройках DNS"),
                   "leftovers": ("остались записи почтовых сервисов, которыми ты не пользуешься: {listing}", "удали их в настройках DNS")}
 GITHUB_SAYS = {"gone": ("пропали репозитории: {names}", "если это не ты — проверь доступы аккаунта"),
-               "red_ci": ("тесты не прошли на основной ветке: {names}", "открой последний коммит и посмотри, что красное"),
                "vulns": ("уязвимые пакеты: {names}", "открой вкладку Security: обычно лечится обновлением пакета"),
-               "unpatched": ("уязвимые пакеты: {names}", ""),
-               "stale_prs": ("PR висят дольше недели: {names}", "влей или закрой")}
+               "unpatched": ("уязвимые пакеты: {names}", "")}
 
 
 async def _github_things() -> list[Thing]:

@@ -328,9 +328,10 @@ async def _look():
         bad, told, since = _bad(row), row["told"], _since(row)
         fresh, shut = [p for p in bad if p not in told], [p for p in told if p not in row["open"]]
         if fresh and not await notifier.send(alert_text(x.name, fresh), Priority.NORMAL,
-                                             reply_markup=allow_kb(x.key, fresh)):
+                                             reply_markup=allow_kb(x.key, fresh), opens=_about(x.key, fresh)):
             bad = [p for p in bad if p in told]         # not sent: owed at the next run
-        if shut and not await notifier.send(shut_text(x.name, shut, since), Priority.NORMAL):
+        if shut and not await notifier.send(shut_text(x.name, shut, since), Priority.NORMAL,
+                                            closes=_about(x.key, shut)):
             bad += shut
         if sorted(bad) != told:
             async with _turn:
@@ -338,6 +339,11 @@ async def _look():
                 if x.key in state:
                     state[x.key] |= {"told": sorted(bad), "since": {p: since.get(p, now) for p in bad}}
                     await _save(state)
+
+
+def _about(key: str, ports: list[int]) -> str:
+    """The message about these very ports: a part of them shut is a message of its own."""
+    return f"ports:{key}:{','.join(map(str, sorted(ports)))}"
 
 
 async def _before(before: dict[str, dict], known: list[Target], key: str, ip: str | None) -> dict:

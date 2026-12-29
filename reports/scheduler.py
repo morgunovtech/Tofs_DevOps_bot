@@ -974,7 +974,8 @@ async def _note_flapping(r):
     sent = await notifier.send(
         t("🟠 {label} мигает: {n} {falls} за час, последнее в {time}. На каждое не звоню; когда успокоится — напишу.").format(
             label=esc(site_label(r.url)), n=n, falls=plural(n, "падение", "падения", "падений"), time=to_local(now).strftime("%H:%M")),
-        Priority.NORMAL, site_id=r.site_id, reply_markup=explain_keyboard(r.incident_id, _recheck_button(r.site_id)))
+        Priority.NORMAL, site_id=r.site_id, reply_markup=explain_keyboard(r.incident_id, _recheck_button(r.site_id)),
+        asks=False)
     if sent:
         await set_state(f"flap_noted:{r.incident_id}", now.isoformat())
 
@@ -983,7 +984,7 @@ async def _site_is_up(r, slow_ms: int):
     if r.site_id in _ext_ok_noted:
         _ext_ok_noted.discard(r.site_id)
         await notifier.send(t("✅ {label} снова открывается и с моего сервера.").format(label=esc(site_label(r.url))),
-                            Priority.NORMAL, site_id=r.site_id)
+                            Priority.NORMAL, site_id=r.site_id, closes=f"ext:{r.site_id}")
     await _track_slow(r, slow_ms)
 
 
@@ -1147,7 +1148,14 @@ async def _group_followup(urls: list[str], message_id: int, text: str, kb, minut
 async def _followup_slow(url: str, site_id: int, message_id: int, text: str, kb, slow_ms: int):
     if not await _site_still_watched(site_id):
         return
+    async def over() -> bool:           # the message says so itself: its old words must not come back
+        return not any(i["site_id"] == site_id and i["check_type"] == "performance" for i in await get_active_incidents())
+
+    if await over():
+        return
     r = await check_availability(url, manage=False)
+    if await over():                    # it ended while the page was being measured
+        return
     ms = r.response_time_ms or 0
     if r.ok and ms < slow_ms:
         line = "\n\n" + t("🔁 Через 5 мин: {seconds}, уже нормально.").format(seconds=humanize.fmt_seconds(ms))
@@ -1170,7 +1178,8 @@ async def _note_local_network_problem(url: str, site_id: int, ups: int = 0, tota
           "сайта в том же регионе, что и мой сервер, у них он, скорее всего, тоже не открывается "
           "(блокировка, сбой у провайдера или CDN); если нет — дело в сети моего сервера. Тревогу со звонком "
           "не поднимаю; напишу, когда снова откроется.").format(label=esc(site_label(url)), where=where),
-        Priority.NORMAL, site_id=site_id, reply_markup=InlineKeyboardMarkup(inline_keyboard=[_recheck_button(site_id)]))
+        Priority.NORMAL, site_id=site_id, reply_markup=InlineKeyboardMarkup(inline_keyboard=[_recheck_button(site_id)]),
+        opens=f"ext:{site_id}", asks=False)
     if sent:
         _ext_ok_noted.add(site_id)
 
@@ -1736,12 +1745,13 @@ async def _google_canonical(site: dict, google: dict):
                          "«🔎 Поиск и ИИ» подскажет как), проверь, что canonical и sitemap ведут на основной адрес, и "
                          "запроси индексирование главной в Search Console."),
             Priority.NORMAL, site_id=site["id"],
-            reply_markup=_index_keyboard(site["id"], "↗️ Search Console", "https://search.google.com/search-console"))
+            reply_markup=_index_keyboard(site["id"], "↗️ Search Console", "https://search.google.com/search-console"),
+            opens=key)
         if sent:
             await set_state(key, chosen)
     elif told and google.get("google_canonical") and google.get("user_canonical"):
         if await notifier.send(t("✅ Google снова считает главной копией {label} адрес, который называет страница.").format(
-                label=label), Priority.NORMAL, site_id=site["id"]):
+                label=label), Priority.NORMAL, site_id=site["id"], closes=key):
             await set_state(key, None)
 
 
@@ -1803,7 +1813,7 @@ async def _google_rich(site: dict, google: dict):
             duration=fmt_duration((datetime.now(UTC) - since).total_seconds() / 60),
             day=index_status.fmt_day(prev.get("since"))) if since else "")
         if await notifier.send(t("✅ Google больше не видит замечаний к разметке {label}.").format(label=label) + lasted
-                               + " " + t("Ничего делать не нужно."), Priority.NORMAL, site_id=site_id):
+                               + " " + t("Ничего делать не нужно."), Priority.NORMAL, site_id=site_id, closes=key):
             await set_state(key, None)
         return
     if set(current) <= set(prev["told"]):
@@ -1814,7 +1824,7 @@ async def _google_rich(site: dict, google: dict):
         [InlineKeyboardButton(text=t("🔎 Поиск и ИИ"), callback_data=f"seo_site:{site_id}"),
          InlineKeyboardButton(text="↗️ Search Console", url="https://search.google.com/search-console")],
         [InlineKeyboardButton(text="↗️ Rich Results Test", url=RICH_TEST)]])
-    if await notifier.send(format_rich_alert(label, issues), Priority.NORMAL, site_id=site_id, reply_markup=kb):
+    if await notifier.send(format_rich_alert(label, issues), Priority.NORMAL, site_id=site_id, reply_markup=kb, opens=key):
         await set_state(key, json.dumps({"told": current, "since": prev.get("since") if prev["told"] else
                                          datetime.now(UTC).isoformat(timespec="seconds")}, ensure_ascii=False))
 
@@ -1855,7 +1865,7 @@ async def _bing_change(site: dict, state: dict):
                          "из Search Console).")))
         now["unverified"] = True
     elif verified and prev.get("unverified"):
-        says.append(("ok", t("✅ Bing Webmaster: {host} снова подтверждён.").format(host=esc(host))))
+        says.append(("unverified", t("✅ Bing Webmaster: {host} снова подтверждён.").format(host=esc(host))))
         now["unverified"] = False
     in_index = state.get("in_index")
     if isinstance(in_index, int):
@@ -1868,7 +1878,7 @@ async def _bing_change(site: dict, state: dict):
                              "noindex или запрет в robots.txt — проверь «🔎 Поиск и ИИ».")))
             now["index_told"] = True
         elif in_index > 0 and prev.get("index_told"):
-            says.append(("ok", t("✅ Bing снова держит страницы {host} в индексе: {n}.").format(host=esc(host), n=in_index)))
+            says.append(("index", t("✅ Bing снова держит страницы {host} в индексе: {n}.").format(host=esc(host), n=in_index)))
             now["index_told"] = False
         now["in_index"] = in_index
     issues = state.get("issues")
@@ -1878,7 +1888,7 @@ async def _bing_change(site: dict, state: dict):
                 n=issues, urls=plural(issues, "адрес", "адреса", "адресов"), host=esc(host)) + "\n"
                 + t("Что делать: Bing Webmaster → Site Explorer или Crawl errors — там каждый адрес с причиной.")))
         elif not issues and prev.get("issues"):
-            says.append(("ok", t("✅ Bing больше не видит ошибок обхода на {host}.").format(host=esc(host))))
+            says.append(("issues", t("✅ Bing больше не видит ошибок обхода на {host}.").format(host=esc(host))))
         now["issues"] = issues
     feeds = state.get("bad_feeds")
     if isinstance(feeds, list):
@@ -1888,10 +1898,12 @@ async def _bing_change(site: dict, state: dict):
                 + t("Что делать: открой sitemap по ссылке — он должен открываться и быть XML; потом Bing Webmaster → "
                     "Sitemaps → Resubmit.")))
         elif not feeds and prev.get("bad_feeds"):
-            says.append(("ok", t("✅ Bing снова читает sitemap {host}.").format(host=esc(host))))
+            says.append(("feeds", t("✅ Bing снова читает sitemap {host}.").format(host=esc(host))))
         now["bad_feeds"] = feeds
     for kind, text in says:
-        if not await notifier.send(text, Priority.NORMAL, site_id=site["id"], reply_markup=None if kind == "ok" else kb):
+        over, about = text.startswith("✅"), f"{key}:{kind}"
+        if not await notifier.send(text, Priority.NORMAL, site_id=site["id"], reply_markup=None if over else kb,
+                                   opens=None if over else about, closes=about if over else None):
             return                                          # not said: the state stays, tomorrow says it again
     if now != prev:
         await set_state(key, json.dumps(now, ensure_ascii=False))
@@ -1913,12 +1925,12 @@ async def _yandex_rights(site: dict):
             + t("Что делать: Вебмастер → сайт → «Права доступа» → подтвердить метатегом, файлом или записью DNS. "
                 "Если метатег был и пропал после редизайна — верни его в код главной."),
             Priority.NORMAL, site_id=site["id"],
-            reply_markup=_index_keyboard(site["id"], t("↗️ Вебмастер"), "https://webmaster.yandex.ru/"))
+            reply_markup=_index_keyboard(site["id"], t("↗️ Вебмастер"), "https://webmaster.yandex.ru/"), opens=key)
         if sent:
             await set_state(key, "1")
     elif host in hosts["verified"] and told:
         if await notifier.send(t("✅ Яндекс.Вебмастер: {host} снова подтверждён.").format(host=esc(host)),
-                               Priority.NORMAL, site_id=site["id"]):
+                               Priority.NORMAL, site_id=site["id"], closes=key):
             await set_state(key, None)
 
 
@@ -1951,10 +1963,10 @@ async def _yandex_change(site: dict, yandex: dict):
             + f"{fatal}\n\n"
             + t("Что делать: открыть Яндекс.Вебмастер → Диагностика сайта, там каждая проблема с инструкцией."),
             notifier.priority_for(level), site_id=site_id,
-            reply_markup=_index_keyboard(site_id, t("↗️ Вебмастер"), "https://webmaster.yandex.ru/"))
+            reply_markup=_index_keyboard(site_id, t("↗️ Вебмастер"), "https://webmaster.yandex.ru/"), opens=key)
     elif prev:
         sent = await notifier.send(t("✅ Яндекс больше не видит проблем на {host}. Ничего делать не нужно.").format(host=esc(host)),
-                                   site_id=site_id)
+                                   site_id=site_id, closes=key)
     if sent:
         await set_state(key, current)
 
@@ -1982,11 +1994,12 @@ async def run_integration_health():
             why = f" — {esc(t(h['reason']))}" if h.get("reason") else ""
             sent = await notifier.send(t("🟠 {title}: не работает{why}.\nПока это не починить, {loss}.").format(
                                            title=esc(t(title)), why=why, loss=esc(t(loss))),
-                                       Priority.NORMAL, reply_markup=kb)
+                                       Priority.NORMAL, reply_markup=kb, opens=f"service:{name}")
             if sent:
                 await integrations.set_told(name, True)
         elif h.get("told") and not h.get("fail_since"):
-            if await notifier.send(t("✅ {title}: снова работает.").format(title=esc(t(title))), Priority.NORMAL):
+            if await notifier.send(t("✅ {title}: снова работает.").format(title=esc(t(title))), Priority.NORMAL,
+                                   closes=f"service:{name}"):
                 await integrations.set_told(name, False)
 
 
@@ -2005,6 +2018,8 @@ async def run_heartbeat_watch():
             # but reports its 🔴 is not «молчит».
             job = await heartbeats.job_state(name, interval_min, beats.get(name), now)
             await _watch_silence(job, now)
+            if job.reporting or job.icon != "🟠":       # silent: its UPS is not the news
+                await power.ups_overdue(name, functools.partial(notifier.send, priority=Priority.NORMAL))
             await _watch_report(job, parse_sqlite_utc(beats.get(name)), now)
 
 
@@ -2016,7 +2031,7 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
     # (services.heartbeats): neither a new job nor a redeploy is silence.
     silence_min = await heartbeats.silent_minutes(name, job.heard, now)
     if job.heard:
-        overdue = heartbeats.is_late(interval_min, silence_min)
+        overdue = heartbeats.is_silent(interval_min, silence_min, await heartbeats.job_status(name))
         detail = t("последний раз на связи {duration} назад").format(duration=fmt_duration(job.ago or 0))
     else:
         overdue, detail = silence_min > interval_min, t("на связь так и не выходит")
@@ -2041,7 +2056,8 @@ async def _watch_silence(job: heartbeats.Job, now: datetime):
                      "Нет — «Удалить».").format(job=esc(name), rhythm=heartbeats.every(interval_min))
         if job.dark:          # it said why before it went silent: nothing to guess and nothing to do
             text = f"🟠 «{esc(name)}» {job.state}.\n\n{power.dark_advice(job.stuck is not None)}"
-        sent = await notifier.send(text, reply_markup=heartbeat_keyboard([name], seen={name} if job.heard else set()))
+        sent = await notifier.send(text, reply_markup=heartbeat_keyboard([name], seen={name} if job.heard else set()),
+                                   opens=f"silent:{name}", asks=not job.dark or hint)
         if sent:
             if not alerted:       # else it stands, or the job came back while this was sent and has cleared it
                 await set_state(f"hb_alerted:{name}", now.isoformat())
@@ -2125,7 +2141,7 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
                 head, t("Отчёт приходит — значит, «{job}» работает, но сама работа не доходит до конца.").format(job=esc(job.name)),
                 "", todo, *closed]), "\n".join([head, "", todo, *closed]))
             priority, kb = Priority.NORMAL, heartbeat_keyboard([job.name], seen={job.name})
-        if await notifier.send(text, priority, reply_markup=kb):
+        if await notifier.send(text, priority, reply_markup=kb, opens=key):
             await set_state(key, json.dumps({"line": line, "text": words,
                                              "since": since.isoformat(timespec="seconds")}, ensure_ascii=False))
     elif said and job.icon == "✅":
@@ -2137,7 +2153,7 @@ async def _watch_report(job: heartbeats.Job, last: datetime | None, now: datetim
         else:
             text = t("✅ «{job}» снова доводит работу до конца{lasted}.").format(
                 job=esc(job.name), lasted=_lasted(parse_iso_utc(said.get("since")), now))
-        if await notifier.send(text, Priority.NORMAL):
+        if await notifier.send(text, Priority.NORMAL, closes=key):
             await set_state(key, None)
 
 
@@ -2183,7 +2199,7 @@ async def run_host_checks():
             full = (f"{head}\n{expl.meaning}\n\n"
                     + t("Что это обычно значит: {cause}.").format(cause=esc(expl.cause)) + f"\n\n{steps}")
             sent = await notifier.send(full if level == "critical" else Brief(full, f"{head}\n\n{steps}"),
-                                       notifier.priority_for(level))
+                                       notifier.priority_for(level), opens="disk")
             if sent:
                 try:
                     await set_state("disk_alerted", level)
@@ -2196,7 +2212,7 @@ async def run_host_checks():
         _disk_level_unsaved = None
         await set_state("disk_alerted", None)
         await notifier.send(t("✅ {disk} снова в норме: {pct}%. Ничего делать не нужно.").format(
-            disk=t(result["label"]), pct=result["pct"]))
+            disk=t(result["label"]), pct=result["pct"]), closes="disk")
 
 
 async def run_container_watch():
@@ -2296,12 +2312,12 @@ async def _container_note(key: str, on: bool, text: str | None):
     the way back, when it ends."""
     was = await get_state(key)
     if on and not was:
-        if await notifier.send(text):
+        if await notifier.send(text, opens=key):
             await set_state(key, "1")
     elif not on and was:
         await set_state(key, None)
         if text:
-            await notifier.send(text)
+            await notifier.send(text, closes=key)
 
 
 def _container_steps(name: str) -> str:
@@ -2659,12 +2675,13 @@ async def run_self_heartbeat():
             t("🟠 Сторож {name} не на связи уже {duration}: {why}. Пока так, если я упаду, тебе никто не напишет.\n\n"
               "Что делать: открой {name} и проверь, что check на месте. Удалил его или ссылка поменялась — "
               "вставь новую: кнопка ниже.").format(name=name, duration=fmt_duration(failing), why=esc(rec.get("error"))),
-            reply_markup=_watchdog_kb())
+            reply_markup=_watchdog_kb(), opens="watchdog")
         if sent:
             await set_state("watchdog_alerted", "1")
     elif not failing and alerted:
         await set_state("watchdog_alerted", None)
-        await notifier.send(t("✅ Сторож {name} снова на связи. Ничего делать не нужно.").format(name=name))
+        await notifier.send(t("✅ Сторож {name} снова на связи. Ничего делать не нужно.").format(name=name),
+                            closes="watchdog")
 
 
 def _watchdog_kb() -> InlineKeyboardMarkup:

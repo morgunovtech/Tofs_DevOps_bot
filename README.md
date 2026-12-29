@@ -22,7 +22,7 @@ The sites and numbers in the pictures are made up.
 - **Certificate, domain, DNS, mail.** Renewal that silently broke, a domain about to expire, changed nameservers, missing SPF / DKIM / DMARC with the record to paste.
 - **Search and AI visibility.** noindex, robots.txt, pages that are empty without JavaScript, AI crawlers turned away; the index itself through Google Search Console, Yandex.Webmaster and Bing Webmaster.
 - **What breaks deep inside.** Inner pages answering 500, broken links, `/.git` or `/.env` open to anyone, missing protective headers.
-- **Your Cloudflare account.** A ringing alert about a deleted DNS record, a new API token or a login from a new address, and a list of what is published but not watched.
+- **Your Cloudflare account.** A ringing alert about a deleted DNS record, a new API token or a login from a new network, and a list of what is published but not watched.
 - **Fixes what it can.** Rebuilds a fallen Cloudflare Pages site, purges the cache in one tap, restarts containers on your own server.
 - **Everything around the site.** API, port and ping checks, scheduled jobs that went silent, backups, server payments, real visitors' speed, GitHub hygiene.
 - **Respects your attention.** 🔴 act now (rings), 🟠 act but not today (silent); what is fine is never an alarm. A morning message only when something new needs you, one short report on Sundays, quiet hours when you set them.

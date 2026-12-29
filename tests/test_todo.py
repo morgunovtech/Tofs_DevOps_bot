@@ -966,15 +966,13 @@ async def test_updates_that_wait_for_the_owner_are_things(bot, db, monkeypatch):
 async def test_what_github_wants_of_the_owner_is_a_thing_until_it_is_mended(bot, db, monkeypatch):
     github = todo.github
     monkeypatch.setattr(github, "available", lambda: True)
-    red = {"repo": "me/site", "branch": "main", "url": "https://github.com/me/site"}
-    report = {"owner": "me", "gone": ["me/old"], "red_ci": [red], "vulns": {"me/bot": 2}, "stale_prs": [], "extra_branches": [{"x": 1}]}
+    report = {"owner": "me", "gone": ["me/old"], "vulns": {"me/bot": 2}}
     await set_state("gh:last_report", json.dumps(report))
     assert [(x.key.split(":")[1], x.words.split(": ")[1], x.said) for x in await things()] == \
-        [("gone", "old", False), ("red_ci", "site", False), ("vulns", "bot", False)]
+        [("gone", "old", False), ("vulns", "bot", False)]
 
     async def check(weekly=True):
-        return {**report, "gone": [], "red_ci": [], "vulns": {},
-                "unread": {"complete": True, "read": ["me/site", "me/bot"], "ci_runs": [], "ci_none": [], "prs": [], "alerts": []}}
+        return {**report, "gone": [], "vulns": {}, "unread": {"complete": True, "read": ["me/site", "me/bot"], "alerts": []}}
     monkeypatch.setattr(github, "check", check)
     await github.refresh()
     assert [x.key.split(":")[1] for x in await things()] == ["gone"]       # said once by GitHub: kept till Sunday

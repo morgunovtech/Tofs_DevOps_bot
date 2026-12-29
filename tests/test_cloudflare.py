@@ -3,6 +3,7 @@ change rings once, «✅ Это я» quiets its address, the day's list), the
 permission a refusal names, and the cause of a short outage (a Pages
 deployment or a change close in time). Cloudflare is a local server."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,6 +12,7 @@ from aiohttp.test_utils import TestServer
 from conftest import FakeCall, buttons
 from test_i18n import screen_english
 
+from db.database import set_state
 from handlers import cloudflare as cf_buttons
 from monitors.base import AvailabilityResult
 from reports import scheduler
@@ -139,12 +141,40 @@ async def test_a_login_from_a_new_address_rings_and_is_not_a_change(bot, db, cf)
     await cf_audit.run()
     cf["audit"].append(entry("in", now, "create", product="user", desc="Login", ip="192.0.2.99"))
     await cf_audit.run()
-    assert bot.sent[-1]["text"].startswith("🔴 Cloudflare: вход в аккаунт с нового адреса 192.0.2.99")
+    assert bot.sent[-1]["text"].startswith("🔴 Cloudflare: вход в аккаунт из новой сети 192.0.2.99")
     assert await cf_audit.recent() == []
     [(key, waits)] = (await cf_audit.todo.events()).items()         # in «📋 Дела», for as long as it takes
     assert waits["icon"] == "🔴" and "192.0.2.99" in waits["words"]
     await cf_audit.confirm(key.removeprefix("cf:"))
     assert await cf_audit.todo.events() == {}
+
+
+async def test_a_home_network_is_known_whatever_address_it_gave_today(bot, db, cf):
+    """An IPv6 device changes the second half of its address by itself every
+    day: the network is what the owner works from."""
+    now = datetime.now(UTC)
+    await cf_audit.run()
+    cf["audit"].append(entry("in", now, "create", product="user", desc="Login", ip="2001:db8:1:2:aaaa::1"))
+    await cf_audit.run()
+    assert "из новой сети 2001:db8:1:2::/64" in bot.sent[-1]["text"]
+    [key] = await cf_audit.todo.events()
+    assert await cf_audit.confirm(key.removeprefix("cf:")) == ["2001:db8:1:2::/64"]
+    n = len(bot.sent)
+    cf["audit"].append(entry("again", now, "create", product="user", desc="Login", ip="2001:db8:1:2:bbbb::7"))
+    await cf_audit.run()
+    assert len(bot.sent) == n
+    cf["audit"].append(entry("other", now, "create", product="user", desc="Login", ip="2001:db8:1:3::7"))
+    await cf_audit.run()
+    assert len(bot.sent) == n + 1
+
+
+async def test_an_exact_address_remembered_before_stands_for_its_network(bot, db, cf):
+    now = datetime.now(UTC)
+    await cf_audit.run()
+    await set_state(cf_audit.KNOWN, json.dumps(["2001:db8:1:2:aaaa::1"]))
+    cf["audit"].append(entry("in", now, "create", product="user", desc="Login", ip="2001:db8:1:2:bbbb::7"))
+    await cf_audit.run()
+    assert bot.sent == []
 
 
 async def test_the_morning_line_and_the_list(bot, db, cf):

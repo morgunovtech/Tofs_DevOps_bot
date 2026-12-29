@@ -63,11 +63,82 @@ async def test_a_row_the_bot_could_not_check_counts_neither_way(db):
     """«unknown» (the bot's own network was down) ends the span of the check
     before it and is neither downtime nor a watched minute itself."""
     sid = await db.activate_or_create_site("https://net.example.com")
-    for minutes_ago, status in ((20, "error"), (15, "unknown"), (10, "unknown"), (5, "ok"), (0, "ok")):
+    for minutes_ago, status in ((25, "error"), (20, "error"), (15, "unknown"), (10, "unknown"), (5, "ok"), (0, "ok")):
         await _check(db, sid, minutes_ago, status, 100 if status == "ok" else None)
     stats = await db.get_uptime_stats(sid, hours=24)
-    assert stats["total_checks"] == 3 and round(stats["down_min"]) == 5
+    assert stats["total_checks"] == 4 and round(stats["down_min"]) == 10
+    assert round((await db.get_uptime_over_days(sid, 7))["down_min"]) == 10
+
+
+async def test_one_failed_check_between_good_ones_is_not_downtime(db):
+    """A single failure never opens an incident (two in a row do), so the
+    reports must not count it either."""
+    sid = await db.activate_or_create_site("https://blink.example.com")
+    for minutes_ago in range(120, -1, -5):
+        await _check(db, sid, minutes_ago, "error" if minutes_ago in (90, 60, 30) else "ok", 100)
+    for stats in (await db.get_uptime_over_days(sid, 7), await db.get_uptime_stats(sid, hours=24)):
+        assert stats["down_min"] == 0 and stats["uptime_pct"] == 100
+        assert humanize.downtime(stats) == "без сбоев"
+    assert not any(r["down_min"] for r in await db.get_daily_availability(sid, 7))
+
+
+async def test_two_failures_far_apart_are_not_a_row(db):
+    """The bot was away between them: each is a single one."""
+    sid = await db.activate_or_create_site("https://apart.example.com")
+    for minutes_ago, status in ((4000, "ok"), (3995, "error"), (200, "error"), (195, "ok"), (0, "ok")):
+        await _check(db, sid, minutes_ago, status, 100)
+    assert (await db.get_uptime_over_days(sid, 7))["down_min"] == 0
+
+
+async def test_one_failure_that_did_open_an_incident_is_downtime(db):
+    """A site set to alert at the first failure: what was told is counted."""
+    sid = await db.activate_or_create_site("https://strict.example.com")
+    for minutes_ago, status in ((20, "ok"), (15, "error")):
+        await _check(db, sid, minutes_ago, status, 100)
+    await db.save_incident(sid, "availability", "down", "critical")
+    for minutes_ago in (10, 5, 0):
+        await _check(db, sid, minutes_ago, "ok", 100)
+    await db.resolve_incident(sid, "availability", datetime.now(UTC) - timedelta(minutes=10))
     assert round((await db.get_uptime_over_days(sid, 7))["down_min"]) == 5
+
+
+async def test_a_failure_the_bot_told_of_counts_when_it_was_away_right_after(db):
+    """Told at the first failure, then nobody looked: the incident ends where
+    the site was last seen down — at that very check."""
+    sid = await db.activate_or_create_site("https://away.example.com")
+    at = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=200)
+    conn = await db.get_db()
+    for when, status in ((at - timedelta(minutes=5), "ok"), (at, "error"), (at + timedelta(minutes=150), "ok")):
+        await conn.execute("INSERT INTO checks (site_id, check_type, status, checked_at) VALUES (?, 'availability', ?, ?)",
+                           (sid, status, when.strftime("%Y-%m-%d %H:%M:%S")))
+    await conn.commit()
+    await db.save_incident(sid, "availability", "down", "critical")
+    await conn.execute("UPDATE incidents SET started_at = ?, created_at = ?", (at.strftime("%Y-%m-%d %H:%M:%S"),) * 2)
+    await conn.commit()
+    await db.resolve_incident(sid, "availability", at)
+    assert round((await db.get_uptime_over_days(sid, 7))["down_min"]) == 6      # not the 150 minutes nobody looked
+
+
+async def test_a_site_told_of_after_five_failures_has_no_downtime_after_two(db):
+    """Its owner asked not to hear of less: the reports do not name it either."""
+    sid = await db.activate_or_create_site("https://patient.example.com")
+    await db.update_site_settings(sid, fail_threshold=5)
+    base = 40 * 24 * 60
+    for start in (base, 0):
+        for ago, status in ((30, "ok"), (25, "error"), (20, "error"), (15, "ok"), (10, "ok")):
+            await _check(db, sid, start + ago, status, 100)
+    assert (await db.get_uptime_over_days(sid, 7))["down_min"] == 0
+    await db.rollup_old_checks(30)
+    assert (await db.get_uptime_over_days(sid, 90))["down_min"] == 0
+
+
+async def test_the_nightly_rollup_leaves_single_failures_out(db):
+    sid = await db.activate_or_create_site("https://oldblink.example.com")
+    base = 40 * 24 * 60
+    for ago, status in ((30, "ok"), (25, "error"), (20, "ok"), (15, "error"), (10, "error"), (5, "ok")):
+        await _check(db, sid, base + ago, status, 100)
+    assert await db.rollup_old_checks(30) == 6
+    assert round((await db.get_uptime_over_days(sid, 90))["down_min"]) == 10
 
 
 async def test_answer_time_counts_answered_checks_and_seven_days_are_seven(db):

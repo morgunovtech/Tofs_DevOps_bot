@@ -208,7 +208,7 @@ Any method except GET and HEAD also makes a check an API check, even without `/a
 
 ### GitHub housekeeping, once a week
 
-If your sites live on GitHub, the bot can tell you on Sundays what is due for a tidy-up: PRs open for more than a week, stray branches, branch deletion after merge switched off, red CI on the main branch, repositories that vanished since last week, Dependabot's vulnerabilities. When all is well, not a line.
+If your sites live on GitHub, the bot can tell you on Sundays about what touches security: repositories that vanished since last week and Dependabot's vulnerabilities. When all is well, not a line.
 
 1. GitHub → Settings → Developer settings → **Fine-grained tokens → [Generate new token](https://github.com/settings/personal-access-tokens/new)**. Any expiry you like (when the token expires, the report says so).
 2. **Repository access → All repositories** (or choose the ones you need). For an organization's repositories choose it in **Resource owner**.

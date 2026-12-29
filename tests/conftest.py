@@ -251,6 +251,11 @@ class FakeBot:
         self.fail = False
         self.fail_with: list[Exception] = []    # raised one per call, in order, before `fail`
 
+    @property
+    def over(self) -> list[str]:
+        """The «✅» written into the 🟠 messages they end, without what was there (services.notifier)."""
+        return [re.split(r"\n\n(?:Было|Was):\n", m["text"])[0] for m in self.edited if m["text"].startswith("✅")]
+
     async def send_message(self, chat_id, text, reply_markup=None, disable_notification=False,
                            parse_mode=_DEFAULT, request_timeout=None):
         if self.fail_with:

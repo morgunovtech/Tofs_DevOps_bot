@@ -155,7 +155,7 @@ async def test_a_silent_docker_is_said_once_and_its_return_too(bot, db, docker, 
     cfg(docker_socket=docker.socket_path)                         # Docker answers again
     docker.add("web")
     await _tick(docker)
-    assert len(bot.sent) == 2 and "снова отвечает" in bot.sent[1]["text"]
+    assert len(bot.sent) == 1 and "снова отвечает" in bot.over[0]
 
 
 async def test_a_root_group_socket_names_the_fix_not_a_restart(bot, db, docker, cfg):
@@ -197,10 +197,10 @@ async def test_a_run_out_of_waiting_budget_says_so_and_judges_next_time(bot, db,
     assert await get_state("container_alerted:web") is None
     docker.add("web", HEALTHY)                                      # it did come up
     await _tick(docker)
-    assert len(bot.sent) == 2 and "заработал после перезапуска" in bot.sent[1]["text"]
+    assert len(bot.sent) == 1 and "заработал после перезапуска" in bot.over[0]
     assert await get_state("container_unverified:web") is None
     await _tick(docker)
-    assert len(bot.sent) == 2                                       # said once
+    assert len(bot.sent) == len(bot.over) == 1                      # said once
 
 
 def test_a_directory_is_not_a_docker_socket(cfg, tmp_path):

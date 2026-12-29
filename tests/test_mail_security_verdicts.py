@@ -30,7 +30,7 @@ async def _types() -> set[str]:
 
 
 def _fixed(bot, start: int) -> list[str]:
-    return [m["text"] for m in bot.sent[start:] if m["text"].startswith("✅")]
+    return [m["text"] for m in bot.sent[start:] if m["text"].startswith("✅")] + bot.over
 
 
 # ── Mail ─────────────────────────────────────────────────────────────────────

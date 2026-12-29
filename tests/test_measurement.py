@@ -45,6 +45,7 @@ async def test_public_measurement_windows(bot, db):
     row = (await status_page.build_payload())["sites"][0]
     assert row["up7d"] is None and row["up30d"] == 100
     await db.save_check(sid, "availability", "error")
+    await db.save_check(sid, "availability", "error")          # two in a row: an outage, not a blink
     assert (await status_page.build_payload())["sites"][0]["up24"] == 0
 
 

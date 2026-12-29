@@ -21,7 +21,6 @@ from monitors.ladder import step_to_say
 from reports import scheduler
 from reports.formatter import format_availability_alert
 from services import billing, causes, notifier, settings
-from services.billing import STEPS
 from utils.clock import local_tz
 
 VPN = ["tcp://194.58.40.90:443", "tcp://194.58.40.90:2053"]
@@ -96,40 +95,53 @@ def test_the_sum_and_the_panel():
 # ── The ladder ───────────────────────────────────────────────────────────────
 
 def test_the_ladder_says_each_step_once():
-    assert step_to_say(30, None, STEPS) is None
-    assert step_to_say(7, None, STEPS) == 7
-    assert step_to_say(5, 7, STEPS) is None
-    assert step_to_say(3, 7, STEPS) == 3
-    assert step_to_say(1, 3, STEPS) is None
-    assert step_to_say(0, 3, STEPS) == 0
-    assert step_to_say(-4, 0, STEPS) is None
-    assert step_to_say(2, None, STEPS) == 3          # added two days before: the nearest step, once
+    assert step_to_say(30, None, [0, 3]) is None
+    assert step_to_say(3, None, [0, 3]) == 3
+    assert step_to_say(1, 3, [0, 3]) is None
+    assert step_to_say(0, 3, [0, 3]) == 0
+    assert step_to_say(-4, 0, [0, 3]) is None
+    assert step_to_say(2, None, [0, 3]) == 3          # added two days before: the nearest step, once
 
 
-async def test_seven_and_three_days_quietly_the_day_itself_rings(bot, db):
+async def test_three_days_before_quietly_the_day_itself_rings(bot, db):
     due = date(2027, 1, 6)
     s, _ = await _vpn(db, due)
-    await billing.run(_at(due - timedelta(days=8)))
-    assert bot.sent == []
-    await billing.run(_at(due - timedelta(days=7), hour=settings.morning_hour() - 1))
-    assert bot.sent == []                                     # not before the morning report
     await billing.run(_at(due - timedelta(days=7)))
+    await billing.run(_at(due - timedelta(days=4)))
+    assert bot.sent == []
+    await billing.run(_at(due - timedelta(days=3), hour=settings.morning_hour() - 1))
+    assert bot.sent == []                                     # not before the morning report
+    await billing.run(_at(due - timedelta(days=3)))
     first = bot.sent[-1]
-    assert first["text"].startswith("🟠 justhost VPN: через 7 дн., 6 янв, спишется ¥62.60") and first["silent"]
+    assert first["text"].startswith("🟠 justhost VPN: через 3 дн., 6 янв, спишется ¥62.60") and first["silent"]
     assert buttons(first["reply_markup"]) == ["↗️ my.justhost.asia", "✅ Оплачено", "🔕 Не напоминать"]
     assert first["reply_markup"].inline_keyboard[0][0].url == "https://my.justhost.asia/"
-    await billing.run(_at(due - timedelta(days=6)))
-    await billing.run(_at(due - timedelta(days=7), hour=23))
+    await billing.run(_at(due - timedelta(days=2)))
+    await billing.run(_at(due - timedelta(days=3), hour=23))
     assert len(bot.sent) == 1                                 # once per step
-    await billing.run(_at(due - timedelta(days=3)))
-    assert bot.sent[-1]["text"].startswith("🟠 justhost VPN: через 3 дн.") and len(bot.sent) == 2
     await billing.run(_at(due))
     day = bot.sent[-1]
     assert day["text"].startswith("🔴 justhost VPN: сегодня спишется ¥62.60") and day["silent"] is False
-    assert "заблокирует сервер" in day["text"] and len(bot.sent) == 3
+    assert "заблокирует сервер" in day["text"] and len(bot.sent) == 2
     await billing.run(_at(due, hour=20))
-    assert len(bot.sent) == 3
+    assert len(bot.sent) == 2
     assert (await billing.get(s.id)).said == 0
+
+
+async def test_only_a_prepaid_server_rings_on_the_day(bot, db):
+    """No checks are tied: nothing goes dark when the charge fails, so one
+    quiet message is all — on the day too, when it was added that late."""
+    due = date(2027, 1, 6)
+    s = await billing.add("Mail", "$5", due, due.day, 1, None)
+    await billing.run(_at(due - timedelta(days=3)))
+    await billing.run(_at(due))
+    await billing.run(_at(due + timedelta(days=2)))
+    [only] = bot.sent
+    assert only["text"].startswith("🟠 Mail: через 3 дн.") and only["silent"]
+    assert billing.icon(await billing.get(s.id), due) == "🟠"
+    await billing.add("Late", "$6", due, due.day, 1, None)
+    await billing.run(_at(due))
+    assert bot.sent[-1]["text"].startswith("🟠 Late: сегодня спишется $6") and bot.sent[-1]["silent"]
 
 
 # ── The renewal ──────────────────────────────────────────────────────────────

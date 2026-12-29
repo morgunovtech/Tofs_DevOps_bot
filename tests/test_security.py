@@ -103,7 +103,7 @@ async def test_security_job_end_to_end(bot, db, monkeypatch):
     web.pages["https://ex.test/.git/HEAD"] = (404, {}, "")
     web.pages["https://ex.test"] = (200, dict(GOOD_HEADERS), "<html>hi</html>")
     await scheduler.run_security_checks()
-    said = [m["text"] for m in bot.sent[n:]]
+    said = [m["text"] for m in bot.sent[n:]] + bot.over
     assert any(t.startswith("✅ На ex.test служебные файлы больше не видны") for t in said)
     assert "✅ ex.test: защита сайта в порядке." in said
     assert await get_active_incidents() == []

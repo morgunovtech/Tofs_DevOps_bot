@@ -147,7 +147,8 @@ async def handle_heartbeat(request: web.Request) -> web.Response:
         if why := power.offline_words(await power.of(job), before):
             text += f" {why}"
         # «Did everything survive?» — answered only when the report says so itself.
-        await notifier.send(f"{text} {t('В отчёте всё в порядке.')}" if away and all_well else text, Priority.NORMAL)
+        await notifier.send(f"{text} {t('В отчёте всё в порядке.')}" if away and all_well else text, Priority.NORMAL,
+                            closes=f"silent:{job}")
     return _taken(told)
 
 

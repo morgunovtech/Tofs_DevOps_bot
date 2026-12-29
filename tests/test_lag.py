@@ -78,7 +78,7 @@ async def test_an_api_behind_its_release_is_said_once_and_caught_up(bot, db, wor
     assert len(bot.sent) == 1
     world["answer"] = '{"version": "2.2.2"}'
     await lag.run()
-    assert bot.sent[-1]["text"] == "✅ API fp.ex.test/api/health: задеплоено то, что влито, — больше не отстаёт."
+    assert bot.over[-1] == "✅ API fp.ex.test/api/health: задеплоено то, что влито, — больше не отстаёт."
 
 
 async def test_a_fresh_release_or_a_site_without_a_version_is_quiet(bot, db, world):
@@ -125,7 +125,7 @@ async def test_a_worker_deployed_before_its_newest_commit(bot, db, world, worker
     assert "Что делать: задеплой Worker" in msg["text"] and "прежняя версия" not in msg["text"]   # short: §3
     workers["modified_on"] = iso(NOW - timedelta(hours=1))
     await lag.run()
-    assert bot.sent[-1]["text"] == "✅ Worker fp-api: задеплоено то, что влито, — больше не отстаёт."
+    assert bot.over[-1] == "✅ Worker fp-api: задеплоено то, что влито, — больше не отстаёт."
 
 
 async def test_a_commit_of_today_waits_for_its_deployment(bot, db, world, workers):
@@ -142,10 +142,10 @@ async def test_new_tools_of_development_are_no_lag(bot, db, world, workers):
     assert len(bot.sent) == 1 and await lag.behind_now()
     world["dev_only"] = True
     await lag.run()
-    assert bot.sent[-1]["text"] == "✅ Worker fp-api: выкладывать нечего — с последнего деплоя менялись только инструменты разработки."
+    assert bot.over[-1] == "✅ Worker fp-api: выкладывать нечего — с последнего деплоя менялись только инструменты разработки."
     assert not await lag.behind_now()
     await lag.run()
-    assert len(bot.sent) == 2
+    assert len(bot.sent) == len(bot.over) == 1
 
 
 async def test_in_english(bot, db, world, workers):

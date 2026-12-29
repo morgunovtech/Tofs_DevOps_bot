@@ -57,8 +57,7 @@ async def test_a_site_yandex_does_not_confirm_is_said_once(bot, db):
     await scheduler._yandex_rights(site)
     yandex_webmaster._remember_hosts([], {"shop.ex.test"})
     await scheduler._yandex_rights(site)
-    assert bot.sent[-1]["text"] == "✅ Яндекс.Вебмастер: shop.ex.test снова подтверждён."
-    assert len(bot.sent) == 2
+    assert bot.over == ["✅ Яндекс.Вебмастер: shop.ex.test снова подтверждён."] and len(bot.sent) == 1
 
 
 def test_the_links_of_an_llms_txt():
