@@ -63,7 +63,7 @@ Everything above follows one principle: **you shouldn't have to think about infr
 
 - **Silence is a signal.** Alerts come only when the *state changes*: broken, fixed, got worse. Nothing repeats until the situation changes, with one exception: a site that is down reminds you of itself.
 - **One morning digest, if you want it.** Sites fine, a week without outages, search and AI: no obstacles, the server disk 41% used. Ten seconds, and you are free.
-- **Quiet at night, if you decide so.** Quiet hours are off by default; turn them on with a preset in «⚙️ Settings → 🔕 Silence». Then whatever isn't critical waits until morning: messages without buttons in one digest, those with buttons one by one. 🔴 gets through mute and quiet hours.
+- **Quiet at night, if you decide so.** Quiet hours are off by default; turn them on with a preset in «⚙️ Settings → 🔕 Silence». Then whatever isn't critical waits until morning and comes as one digest: headlines, urgent first, details behind a button. 🔴 gets through mute and quiet hours.
 - **It fixes what it can and says what it did.** The bot starts a Cloudflare Pages rebuild as soon as the site goes down and says so in the same alert; a container restart and a disk cleanup (optional, on your own server) it does first and reports afterwards. You get either «it broke, I fixed it, it works» or an alert with buttons when a person has to decide.
 - **What matters doesn't get lost.** A site that is down reminds you at growing intervals, after 30, 60, 120 and 240 minutes and then every 4 hours, until it is back up. Nothing muted disappears: it arrives as a digest when the silence ends. An alert that falls into «🔧 I'm fixing it» or a maintenance window waits for its end and arrives if the problem is still there.
 
