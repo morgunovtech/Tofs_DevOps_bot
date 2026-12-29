@@ -26,6 +26,7 @@ Pull requests, Commit statuses, optionally Dependabot alerts (docs/SETUP.md).
 """
 
 import asyncio
+import base64
 import json
 import logging
 import sqlite3
@@ -371,6 +372,76 @@ async def last_commit_at(name: str, path: str) -> datetime | None:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
     except ValueError:
         return None
+
+
+COMPARE = "https://api.github.com/repos/{name}/compare/{base}...HEAD"
+CONTENTS = "https://api.github.com/repos/{name}/contents/{file}"
+_COMPARE_FILES = 300      # GitHub lists no more files of a comparison than this
+
+
+# Never inside a Worker. Any other package may be imported by its code, even one listed in devDependencies.
+_TOOLS = {"wrangler", "typescript", "vitest", "c8", "eslint", "prettier", "@biomejs/biome",
+          "@cloudflare/workers-types", "@cloudflare/vitest-pool-workers"}
+
+
+def _without_tools(package: dict) -> dict:
+    return {**package, "devDependencies": {k: v for k, v in (package.get("devDependencies") or {}).items() if k not in _TOOLS}}
+
+
+def _runtime(file: str, text: str) -> dict:
+    """An npm manifest or lock file without the tools of development. With
+    another package in devDependencies the lock file keeps everything: it
+    does not say whose dependency an entry is. The tree «dependencies» of a
+    version 2 lock file only repeats «packages» for an old npm."""
+    data = json.loads(text)
+    if not file.endswith("package-lock.json"):
+        return _without_tools(data)
+    root = _without_tools(data["packages"][""])
+    rest = {k: v for k, v in data["packages"].items() if k and (root["devDependencies"] or not v.get("dev"))}
+    return {**{k: v for k, v in data.items() if k != "dependencies"}, "packages": {"": root, **rest}}
+
+
+async def only_dev_packages_since(name: str, path: str, deployed_at: datetime) -> bool | None:
+    """Is all that changed under path since deployed_at the tools of
+    development (a new wrangler), which a deployment does not carry? In doubt
+    it is not: a merge commit brings commits older than the deployment, so
+    what was deployed cannot be told. (A commit made before the deployment
+    and pushed as it was after it is not seen: GitHub dates it by the commit;
+    squash and rebase merges get the date of the merge.) None when GitHub did
+    not answer."""
+    async with aiohttp.ClientSession(timeout=_PROBE_TIMEOUT) as session:
+        until = deployed_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        commits = await updates.gh_json(session, COMMITS.format(name=name), path=path, until=until, per_page="1")
+        if not isinstance(commits, list):
+            return None
+        if not commits:
+            return False                                   # all of path is newer than the deployment
+        base = commits[0]["sha"]
+        diff = await updates.gh_json(session, COMPARE.format(name=name, base=base))
+        if not isinstance(diff, dict) or not isinstance(diff.get("files"), list):
+            return None
+        commits = diff.get("commits") or []
+        if diff.get("total_commits") != len(commits) or any(len(c.get("parents") or []) != 1 for c in commits):
+            return False
+        changed = [f for f in diff["files"]                # a file moved out of path changed it too
+                   if any(str(f.get(k) or "").startswith(f"{path}/") for k in ("filename", "previous_filename"))]
+        manifests = {f"{path}/package.json", f"{path}/package-lock.json"}
+        if len(diff["files"]) >= _COMPARE_FILES or any(
+                f["filename"] not in manifests or f.get("status") != "modified" for f in changed):
+            return False
+        for file in (f["filename"] for f in changed):
+            versions = []
+            for ref in (base, commits[-1]["sha"]):              # not HEAD: main may move meanwhile
+                answer = await updates.gh_json(session, CONTENTS.format(name=name, file=file), ref=ref)
+                if not isinstance(answer, dict):
+                    return None
+                try:
+                    versions.append(_runtime(file, base64.b64decode(answer.get("content") or "").decode()))
+                except (ValueError, KeyError, AttributeError, TypeError):
+                    return False                           # unreadable: say it rather than hide it
+            if versions[0] != versions[1]:
+                return False
+    return True
 
 
 _PUBLISHED_FIELDS = ("nameWithOwner url homepageUrl isArchived isFork defaultBranchRef { name } "
