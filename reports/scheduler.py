@@ -1148,9 +1148,14 @@ async def _group_followup(urls: list[str], message_id: int, text: str, kb, minut
 async def _followup_slow(url: str, site_id: int, message_id: int, text: str, kb, slow_ms: int):
     if not await _site_still_watched(site_id):
         return
-    if not any(i["site_id"] == site_id and i["check_type"] == "performance" for i in await get_active_incidents()):
-        return              # over already: the message says so itself
+    async def over() -> bool:           # the message says so itself: its old words must not come back
+        return not any(i["site_id"] == site_id and i["check_type"] == "performance" for i in await get_active_incidents())
+
+    if await over():
+        return
     r = await check_availability(url, manage=False)
+    if await over():                    # it ended while the page was being measured
+        return
     ms = r.response_time_ms or 0
     if r.ok and ms < slow_ms:
         line = "\n\n" + t("🔁 Через 5 мин: {seconds}, уже нормально.").format(seconds=humanize.fmt_seconds(ms))
@@ -1860,7 +1865,7 @@ async def _bing_change(site: dict, state: dict):
                          "из Search Console).")))
         now["unverified"] = True
     elif verified and prev.get("unverified"):
-        says.append(("ok", t("✅ Bing Webmaster: {host} снова подтверждён.").format(host=esc(host))))
+        says.append(("unverified", t("✅ Bing Webmaster: {host} снова подтверждён.").format(host=esc(host))))
         now["unverified"] = False
     in_index = state.get("in_index")
     if isinstance(in_index, int):

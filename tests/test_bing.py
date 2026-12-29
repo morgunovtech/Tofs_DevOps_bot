@@ -104,6 +104,10 @@ async def test_a_change_is_said_once_and_its_end_too(bot, db, bing_api):
     assert bot.sent[-1]["text"].startswith("🟠 Bing Webmaster: shop.ex.test не подтверждён")
     snap = (await scheduler.sitestatus.get(sid))["bing"]
     assert snap["verified"] is False
+    n = len(bot.sent)
+    bing_api["sites"][0]["IsVerified"] = True
+    await scheduler.run_index_checks()
+    assert len(bot.sent) == n and bot.over[-1] == "✅ Bing Webmaster: shop.ex.test снова подтверждён."
 
 
 async def test_a_refused_key_is_no_verdict(bot, db, bing_api):

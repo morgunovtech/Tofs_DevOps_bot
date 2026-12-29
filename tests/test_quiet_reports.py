@@ -143,7 +143,7 @@ async def test_the_week_is_one_message_with_the_rest_behind_a_button(bot, db):
 
 
 async def test_the_week_says_how_much_the_bot_wrote(bot, db, monkeypatch):
-    assert "Написал" not in await build_weekly_summary()                    # nothing counted yet
+    assert "Писал сам" not in await build_weekly_summary()                    # nothing counted yet
     await notifier.send("🟠 a", asks=True)
     await notifier.send("✅ b")
     today = now_local().date()

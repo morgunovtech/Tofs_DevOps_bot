@@ -116,7 +116,7 @@ async def test_a_failure_the_bot_told_of_counts_when_it_was_away_right_after(db)
     await conn.execute("UPDATE incidents SET started_at = ?, created_at = ?", (at.strftime("%Y-%m-%d %H:%M:%S"),) * 2)
     await conn.commit()
     await db.resolve_incident(sid, "availability", at)
-    assert (await db.get_uptime_over_days(sid, 7))["down_min"] >= 5
+    assert round((await db.get_uptime_over_days(sid, 7))["down_min"]) == 6      # not the 150 minutes nobody looked
 
 
 async def test_a_site_told_of_after_five_failures_has_no_downtime_after_two(db):

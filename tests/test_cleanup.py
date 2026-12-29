@@ -2,6 +2,8 @@
 removed site, the card shows what card_lines returns, a weekly tip can be
 switched off and is not offered where it cannot help."""
 
+from types import SimpleNamespace
+
 from conftest import FakeCall
 
 from handlers import sites
@@ -29,6 +31,25 @@ async def test_a_followup_for_a_removed_site_edits_nothing(bot, db, monkeypatch)
     await scheduler._followup("https://gone.test", sid, 4242, "🔴 alert", None, 2)
     await scheduler._followup_slow("https://gone.test", sid, 4243, "🟠 slow", None, 3000)
     await scheduler._group_followup(["https://gone.test"], 4244, "🔴 group", None, 2)
+    assert edits == []
+
+
+async def test_a_slow_page_that_is_well_again_during_the_followup_keeps_its_recovery(bot, db, monkeypatch):
+    """The recovery was written into the alert while the follow-up was measuring: its old words stay out."""
+    edits = []
+
+    async def fake_edit(message_id, text, reply_markup=None):
+        edits.append(text)
+        return True
+    sid = await db.activate_or_create_site("https://slow.test")
+    await db.save_incident(sid, "performance", "slow", "warning")
+
+    async def measured(url, manage=True):
+        await db.resolve_incident(sid, "performance")
+        return SimpleNamespace(ok=True, response_time_ms=100, error=None)
+    monkeypatch.setattr(notifier, "edit", fake_edit)
+    monkeypatch.setattr(scheduler, "check_availability", measured)
+    await scheduler._followup_slow("https://slow.test", sid, 4243, "🟠 slow", None, 3000)
     assert edits == []
 
 

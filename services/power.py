@@ -50,6 +50,7 @@ KEEP = 60                                   # events of one power cut, remembere
 LINES = 40                                  # and told: a message has room for so many
 _turn = asyncio.Lock()
 _unsaved: dict[str, "Power"] = {}            # told, but the database refused the write: not told again
+_told: dict[str, set[int]] = {}              # ids told of a request that was not told whole: its repeat skips them
 EPOCHS = range(10**9, 4 * 10**9)            # 2001 … 2096: what a time can be
 
 
@@ -121,16 +122,21 @@ async def note(job: str, events: list[dict], send: Callable[..., Awaitable], hea
             return job not in _unsaved or await _save(job, was)
         # The mains and the UPS are two stories: the end of each is written into the
         # message about its own beginning (services.notifier). Nothing to do about the
-        # mains — it comes back by itself.
-        cut, (ups, lost) = _cut_part(job, now, fresh), _ups_part(job, was, now, fresh)
-        if cut and not await send(cut, **_story(f"power:{job}", now.dark), asks=False):
-            return False
-        if ups:
-            told = await send(ups, **_story(f"ups:{job}", lost), asks=lost)
-            if not told and not cut:
-                return False                # with the mains told already the repeat would tell it twice
-            if told and lost:
+        # mains — it comes back by itself. What one refused, the repeat tells without the rest.
+        told = _told.setdefault(job, set())
+        cut = [e for e in fresh if e["id"] not in told]
+        if words := _cut_part(job, now, cut):
+            if not await send(words, **_story(f"power:{job}", now.dark), asks=False):
+                return False
+            told.update(e["id"] for e in cut if e["event"] not in UPS)
+        for last, words, lost in _ups_parts(job, was, fresh):
+            if last["id"] not in told:
+                if not await send(words, **_story(f"ups:{job}", lost), asks=lost):
+                    return False
+                told.add(last["id"])
+            if lost:
                 now = now._replace(ups=now.ups | {"told": True})
+        _told.pop(job, None)
         if job not in settings.heartbeat_jobs():
             return True                     # removed meanwhile: nothing of it stays
         return await _save(job, now._replace(events=tuple(_kept(now.events))))
@@ -144,6 +150,8 @@ async def ups_overdue(job: str, send: Callable[..., Awaitable]):
     """The machine has not seen its UPS for UPS_AWAY and nobody was told: now."""
     async with _turn:
         power = await of(job)
+        if job in _unsaved:                 # told, and no sender repeats it: the watch saves it itself
+            await _save(job, power)
         if not power.ups or power.ups.get("told", True) or not _long_away(power.ups):
             return
         if await send(_ups_lost_words(job, power.ups), opens=f"ups:{job}", asks=True) \
@@ -171,6 +179,7 @@ async def _save(job: str, power: Power) -> bool:
 def forget(job: str):
     """The job is removed: added again under the same name, it starts clean."""
     _unsaved.pop(job, None)
+    _told.pop(job, None)
 
 
 def _gap_since(e: dict, heard: datetime | None) -> bool:
@@ -262,22 +271,22 @@ def _cut_part(job: str, power: Power, fresh: list[dict]) -> str | None:
     return message(job, power, cut) if any(e["event"] != "offline" for e in cut) else None
 
 
-def _ups_part(job: str, was: Power, power: Power, fresh: list[dict]) -> tuple[str | None, bool]:
-    """(what to say, is it that the UPS is lost). The machine lost its UPS for long, or has it back after that.
-    Both between two requests: told as one, by its end. A loss that is young yet waits for ups_overdue; one
-    that was short is told to nobody. The end of a loss already told is always told, whatever followed it."""
-    mine = [e for e in fresh if e["event"] in UPS]
-    if not mine:
-        return None, False
-    last = mine[-1]
-    if last["event"] == "ups-lost" and _long_away(last):
-        return _ups_lost_words(job, last), True
-    if last["event"] == "ups-back" and len(mine) > 1 and _long_away(mine[-2], last["at"]):
-        return _ups_back_words(job, mine[-2], last), False
-    if was.ups and mine[0]["event"] == "ups-back" and (
-            was.ups.get("told", True) or len(mine) == 1 and _long_away(was.ups, last["at"])):
-        return _ups_back_words(job, was.ups, mine[0]), False
-    return None, False
+def _ups_parts(job: str, was: Power, fresh: list[dict]) -> list[tuple[dict, str, bool]]:
+    """What to say of the UPS: (the event it ends with, the words, is it that the UPS is lost). First the end of the
+    loss known before — always, if it was told — and then what came after it, a story of its own: lost for long, or
+    lost and back between two requests, told as one by its end. A loss that is young yet waits for ups_overdue;
+    one that was short is told to nobody."""
+    mine, out = [e for e in fresh if e["event"] in UPS], []
+    if was.ups and mine and mine[0]["event"] == "ups-back":
+        back, *rest = mine
+        if was.ups.get("told", True) or not rest and _long_away(was.ups, back["at"]):
+            out.append((back, _ups_back_words(job, was.ups, back), False))
+        mine = rest
+    if mine and mine[-1]["event"] == "ups-lost" and _long_away(mine[-1]):
+        out.append((mine[-1], _ups_lost_words(job, mine[-1]), True))
+    elif len(mine) > 1 and mine[-1]["event"] == "ups-back" and _long_away(mine[-2], mine[-1]["at"]):
+        out.append((mine[-1], _ups_back_words(job, mine[-2], mine[-1]), False))
+    return out
 
 
 def _ups_back_words(job: str, lost: dict, back: dict) -> str:

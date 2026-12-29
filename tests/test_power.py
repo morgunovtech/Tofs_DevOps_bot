@@ -523,3 +523,53 @@ async def test_a_ups_away_for_an_hour_is_said_by_the_watch_once(bot, db):
     assert "не видит свой ИБП с" in m["text"] and "попроси того, кто дома" in m["text"] and await said()
     await _post({**report, "power": [_ev("ups-back", now)]})
     assert len(bot.sent) == 1 and bot.over[0].startswith("✅ «zima» снова видит свой ИБП — не видела 1 ч 5 мин")
+
+
+async def test_the_end_of_a_told_ups_loss_goes_into_its_own_message(bot, db):
+    """The return, then a whole new loss of two hours, in one batch: two stories, each with its own length."""
+    await settings.add_heartbeat_job("zima", 60)
+    d = _day()
+    await _post({"power": [_ev("ups-lost", d, usb=False)]})
+    await _post({"power": [_ev("ups-back", d + timedelta(hours=1, minutes=30)), _ev("ups-lost", d + timedelta(hours=3), usb=False),
+                           _ev("ups-back", d + timedelta(hours=5))]})
+    assert len(bot.over) == 1 and "не видела 1 ч 30 мин" in bot.over[0]
+    assert len(bot.sent) == 2 and "не видела 2 ч" in bot.sent[1]["text"]
+    assert not (await power.of("zima")).ups
+
+
+async def test_a_ups_return_that_reached_nobody_is_repeated_without_the_mains(bot, db, monkeypatch):
+    await settings.add_heartbeat_job("zima", 60)
+    d, said = _day(), []
+    await _post({"power": [_ev("ups-lost", d, usb=False)]})
+    refused = [True]
+
+    async def send(text, priority, **_):
+        said.append(text)
+        return not ("ИБП" in text and refused and refused.pop())
+
+    monkeypatch.setattr("web.webhook.notifier.send", send)
+    batch = {"power": [_ev("lost", d + timedelta(hours=2)), _ev("ups-back", d + timedelta(hours=3))]}
+    assert (await _post(batch))[0] == 503
+    assert (await _post(batch))[0] == 200
+    assert len(said) == 3 and said[1] == said[2] and "снова видит свой ИБП" in said[2]
+    assert (await power.of("zima")).dark and not (await power.of("zima")).ups
+
+
+async def test_what_the_watch_told_is_saved_once_the_database_is_back(bot, db, monkeypatch):
+    await settings.add_heartbeat_job("zima", 60)
+    await _post({"power": [_ev("ups-lost", datetime.now(UTC) - timedelta(minutes=50), usb=False)]})
+    state = json.loads(await get_state("hb_power:zima"))
+    state["ups"]["at"] -= 900
+    await set_state("hb_power:zima", json.dumps(state))
+    real = power.set_state
+
+    async def full(key, value):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(power, "set_state", full)
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and power._unsaved
+    monkeypatch.setattr(power, "set_state", real)
+    await scheduler.run_heartbeat_watch()
+    assert len(bot.sent) == 1 and not power._unsaved
+    assert json.loads(await get_state("hb_power:zima"))["ups"]["told"]
