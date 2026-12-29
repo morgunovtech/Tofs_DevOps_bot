@@ -65,6 +65,10 @@ class Letters:
         # full texts they have instead of taking new rows every ten minutes.
         self._shelved: dict[int, str] = {}
 
+    def forget(self) -> None:
+        """Another database: its row numbers mean other letters."""
+        self._shelved.clear()
+
     @_refusable
     async def quiet_add(self, letter: Letter) -> int:
         return await _add("pending_notifications", letter, QUIET_MAX)

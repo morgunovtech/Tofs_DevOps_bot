@@ -363,9 +363,10 @@ def copied(incident_ids: list[int | None]):
 
 
 def forget_incidents():
-    """Another database: its numbers mean other incidents."""
+    """Another database: its numbers mean other incidents and other letters."""
     for known in (_released, refused, _copied):
         known.clear()
+    store.forget()
 
 
 async def announced_at(incident_id: int) -> datetime | None:

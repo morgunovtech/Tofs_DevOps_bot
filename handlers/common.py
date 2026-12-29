@@ -130,10 +130,12 @@ class ForgetWizardDoor(BaseMiddleware):
 class CountPress(BaseMiddleware):
     """A press under a message the bot sent by itself says the message was of
     use (services.notifier.lately); «🏠 Главная» says nothing about it. A
-    screen is not in that count: no match."""
+    screen is not in that count: no match. When the messages go to a group,
+    the owner's private chat has numbers of its own."""
 
     async def __call__(self, handler, event, data):
-        if event.message is not None and event.data != notifier.HOME_NEW:
+        if (event.message is not None and event.data != notifier.HOME_NEW
+                and str(event.message.chat.id) == str(runtime.admin_chat_id())):
             await notifier.reacted(event.message.message_id)
         return await handler(event, data)
 
