@@ -22,6 +22,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
+from botkit.delivery import Brief
 
 from config import config
 from db.database import (
@@ -141,7 +142,6 @@ from services.actions import (
     seo_fix_keyboard,
     without_explain,
 )
-from services.humanize import Brief
 from services.notifier import Priority
 from utils import validate
 from utils.clock import day_words, local_tz, now_local, stamp, to_local
@@ -1229,7 +1229,7 @@ async def _track_slow(r, slow_ms: int):
 async def _notify_transitions(results: list[CheckResult], alert, recovery,
                               priority=lambda r: Priority.NORMAL, keyboard=None):
     """Alert on incident_new (with «ℹ️ Что делать» for the incident; a
-    short 🟠 — humanize.Brief — has its steps in the text and «ℹ️ Подробнее»
+    short 🟠 — botkit.delivery.Brief — has its steps in the text and «ℹ️ Подробнее»
     instead), a one-liner on recovery."""
     for r in results:
         with _isolated(f"Alert for {site_label(r.url)} ({type(r).__name__})"):

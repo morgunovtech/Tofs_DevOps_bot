@@ -5,6 +5,8 @@ do. Technical details go last, in italics."""
 
 from datetime import UTC, datetime
 
+from botkit.delivery import Brief
+
 from monitors import domain_checker, ssl_checker
 from monitors.base import (
     AvailabilityResult,
@@ -21,7 +23,6 @@ from monitors.visitor_checker import VisitorsResult
 from services import crux, humanize, seo_fixes
 from services.humanize import (
     UNCHECKED,
-    Brief,
     describe_error,
     explain,
     fmt_seconds,

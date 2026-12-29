@@ -11,9 +11,10 @@ from datetime import UTC, datetime, timedelta
 
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from botkit import delivery
+from conftest import outbox_peek
 
 from db import database
-from db.database import outbox_peek
 from monitors import base, host_checker
 from monitors.base import gather_checks
 from reports import scheduler
@@ -94,7 +95,7 @@ async def test_a_check_starts_without_writing(db):
 async def test_telegram_away_and_database_full_message_waits_in_memory(bot, db):
     bot.fail = True
     with _refusing_writes():
-        assert await notifier.send("🔴 a.test не открывается", Priority.CRITICAL) is True
+        assert await notifier.send("🔴 a.test не открывается", Priority.CRITICAL)
         assert bot.sent == []
         bot.fail = False
         await notifier.flush_outbox()
@@ -111,7 +112,7 @@ async def test_quiet_queue_refused_delivers_now_silently(bot, db, monkeypatch):
 
 
 async def test_outbox_row_is_not_sent_twice_when_its_delete_fails(bot, db, monkeypatch):
-    monkeypatch.setattr(notifier, "FLUSH_PACE_SEC", 0)
+    monkeypatch.setattr(delivery, "FLUSH_PACE", 0)
     bot.fail = True
     await notifier.send("🔴 b.test не открывается", Priority.CRITICAL)      # an outbox row
     bot.fail = False

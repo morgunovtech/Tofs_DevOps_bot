@@ -29,13 +29,13 @@ from html import unescape
 
 import aiohttp
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from botkit.delivery import Brief
 
 from db.database import get_all_sites, get_state, set_state
 from monitors.availability import answer_text
 from services import cloudflare, github, notifier
 from services.cloudflare import CloudflareError
 from services.github import GitHubError
-from services.humanize import Brief
 from services.notifier import Priority
 from utils.clock import day_words, to_local
 from utils.i18n import t

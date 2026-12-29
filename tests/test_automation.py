@@ -145,5 +145,6 @@ async def test_send_returns_message_like_and_edit(bot):
     assert getattr(result, "message_id", None) == 1
     assert await notifier.edit(1, "hi, edited") and bot.edited[-1]["text"] == "hi, edited"
     await notifier.set_mute(timedelta(hours=1))
-    assert await notifier.send("queued", Priority.NORMAL) is True    # queued, still truthy
+    queued = await notifier.send("queued", Priority.NORMAL)
+    assert queued and queued.message_id is None                      # queued, still truthy
     await notifier.set_mute(None)

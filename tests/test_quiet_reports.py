@@ -2,11 +2,13 @@
 what is fine: problems first and counted in full, a quiet morning is a few
 lines, an old 🟠 does not bring the evening back, the week shows what changed."""
 
+import json
 from datetime import timedelta
 
+from botkit import noise
 from conftest import FakeCall
 
-from db.database import save_incident, set_state
+from db.database import get_state, save_incident, set_state
 from handlers import blocks, menu, sites
 from monitors.base import AvailabilityResult
 from reports import scheduler
@@ -148,7 +150,7 @@ async def test_the_week_says_how_much_the_bot_wrote(bot, db, monkeypatch):
     await notifier.send("✅ b")
     today = now_local().date()
     assert f"💬 Писал сам с {day_words(today)}: 2 раза, действия требовали 1" in await build_weekly_summary()
-    await set_state(notifier.SAID_SINCE, (today - timedelta(days=30)).isoformat())
+    await set_state(noise.KEY, json.dumps({**json.loads(await get_state(noise.KEY)), "since": (today - timedelta(days=30)).isoformat()}))
     assert "💬 Писал сам: 2 раза, действия требовали 1" in await build_weekly_summary()
     i18n.set_language("en")
     try:

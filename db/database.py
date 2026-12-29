@@ -929,48 +929,6 @@ async def set_dns_state(host: str, rtype: str, value: str):
         await db.commit()
 
 
-# ── Deferred notifications (quiet hours / mute) ──────────────────────────────
-
-PENDING_MAX = 200
-PENDING_DROPPED = "pending_dropped"   # bot_state: how many old ones did not fit
-
-
-async def queue_notification(text: str, reply_markup: str | None = None):
-    """reply_markup: the keyboard as JSON, delivered with the text later.
-    Only the newest PENDING_MAX wait (CRITICAL is never queued): a week of
-    mute under a stream of 🟠 messages must not fill memory and disk.
-    The older ones are dropped and counted — the digest says how many."""
-    async with _tx() as db:
-        await db.execute("INSERT INTO pending_notifications (text, reply_markup) VALUES (?, ?)",
-                         (text, reply_markup))
-        cursor = await db.execute(
-            "DELETE FROM pending_notifications WHERE id NOT IN "
-            "(SELECT id FROM pending_notifications ORDER BY id DESC LIMIT ?)", (PENDING_MAX,))
-        if cursor.rowcount > 0:
-            await db.execute(
-                """INSERT INTO bot_state (key, value, updated_at) VALUES (?, ?, datetime('now'))
-                   ON CONFLICT(key) DO UPDATE SET
-                     value = CAST(value AS INTEGER) + excluded.value, updated_at = datetime('now')""",
-                (PENDING_DROPPED, cursor.rowcount))
-
-
-async def peek_notifications(limit: int = PENDING_MAX) -> list[dict]:
-    """Queued notifications (oldest first) WITHOUT removing them — delete
-    explicitly after a successful send, or a failed send loses the digest."""
-    return await _all(
-        "SELECT id, text, reply_markup, created_at FROM pending_notifications ORDER BY id LIMIT ?", (limit,))
-
-
-async def delete_notifications(ids: list[int]):
-    if not ids:
-        return
-    db = await get_db()
-    async with _write_lock:
-        await db.executemany(
-            "DELETE FROM pending_notifications WHERE id = ?", [(i,) for i in ids])
-        await db.commit()
-
-
 # ── The full text behind a short 🟠 alert («ℹ️ Подробнее») ──────────────────
 
 DETAILS_MAX = 500     # the newest are kept: a month of 🟠 at a busy pace
@@ -989,35 +947,6 @@ async def save_alert_details(text: str) -> int:
 async def get_alert_details(row_id: int) -> str | None:
     row = await _one("SELECT text FROM alert_details WHERE id = ?", (row_id,))
     return row["text"] if row else None
-
-
-# ── Undelivered messages (Telegram did not take them) ────────────────────────
-
-OUTBOX_MAX = 50
-
-
-async def outbox_add(text: str, reply_markup: str | None, priority: str) -> int:
-    """Keep a message for a retry. Past OUTBOX_MAX rows the oldest NON-critical
-    ones go first, then the oldest critical. Returns how many were dropped."""
-    async with _tx() as db:
-        await db.execute("INSERT INTO outbox (text, reply_markup, priority) VALUES (?, ?, ?)",
-                         (text, reply_markup, priority))
-        cursor = await db.execute(
-            """DELETE FROM outbox WHERE id IN (
-                   SELECT id FROM outbox ORDER BY priority = 'critical', id
-                   LIMIT max(0, (SELECT COUNT(*) FROM outbox) - ?))""", (OUTBOX_MAX,))
-    return cursor.rowcount
-
-
-async def outbox_peek() -> list[dict]:
-    return await _all("SELECT id, text, reply_markup, priority, created_at FROM outbox ORDER BY id")
-
-
-async def outbox_delete(row_id: int):
-    db = await get_db()
-    async with _write_lock:
-        await db.execute("DELETE FROM outbox WHERE id = ?", (row_id,))
-        await db.commit()
 
 
 # ── Retention & backup ───────────────────────────────────────────────────────

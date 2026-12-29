@@ -341,8 +341,10 @@ STRINGS: dict[str, str] = {
     "(ещё {n} {messages} не сохранил — очередь держит последние {max})":
         "({n} more {messages} not kept — the queue holds the last {max})",
     "🌙 (продолжение)": "🌙 (continued)",
-    "⚠️ Одно отложенное сообщение Telegram так и не принял — я его убрал, чтобы не задерживать остальные.":
-        "⚠️ Telegram never accepted one deferred message — I dropped it so as not to hold up the rest.",
+    "ℹ️ N — пункт целиком, с его кнопками.": "ℹ️ N — the whole message with its buttons.",
+    "⚠️ Telegram не принял моё сообщение ни в каком виде, я его убрал. О чём оно было: «{headline}».":
+        "⚠️ Telegram did not accept a message of mine in any form, so I dropped it. It was about: «{headline}».",
+    "До него так же пропали: {n}.": "Lost the same way before it: {n}.",
     # ── services/actions.py ─────────────────────────────────────────────────
     "🔧 Я чиню, {length} тишины": "🔧 I'm fixing it, {length} of silence",
     "🔧 Я чиню все — {length} тишины": "🔧 I'm fixing all — {length} of silence",

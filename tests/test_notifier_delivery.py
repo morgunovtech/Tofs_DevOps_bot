@@ -14,8 +14,11 @@ from aiogram.exceptions import (
 )
 from aiogram.methods import SendMessage
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from botkit import delivery
+from botkit.delivery import OUTBOX_MAX
+from conftest import outbox_peek, peek_notifications, queue_notification
 
-from db.database import OUTBOX_MAX, get_state, outbox_peek, peek_notifications, queue_notification
+from db.database import get_state
 from services import helpers, notifier, runtime
 from services.notifier import Priority
 from utils.text import SAFE_LIMIT
@@ -53,26 +56,27 @@ async def test_the_env_id_owner_is_asked_to_update_it(bot, cfg):
 
 
 async def test_a_failed_plain_retry_keeps_the_alert(bot, monkeypatch):
-    monkeypatch.setattr(notifier, "_no_wait_until", 0.0)
     for second in (TelegramRetryAfter(method=M, message="Flood control", retry_after=120),
                    TelegramServerError(method=M, message="Internal Server Error"),
                    network_error(OSError("Network is unreachable"))):
         bot.fail_with = [bad_request(), second]
-        assert await notifier.send("🔴 <b>a.test", Priority.CRITICAL) is True
+        assert await notifier.send("🔴 <b>a.test", Priority.CRITICAL)
     assert [r["text"] for r in await outbox_peek()] == ["🔴 <b>a.test"] * 3
 
 
 async def test_text_refused_twice_is_dropped_not_retried_forever(bot, caplog):
-    """Already true on the old code; guards against a new _deliver that would
-    start keeping such messages in the outbox — the log line is new."""
-    bot.fail_with = [bad_request(), bad_request("Bad Request: chat not found")]
-    assert await notifier.send("🔴 x", Priority.CRITICAL) is False
+    """Taken care of — a repeat would be refused the same way — and the owner
+    hears what it was about."""
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="x", callback_data="x")]])
+    bot.fail_with = [bad_request() for _ in range(3)]
+    assert await notifier.send("🔴 a.test: x", Priority.CRITICAL, reply_markup=kb)
     assert await outbox_peek() == []
+    [notice] = bot.sent
+    assert "Telegram не принял моё сообщение ни в каком виде" in notice["text"] and "«🔴 a.test: x»" in notice["text"]
     assert "Telegram will never take this message" in caplog.text
 
 
 async def test_short_flood_control_is_waited_out_once_a_minute(bot, monkeypatch):
-    monkeypatch.setattr(notifier, "_no_wait_until", 0.0)
     bot.fail_with = [TelegramRetryAfter(method=M, message="Flood control", retry_after=1)]
     started = time.monotonic()
     sent = await notifier.send("🔴 b.test", Priority.CRITICAL)
@@ -81,17 +85,16 @@ async def test_short_flood_control_is_waited_out_once_a_minute(bot, monkeypatch)
 
     bot.fail_with = [TelegramRetryAfter(method=M, message="Flood control", retry_after=1)]
     started = time.monotonic()
-    assert await notifier.send("🔴 c.test", Priority.CRITICAL) is True   # straight to the outbox
+    assert await notifier.send("🔴 c.test", Priority.CRITICAL)   # straight to the outbox
     assert time.monotonic() - started < 0.5 and (await outbox_peek())[-1]["text"] == "🔴 c.test"
 
 
 async def test_an_answer_that_never_came_is_kept_with_a_warning(bot):
     bot.fail_with = [network_error(TimeoutError())]
-    assert await notifier.send("🔴 c.test не открывается", Priority.CRITICAL) is True
-    row = (await outbox_peek())[0]
-    assert row["text"].startswith("⚠️ Если это сообщение уже было — это повтор")
+    assert await notifier.send("🔴 c.test не открывается", Priority.CRITICAL)
+    assert len(await outbox_peek()) == 1
     await notifier.flush_outbox()
-    assert bot.sent[-1]["text"].startswith("⏳ Задержалось с ") and "c.test" in bot.sent[-1]["text"]
+    assert bot.sent[-1]["text"].startswith("⚠️ Если это сообщение уже было — это повтор") and "c.test" in bot.sent[-1]["text"]
 
 
 async def test_too_long_alert_is_clipped_not_lost(bot):
@@ -101,7 +104,7 @@ async def test_too_long_alert_is_clipped_not_lost(bot):
 
 
 async def test_critical_survives_a_full_outbox_and_the_loss_is_said(bot, monkeypatch):
-    monkeypatch.setattr(notifier, "FLUSH_PACE_SEC", 0)
+    monkeypatch.setattr(delivery, "FLUSH_PACE", 0)
     bot.fail = True
     await notifier.send("🔴 NS у a.test сменились", Priority.CRITICAL)
     for i in range(OUTBOX_MAX + 5):
@@ -129,7 +132,7 @@ async def test_owner_first_then_helpers_together(bot, monkeypatch):
 
     monkeypatch.setattr(bot, "send_message", telegram)
     started = time.monotonic()
-    assert await notifier.send("🔴 d.test", Priority.CRITICAL, to_helpers=True) is True
+    assert await notifier.send("🔴 d.test", Priority.CRITICAL, to_helpers=True)
     assert time.monotonic() - started < 0.9                                 # in parallel, not one by one
     assert seen_outbox == [1, 1]                                            # the owner's copy was kept first
     assert sorted(m["chat_id"] for m in bot.sent) == ["201", "202"]
@@ -142,7 +145,7 @@ async def test_a_queued_message_telegram_never_takes_does_not_jam_the_queue(bot,
     original = bot.send_message
 
     async def telegram(chat_id, text, reply_markup=None, **kwargs):
-        if "⚠️ с кнопкой" in text:                      # below its «🕒 ЧЧ:ММ» line
+        if "⚠️ с кнопкой" in text and "ни в каком виде" not in text:     # in the digest and by itself
             raise bad_request("Bad Request: BUTTON_DATA_INVALID")
         return await original(chat_id, text, reply_markup=reply_markup, **kwargs)
 
@@ -150,7 +153,7 @@ async def test_a_queued_message_telegram_never_takes_does_not_jam_the_queue(bot,
     await notifier.flush_queue()
     assert await peek_notifications() == []
     texts = [m["text"] for m in bot.sent]
-    assert any("так и не принял" in t for t in texts) and any("🟠 обычное" in t for t in texts)
+    assert any("«⚠️ с кнопкой»" in t for t in texts) and any("🟠 обычное" in t for t in texts)
 
 
 async def test_buttons_telegram_refuses_are_dropped_and_the_words_still_arrive(bot, caplog):
@@ -162,6 +165,4 @@ async def test_buttons_telegram_refuses_are_dropped_and_the_words_still_arrive(b
     assert await notifier.send("🔴 a.test не открывается", Priority.CRITICAL, reply_markup=kb)
     assert len(bot.sent) == 1 and bot.sent[0]["reply_markup"] is None and not bot.sent[0]["silent"]
     assert bot.sent[0]["text"].startswith("🔴 a.test не открывается\n(кнопки под сообщением Telegram не принял")
-    assert "rejected the buttons too" in caplog.text
-    bot.fail_with = [bad_request(), bad_request()]
-    assert await notifier.send("🔴 <b>x", Priority.CRITICAL) is False       # without buttons: as before
+    assert "BUTTON_URL_INVALID" in caplog.text

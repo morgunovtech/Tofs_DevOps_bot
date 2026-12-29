@@ -15,14 +15,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import FakeCall, FakeMessage, FakeState, buttons
+from botkit import delivery
+from conftest import FakeCall, FakeMessage, FakeState, buttons, queue_notification
 from test_auto_actions import StaleCall
 from test_docs import _config_with
 
 import main
 import services.deadlines
 from db import database
-from db.database import heartbeat_ping, queue_notification, save_incident, set_state
+from db.database import heartbeat_ping, save_incident, set_state
 from handlers import (
     about,
     alerts,
@@ -337,11 +338,9 @@ async def test_notifier_texts(bot, db):
     english_only(notifier.what_rings_through_mute())
     await settings_service.set_ring_only_down(True)
     english_only(notifier.what_rings_through_mute())
-    english_only(notifier._maybe_note())
-    english_only(notifier._late_note(notifier.datetime.now(notifier.UTC)))
     await queue_notification("alert one")
     await queue_notification("alert two")
-    await db.set_state(notifier.PENDING_DROPPED, "3")
+    await db.set_state(delivery.QUIET_DROPPED, "3")
     await notifier.flush_queue()
     english_only(bot.sent[-1]["text"])
     assert bot.sent[-1]["text"].startswith("🌙 Piled up while it was quiet:")
@@ -945,7 +944,7 @@ COMPOSED = {
     "в ответе стоп-фраза «{phrase}»", "в ответе нет фразы «{phrase}»",
     # botkit.text.clip — the shared package's own words, translated here
     "… (обрезано)",
-}
+} | set(delivery.PHRASES) - {delivery.WAS}      # botkit.delivery's; «Было:» is in the bot's own code as well
 
 
 def _literals() -> set[str]:
@@ -975,9 +974,16 @@ def test_every_entry_has_its_key_in_the_code():
     the code alone shows up here as well as in the test above."""
     literals = _literals()
     dead = sorted(k for k in STRINGS if k not in literals and k not in COMPOSED)
-    dead += sorted(f"plural {k!r}" for k in PLURALS if k not in literals)
+    dead += sorted(f"plural {k!r}" for k in PLURALS if k not in literals | {one for one, *_ in delivery.PLURALS})
     assert dead == [], "\n".join(dead)
     assert sorted(k for k in COMPOSED if k in literals or k not in STRINGS) == []     # the allow-list holds nothing extra
+
+
+def test_the_shared_delivery_speaks_english():
+    for phrase in delivery.PHRASES:
+        assert phrase in STRINGS and not CYRILLIC.search(STRINGS[phrase]), phrase
+        assert set(re.findall(r"{\w+}", phrase)) == set(re.findall(r"{\w+}", STRINGS[phrase])), phrase
+    assert all(one in PLURALS for one, *_ in delivery.PLURALS)
 
 
 def test_every_key_in_the_code_has_an_entry():

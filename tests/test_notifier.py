@@ -2,11 +2,17 @@ from datetime import timedelta
 
 import pytest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from botkit.delivery import OUTBOX_MAX
+from conftest import outbox_peek, peek_notifications, queue_notification
 
-from db.database import OUTBOX_MAX, outbox_peek, peek_notifications, queue_notification
 from handlers import setup
 from services import maintenance, notifier, settings
 from services.notifier import Priority
+
+
+async def said_lately() -> tuple[int, int]:
+    week = await notifier.lately(7)
+    return week.said, week.asked
 
 
 async def test_priorities_vs_mute(bot):
@@ -94,11 +100,15 @@ async def test_deferred_message_keeps_its_buttons(bot):
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔗 Подключить backup",
                                                                       callback_data="hb_how:backup")]])
     await notifier.set_mute(timedelta(hours=1))
-    assert await notifier.send("plain one") is True
-    assert await notifier.send("⚠️ Задача «backup»", reply_markup=kb) is True
+    assert await notifier.send("plain one")
+    assert await notifier.send("⚠️ Задача «backup»", reply_markup=kb)
     await notifier.set_mute(None)
     await notifier.flush_queue()
-    assert bot.sent[-2]["text"].startswith("🌙 Накопилось") and bot.sent[-2]["reply_markup"] is None
+    [digest] = bot.sent                                             # a line of the digest like the rest…
+    assert digest["text"].startswith("🌙 Накопилось") and "⚠️ Задача «backup»" in digest["text"]
+    [[line]] = digest["reply_markup"].inline_keyboard
+    assert line.text == "ℹ️ 2"
+    assert await notifier.open_line(line.callback_data) is True     # …and whole, with its button, by «ℹ️ N»
     assert bot.sent[-1]["text"].startswith("🕒 ") and bot.sent[-1]["text"].endswith("⚠️ Задача «backup»")
     assert bot.sent[-1]["reply_markup"].inline_keyboard[0][0].callback_data == "hb_how:backup"
     assert await peek_notifications() == []
@@ -108,8 +118,8 @@ async def test_deferred_message_keeps_its_buttons(bot):
 async def test_a_batch_telegram_rejects_does_not_jam_the_queue(bot):
     await queue_notification("<b>broken")          # FakeBot refuses it as Telegram would
     await notifier.flush_queue()
-    assert await peek_notifications() == [] and "<b>broken" in bot.sent[-1]["text"]
-    assert bot.sent[-1]["parse_mode"] is None        # the second try went as plain text
+    assert await peek_notifications() == [] and "1. " in bot.sent[-1]["text"] and "broken" in bot.sent[-1]["text"]
+    assert bot.sent[-1]["parse_mode"] is None        # a digest is plain text: no line can break it
 
 
 async def test_a_message_telegram_did_not_take_comes_later(bot, monkeypatch):
@@ -117,8 +127,8 @@ async def test_a_message_telegram_did_not_take_comes_later(bot, monkeypatch):
     the time it should have come — a lost «сайт лёг» would never come back,
     the incident is already open. Silent ones still respect quiet hours."""
     bot.fail = True
-    assert await notifier.send("🔴 a.test не открывается", Priority.CRITICAL) is True   # kept, so flags are set
-    assert await notifier.send("🟠 b.test медленно", Priority.NORMAL) is True
+    assert await notifier.send("🔴 a.test не открывается", Priority.CRITICAL)   # kept, so flags are set
+    assert await notifier.send("🟠 b.test медленно", Priority.NORMAL)
     assert bot.sent == []
     await notifier.flush_outbox()                                   # still down: nothing lost
     assert len(await outbox_peek()) == 2
@@ -135,7 +145,7 @@ async def test_a_message_telegram_did_not_take_comes_later(bot, monkeypatch):
 @pytest.mark.telegram_rejects
 async def test_text_telegram_cannot_parse_still_arrives(bot):
     assert await notifier.send("🔴 <b>broken", Priority.CRITICAL)
-    assert bot.sent[-1]["text"] == "🔴 <b>broken" and await outbox_peek() == []
+    assert bot.sent[-1]["text"] == "🔴 broken" and await outbox_peek() == []
     assert bot.sent[-1]["parse_mode"] is None
 
 
@@ -214,7 +224,7 @@ async def test_what_the_bot_wrote_is_counted_and_what_asked_for_something(bot):
     await notifier.send("📊 the week", Priority.DIGEST)             # a report is not an interruption
     await notifier.send("🟠 disk", opens="disk")
     await notifier.send("✅ disk", closes="disk")                   # an edit is not a message
-    assert (await notifier.said_lately(7))[:2] == (5, 3)
+    assert await said_lately() == (5, 3)
 
 
 async def test_an_alert_said_after_a_pause_is_still_a_red_one(bot, db, monkeypatch):
@@ -228,7 +238,7 @@ async def test_an_alert_said_after_a_pause_is_still_a_red_one(bot, db, monkeypat
     monkeypatch.setattr(notifier.maintenance, "maintenance_now", lambda site_id=None: False)
     await notifier.release_held()
     assert "certificate" in bot.sent[-1]["text"] and bot.sent[-1]["silent"]
-    assert (await notifier.said_lately(7))[:2] == (1, 1)
+    assert await said_lately() == (1, 1)
     n = len(bot.sent)
     await notifier.send("✅ a.test: certificate", site_id=sid, resolves=inc)
     assert len(bot.sent) == n + 1
@@ -237,4 +247,4 @@ async def test_an_alert_said_after_a_pause_is_still_a_red_one(bot, db, monkeypat
 async def test_a_test_ring_the_owner_asked_for_is_not_counted(bot, monkeypatch):
     monkeypatch.setattr(setup, "RING_DELAY_S", 0)
     await setup._ring_later()
-    assert len(bot.sent) == 1 and (await notifier.said_lately(7))[:2] == (0, 0)
+    assert len(bot.sent) == 1 and await said_lately() == (0, 0)

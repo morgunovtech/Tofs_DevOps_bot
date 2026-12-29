@@ -257,7 +257,7 @@ class FakeBot:
         return [re.split(r"\n\n(?:Было|Was):\n", m["text"])[0] for m in self.edited if m["text"].startswith("✅")]
 
     async def send_message(self, chat_id, text, reply_markup=None, disable_notification=False,
-                           parse_mode=_DEFAULT, request_timeout=None):
+                           parse_mode=_DEFAULT, request_timeout=None, link_preview_options=None):
         if self.fail_with:
             raise self.fail_with.pop(0)
         if self.fail:
@@ -368,6 +368,20 @@ class FakeState:
         return dict(self.data)
 
 
+async def queue_notification(text: str, reply_markup: str | None = None):
+    """A row of the quiet queue as every version of the bot writes it."""
+    async with database._tx() as conn:
+        await conn.execute("INSERT INTO pending_notifications (text, reply_markup) VALUES (?, ?)", (text, reply_markup))
+
+
+async def peek_notifications() -> list[dict]:
+    return await database._all("SELECT * FROM pending_notifications ORDER BY id")
+
+
+async def outbox_peek() -> list[dict]:
+    return await database._all("SELECT * FROM outbox ORDER BY id")
+
+
 async def full_text(message: dict) -> str:
     """The full form of a sent alert: what «ℹ️ Подробнее» keeps behind a
     short 🟠 (services.notifier, details=), or the text itself."""
@@ -402,8 +416,7 @@ def _fresh_module_state(monkeypatch):
     notifier._released.clear()
     availability._recent.clear()
     availability._down_without_db.clear()
-    notifier._unsent.clear()
-    notifier._delivered_rows.clear()
+    notifier.configure(None)
     alert_handlers._busy.clear()
     common._denied.clear()
     site_handlers._live_running.clear()

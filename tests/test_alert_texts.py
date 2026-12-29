@@ -172,9 +172,10 @@ async def test_quiet_queue_is_one_digest_with_times_and_numbered_buttons(bot, db
     assert text.startswith("🌙 Накопилось") and text.count("23:15") == 3     # 20:15 UTC in Moscow
     assert "1. " in text and "3. " in text
     kb = bot.sent[0]["reply_markup"]
-    assert [b.callback_data for row in kb.inline_keyboard for b in row] == [
-        "inc_explain:1:a", "inc_explain:2:a", "inc_explain:3:a"]
     assert buttons(kb) == ["ℹ️ 1", "ℹ️ 2", "ℹ️ 3"]
+    await alerts.cb_digest_line(FakeCall(kb.inline_keyboard[0][1].callback_data))
+    assert "23:15\n🟠 site2.test" in bot.sent[-1]["text"]                    # the second, with its own button
+    assert bot.sent[-1]["reply_markup"].inline_keyboard[0][0].callback_data == "inc_explain:2:a"
 
 
 async def test_recovery_settles_the_original_alert_and_a_working_site_is_not_paused(bot, db, monkeypatch):
