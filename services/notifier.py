@@ -158,8 +158,8 @@ class _Desk(Desk):
     def answered(self, answer: Answer) -> None:
         if answer.got is Got.DELIVERED:
             health.delivery_ok()
-        elif answer.got is Got.GONE:
-            health.delivery_failed()       # blocked, or thrown out of the admin chat: /health goes red
+        elif answer.got in (Got.GONE, Got.REFUSED):
+            health.delivery_failed()       # blocked, thrown out of the admin chat, or it takes no form of a message
 
 
 async def _today() -> date:
@@ -218,7 +218,7 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
     """True when the message is taken care of — delivered (then with its
     message_id), queued, kept for a retry, or refused by Telegram for good —
     so `if sent:` works for one-shot flags. False when a pause dropped or
-    holds it, or there is nobody to write to.
+    holds it, there is nobody to write to, or an incident was refused.
     With «будить только когда сайт лёг» on, CRITICAL messages that are not
     marked always_ring are treated as NORMAL.
 
@@ -281,8 +281,11 @@ async def send(text: str, priority: Priority = Priority.NORMAL, *,
         # and quiet hours, and rings when the owner's would have rung —
         # «будить только когда сайт лёг» makes the recovery silent for both.
         await tell_helpers(helper_text or text, ring=priority is Priority.CRITICAL)
-    if sent and announces is not None:
-        await _mark_announced(announces)
+    if announces is not None:
+        if sent.state is State.REFUSED:
+            return NOT_SENT             # an incident nobody was told of stays owed (deliver_missed_alerts)
+        if sent:
+            await _mark_announced(announces)
     return sent
 
 

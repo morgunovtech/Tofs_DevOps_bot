@@ -18,8 +18,8 @@ from botkit import delivery
 from botkit.delivery import OUTBOX_MAX
 from conftest import outbox_peek, peek_notifications, queue_notification
 
-from db.database import get_state
-from services import helpers, notifier, runtime
+from db.database import get_state, save_incident
+from services import health, helpers, notifier, runtime
 from services.notifier import Priority
 from utils.text import SAFE_LIMIT, TG_MESSAGE_LIMIT
 
@@ -74,6 +74,16 @@ async def test_text_refused_twice_is_dropped_not_retried_forever(bot, caplog):
     [notice] = bot.sent
     assert "Telegram не принял моё сообщение ни в каком виде" in notice["text"] and "«🔴 a.test: x»" in notice["text"]
     assert "Telegram will never take this message" in caplog.text
+
+
+async def test_an_incident_telegram_took_in_no_form_stays_owed(bot, db):
+    inc_id, _ = await save_incident(await db.get_or_create_site("https://a.test"), "availability", "down", "critical")
+    bot.fail_with = [bad_request("Bad Request: TOPIC_CLOSED") for _ in range(20)]      # the notice about it too
+    assert not await notifier.send("🔴 a.test", Priority.CRITICAL, announces=inc_id)
+    assert await notifier.announced_at(inc_id) is None and health._delivery_failed_since is not None
+    bot.fail_with = []
+    assert await notifier.send("🔴 a.test", Priority.CRITICAL, announces=inc_id)
+    assert await notifier.announced_at(inc_id) and [m["text"] for m in bot.sent] == ["🔴 a.test"]
 
 
 async def test_short_flood_control_is_waited_out_once_a_minute(bot, monkeypatch):

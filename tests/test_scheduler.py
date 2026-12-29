@@ -76,6 +76,19 @@ async def test_slow_streak_opens_performance_incident(bot, db):
     assert not [i for i in await get_active_incidents() if i["check_type"] == "performance"]
 
 
+async def test_a_slow_site_is_looked_at_again_after_the_alert(bot, db, monkeypatch):
+    jobs = []
+    monkeypatch.setattr(scheduler, "_scheduler",
+                        type("S", (), {"add_job": lambda self, *a, **kw: jobs.append((a[0], kw))})())
+    r = type("R", (), {})()
+    r.site_id, r.url, r.response_time_ms, r.ok = await db.get_or_create_site("https://slow.test"), "https://slow.test", 5000, True
+    scheduler.forget_slow_streak(r.site_id)
+    for _ in range(scheduler.SLOW_RESPONSE_STREAK):
+        await scheduler._track_slow(r, slow_ms=3000)
+    [(job, how)] = jobs
+    assert job is scheduler._followup_slow and how["args"][2] == len(bot.sent)      # its message
+
+
 async def test_escalation_respects_ack(bot, db, cfg):
     cfg(escalation_repeat_min=1)
     sid = await db.get_or_create_site("https://down.test")

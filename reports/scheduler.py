@@ -16,14 +16,14 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MAX_INSTANCES
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from botkit import watchdog
-from botkit.delivery import Brief
+from botkit.delivery import Brief, Outcome, State
 from botkit.run import JobStreaks
 
 from config import config
@@ -527,7 +527,7 @@ def _alerts_on(*check_types: str):
 
 async def _alert_once(incident_id: int | None, site_id: int, text: str, priority: Priority, kb,
                       *, always_ring: bool = False, to_helpers: bool = False,
-                      helper_text: str | None = None) -> Message | bool | None:
+                      helper_text: str | None = None) -> Outcome | None:
     """Send an incident's alert and record that it went out. None — the site
     is paused or inside a maintenance window: the full alert is held by the
     notifier (held:<id>) and said once the pause is over; the incident stays
@@ -821,9 +821,9 @@ async def _group_down(known: list[int], fresh: list, group: dict | None) -> bool
     else:
         sent = await notifier.send(text, Priority.CRITICAL, reply_markup=kb, always_ring=True,
                                    to_helpers=True, helper_text=helper_text)
-        if not sent:
+        if not sent or sent.state is State.REFUSED:       # nobody was told: one by one, and still owed
             return False
-        message_id, at = getattr(sent, "message_id", None), datetime.now(UTC).isoformat()
+        message_id, at = sent.message_id, datetime.now(UTC).isoformat()
     # Said — every incident of the group at once: deliver_missed_alerts
     # would otherwise re-send them one by one, and the mark is also «о
     # падении сказано», which lets the ✅ through a «🔧» pause later.
@@ -1206,7 +1206,7 @@ async def _track_slow(r, slow_ms: int):
                         + f"\n{expl.meaning}")
                 kb = explain_keyboard(inc_id, _recheck_button(r.site_id))
                 sent = await _alert_once(inc_id, r.site_id, text, Priority.NORMAL, kb)
-                if isinstance(sent, Message) and _scheduler is not None:
+                if sent and sent.message_id is not None and _scheduler is not None:
                     _scheduler.add_job(_followup_slow, "date",
                                        run_date=datetime.now(UTC) + timedelta(minutes=5),
                                        args=[r.url, r.site_id, sent.message_id, text, kb, slow_ms],
