@@ -173,8 +173,10 @@ async def job_state(name: str, interval: int, marked: str | None, now: datetime 
     if heard and not is_silent(interval, await silent_minutes(name, heard, now), status):
         # The last report came without its mark: it says why. One that came with it says nothing of the kind.
         # Within a minute of the mark it is the same run: only its 🔴 counts, and only if it said it has no mark.
+        # A mark is stored to the second, a report to its fraction: inside that second the mark is taken as the later.
         alone = reported and (not last or reported - last > timedelta(minutes=1))
-        unmarked = alone or (reported and reported > last and status.get("marked") is False)
+        unmarked = alone or (
+            reported and reported - last >= timedelta(seconds=1) and status.get("marked") is False)
         red = red_item(status) if unmarked else None
         if red:
             words = f"{red['name']}: {red['text']}" if red["text"] else red["name"]
