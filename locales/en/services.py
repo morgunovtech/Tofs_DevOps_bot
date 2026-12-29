@@ -323,6 +323,7 @@ STRINGS: dict[str, str] = {
         "The group became a supergroup — I write here now. In .env replace TELEGRAM_ADMIN_CHAT_ID with <code>{chat_id}</code>.",
     "🔕 Это случилось в {time}, пока про сайт было тихо («🔧 Я чиню» или плановые работы), и до сих пор не прошло:":
         "🔕 This happened at {time}, while the site was on mute («🔧 I'm fixing it» or planned maintenance), and has not passed yet:",
+    "(возможно, повтор)": "(possibly a repeat)",
     "⚠️ Если это сообщение уже было — это повтор: в {time} Telegram не подтвердил доставку.":
         "⚠️ If you have seen this message already, this is a repeat: at {time} Telegram did not confirm delivery.",
     "⏳ Задержалось с {time}, отправляю сейчас:": "⏳ Delayed since {time}, sending now:",
