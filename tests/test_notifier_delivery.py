@@ -21,7 +21,7 @@ from conftest import outbox_peek, peek_notifications, queue_notification
 from db.database import get_state
 from services import helpers, notifier, runtime
 from services.notifier import Priority
-from utils.text import SAFE_LIMIT
+from utils.text import SAFE_LIMIT, TG_MESSAGE_LIMIT
 
 M = SendMessage(chat_id=1, text="x")
 
@@ -100,7 +100,7 @@ async def test_an_answer_that_never_came_is_kept_with_a_warning(bot):
 async def test_too_long_alert_is_clipped_not_lost(bot):
     assert await notifier.send("🔴 " + "x" * 5000, Priority.CRITICAL)
     text = bot.sent[-1]["text"]
-    assert len(text) <= SAFE_LIMIT + 20 and text.endswith("(обрезано)")
+    assert SAFE_LIMIT < len(text) <= TG_MESSAGE_LIMIT and text.endswith("(обрезано)")
 
 
 async def test_critical_survives_a_full_outbox_and_the_loss_is_said(bot, monkeypatch):
