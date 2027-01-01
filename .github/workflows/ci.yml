@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: morgunovtech/ci/secrets@fd9c65a9f3fed98efc1a74e10c7a7a4a436b500f # v0.5.0
+      - uses: morgunovtech/ci/secrets@619b9d1e77524f438ac4c97f6a53e16fabde753e # v0.6.0
 
   test:
     name: lint · test · audit
